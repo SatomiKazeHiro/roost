@@ -1,9 +1,12 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, X } from 'lucide-react'
+import { usePopover } from './usePopover'
 
 /**
  * 共用的下拉：**一枚触发控件 + 点开才出现的浮层**，单选、可清空、每一项可以带图标。
+ * 浮层的定位/滚动/关闭机制在 `usePopover` 里（portal + fixed 坐标那套，坑全记在那边）；
+ * 这里只说这个组件**自己**的事。
  *
  * ## 为什么不用原生 `<select>`
  *
@@ -16,19 +19,6 @@ import { ChevronDown, X } from 'lucide-react'
  * 手机上的系统滚轮、`<optgroup>`、输入法首字母跳转、长列表由浏览器自己滚。所以这个
  * 组件只该给「选项几十项以内、需要图标或需要清空」的地方用；纯粹从一长串文字里挑一个
  * 的场景，原生 `<select>` 更划算。
- *
- * ## 浮层：照 `features/categories/IconPicker.tsx` 踩出来的坑走
- *
- * 那里面每一条都是踩出来的，这里不重新发明：
- *
- * - **portal 到 `document.body` + `position: fixed`**：调用方可能在弹窗的**可滚动
- *   内容区**里（分类那一格就是），`absolute` 会被那一层的 `overflow` 裁掉。
- * - **下面放不下就向上翻**：坐标由触发元素的 `getBoundingClientRect()` 算，向上时用
- *   `bottom` 锚定，于是不必知道浮层实际多高。
- * - **滚动/缩放时重新定位，绝不关闭**：监听挂捕获阶段（弹窗内部那个滚动容器也要收到），
- *   但 `event.target` 落在浮层或触发控件里就整个忽略——锚点没动。一帧最多算一次。
- * - **关闭只有四条**：Escape、点外面、点中某一项、再点触发控件。Escape 在捕获阶段
- *   `stopPropagation`，否则弹窗自己也会收到这个 Escape，两个一起关。
  *
  * ## 焦点与键盘：选的是「焦点进列表」，不是 `aria-activedescendant`
  *
@@ -48,10 +38,8 @@ import { ChevronDown, X } from 'lucide-react'
  * `placeholder`。`''` 也算空，是因为分类那一格的空值就是空串（库里存的就是它），
  * 调用方不该为了用它把空值转成 `null` 再转回来。
  *
- * **「没有选中」只有一份表示**：占位由触发控件承担，浮层里不再画一枚空选项。这一条是
- * 踩出来的——上一版原生下拉里，除了「未分类」那枚固定选项，兜底那一支又给空值画了
- * 第二枚 `value=''` 的选项，用户看到「未分类」下面挂着一个空白项。要「清空」这个动作
- * 的地方用 `clearable`，那枚 × 才是它的入口。
+ * **「没有选中」只有一份表示**：占位由触发控件承担，浮层里不再画一枚空选项。要「清空」
+ * 这个动作的地方用 `clearable`，那枚 × 才是它的入口。
  */
 
 /** 浮层里的一项。`label` 是给人看的；`value` 才是提交出去的那个。 */
@@ -97,18 +85,6 @@ export function Select({
   id,
   className = '',
 }: SelectProps) {
-  const [open, setOpen] = useState(false)
-  const [pos, setPos] = useState<{
-    top?: number
-    bottom?: number
-    left: number
-    width: number
-  } | null>(null)
-  /*
-    高亮项用**值**记，不记下标：选项列表会在打开期间换一份（分类接口回来时从兜底四个
-    换成真实名单），记下标的话高亮会滑到另一项上去。
-  */
-  const [active, setActive] = useState<string | null>(null)
   /*
     定位的基准是**那个有边框的整块控件**，不是里面那枚按钮。
     用户眼里的「输入框」就是这一块（`border` 画在它身上），所以浮层必须与它左对齐、
@@ -119,43 +95,48 @@ export function Select({
   /** 里面那枚按钮：焦点还给它，点击也归它（v 是它的一部分，见下面的结构） */
   const triggerRef = useRef<HTMLButtonElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
-  const listId = useId()
-
-  // 空串与 undefined 是同一件事（见文件头「空值」那一节）
-  const isEmpty = value === undefined || value === ''
-  const current = isEmpty ? undefined : options.find((o) => o.value === value)
-  const selectedValue = current?.value ?? null
+  const popover = usePopover({
+    anchorRef: controlRef,
+    focusRef: triggerRef,
+    panelRef: listRef,
+    /* 浮层最多 264px 高，只用来决定往上还是往下 */
+    flipHeight: 264,
+    minWidth: 176,
+  })
 
   /*
+    高亮项用**值**记，不记下标：选项列表会在打开期间换一份（分类接口回来时从兜底四个
+    换成真实名单），记下标的话高亮会滑到另一项上去。
+  */
+  const [active, setActive] = useState<string | null>(null)
+  /*
     `active` 与 `options` 从 ref 里读，不进下面那个 effect 的依赖。
-    进了的话，鼠标每划过一项（`onMouseEnter` 改 `active`）都要把四个 document 监听
-    拆一遍再装一遍——用户正拖着鼠标，装拆之间那一小段窗口里事件是没人接的。
+    进了的话，鼠标每划过一项（`onMouseEnter` 改 `active`）都要把监听拆一遍再装一遍。
   */
   const activeRef = useRef<string | null>(null)
   activeRef.current = active
   const optionsRef = useRef(options)
   optionsRef.current = options
 
-  const close = (restoreFocus = true) => {
-    setOpen(false)
-    if (restoreFocus) triggerRef.current?.focus()
-  }
+  // 空串与 undefined 是同一件事（见文件头「空值」那一节）
+  const isEmpty = value === undefined || value === ''
+  const current = isEmpty ? undefined : options.find((o) => o.value === value)
+  const selectedValue = current?.value ?? null
 
   /** 选中某一项：**先关、再还焦点、最后才报值** */
   const pick = (v: string) => {
-    setOpen(false)
+    popover.close()
     /*
       先焦点后回调：`onChange` 会让父组件重渲染，重渲染有可能把这个控件整体换掉
       （比如换了 key）。放在它之后，这枚焦点就落在一个已经不在文档里的节点上了。
     */
-    triggerRef.current?.focus()
     onChange(v)
   }
 
   /** 打开。高亮从**当前选中项**开始，没有选中就从第一项开始。 */
   const openList = () => {
     setActive(selectedValue ?? optionsRef.current[0]?.value ?? null)
-    setOpen(true)
+    popover.setOpen(true)
   }
 
   /*
@@ -163,38 +144,11 @@ export function Select({
     `pos` 算出来之前浮层不渲染，所以跟着 `pos` 一起等。
   */
   useEffect(() => {
-    if (open && pos) listRef.current?.focus()
-  }, [open, pos])
+    if (popover.open && popover.pos) listRef.current?.focus()
+  }, [popover.open, popover.pos])
 
   useEffect(() => {
-    if (!open) return
-
-    const LIST_MAX_H = 264 // 浮层最多这么高，只用来决定往上还是往下
-    const GAP = 4 // 控件与浮层之间的缝
-    const MARGIN = 8 // 离窗口边缘至少留这么多
-    const MIN_W = 176 // 浮层再窄也留这么宽：比它更窄时选项文字会被截得看不出是什么
-    const reposition = () => {
-      /*
-        量的是**有边框的整块**（`controlRef`）。浮层与它左对齐、同宽——这一点是
-        「面板和输入框没对齐」那个 bug 的正面修法：量里面那枚按钮的话，它的右边缘
-        还空着 × 与 v 的位置，浮层自然窄一截、左边缘也偏。
-      */
-      const rect = controlRef.current?.getBoundingClientRect()
-      if (!rect) return
-      // 可以比控件宽（选项文字更长时读得全），但**左边缘一定与控件齐**
-      const room = window.innerWidth - 2 * MARGIN
-      const width = Math.min(Math.max(MIN_W, rect.width), room)
-      const below = window.innerHeight - rect.bottom
-      // 下面放不下就向上翻。**翻的是上下，横向一个字都不动**
-      const up = below < LIST_MAX_H + GAP && rect.top > below
-      const left = Math.min(Math.max(MARGIN, rect.left), Math.max(MARGIN, window.innerWidth - width - MARGIN))
-      setPos(
-        up
-          ? { bottom: window.innerHeight - rect.top + GAP, left, width }
-          : { top: rect.bottom + GAP, left, width },
-      )
-    }
-    reposition()
+    if (!popover.open) return
 
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as Node | null
@@ -202,16 +156,8 @@ export function Select({
       const inTrigger = target !== null && triggerRef.current?.contains(target) === true
       if (!inList && !inTrigger) return
 
-      if (e.key === 'Escape') {
-        /*
-          捕获阶段拦下来：弹窗自己也在 document 上听着 Escape，不拦就会把**两个**
-          一起关掉（这一条在 IconPicker 里踩过）。
-        */
-        e.stopPropagation()
-        close()
-        return
-      }
-      // Enter / Space 只归浮层管：触发控件自己那枚按钮的原生行为就够了
+      // Enter / Space 只归浮层管：触发控件自己那枚按钮的原生行为就够了。
+      // Escape 与「点外面关闭」在 usePopover 里，这里不管。
       if (!inList) return
 
       const current = optionsRef.current
@@ -239,42 +185,12 @@ export function Select({
       */
       if (e.key !== 'Tab') e.stopPropagation()
     }
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node
-      if (listRef.current?.contains(target) || triggerRef.current?.contains(target)) return
-      // 点外面也关。焦点跟着点击走，不抢回来——抢了等于跟用户对着干
-      close(false)
-    }
-
-    let frame = 0
-    const schedule = () => {
-      if (frame) return
-      frame = requestAnimationFrame(() => {
-        frame = 0
-        reposition()
-      })
-    }
-    const onScroll = (e: Event) => {
-      // 浮层自己（或触发控件）里的滚动：锚点没动，什么都不用做
-      const target = e.target as Node | null
-      if (target && (listRef.current?.contains(target) || triggerRef.current?.contains(target))) {
-        return
-      }
-      schedule()
-    }
 
     document.addEventListener('keydown', onKey, true)
-    document.addEventListener('mousedown', onDown, true)
-    document.addEventListener('scroll', onScroll, true)
-    window.addEventListener('resize', schedule)
     return () => {
       document.removeEventListener('keydown', onKey, true)
-      document.removeEventListener('mousedown', onDown, true)
-      document.removeEventListener('scroll', onScroll, true)
-      window.removeEventListener('resize', schedule)
-      if (frame) cancelAnimationFrame(frame)
     }
-  }, [open])
+  }, [popover.open])
 
   return (
     <>
@@ -302,9 +218,9 @@ export function Select({
           type="button"
           aria-label={ariaLabel}
           aria-haspopup="listbox"
-          aria-expanded={open}
-          aria-controls={open ? listId : undefined}
-          onClick={() => (open ? close() : openList())}
+          aria-expanded={popover.open}
+          aria-controls={popover.open ? popover.panelId : undefined}
+          onClick={() => (popover.open ? popover.close() : openList())}
           className={`flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left text-[13px] focus:outline-none ${
             isEmpty ? 'text-ink-3' : 'text-ink'
           }`}
@@ -337,20 +253,20 @@ export function Select({
         <ChevronDown size={13} aria-hidden className="shrink-0 text-ink-3" />
       </div>
 
-      {open && pos
+      {popover.open && popover.pos
         ? createPortal(
             <div
               ref={listRef}
-              id={listId}
+              id={popover.panelId}
               role="listbox"
               aria-label={ariaLabel}
               tabIndex={-1}
               style={{
                 position: 'fixed',
-                top: pos.top,
-                bottom: pos.bottom,
-                left: pos.left,
-                width: pos.width,
+                top: popover.pos.top,
+                bottom: popover.pos.bottom,
+                left: popover.pos.left,
+                width: popover.pos.width,
                 zIndex: 60,
               }}
               className="overflow-y-auto rounded-[3px] border border-line bg-panel p-0.5 shadow-lg focus:outline-none"
