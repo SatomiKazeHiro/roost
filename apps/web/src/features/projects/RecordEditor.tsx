@@ -143,7 +143,7 @@ export function RecordEditor({
           <div id={previewId} className="h-full overflow-auto px-2.5 py-2">
             {value.trim() === '' ? (
               /* 空记录预览成一块空白会像「坏了」：说清是没有内容，而不是没渲染出来 */
-              <p className="text-[12.5px] text-ink-3">还没有内容。切回「编辑」写一段。</p>
+              <p className="text-[12.5px] text-hint">还没有内容。切回「编辑」写一段。</p>
             ) : (
               <MarkdownBody>{value}</MarkdownBody>
             )}

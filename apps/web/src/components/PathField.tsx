@@ -85,7 +85,7 @@ export function PathField({
         {canPick ? (
           <Button className="shrink-0" onClick={() => void pick()} disabled={picking || disabled}>
             <FolderOpen size={14} aria-hidden />
-            {picking ? '正在选…' : '选择目录…'}
+            {picking ? '正在选…' : '选择目录'}
           </Button>
         ) : null}
         {children}

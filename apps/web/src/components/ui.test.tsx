@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import { Button, Meta } from './ui'
+import { Button, Field, Meta } from './ui'
 
 /**
  * 按钮的**默认 `type`**。
@@ -76,5 +76,40 @@ describe('Meta', () => {
   it('title 用于解释这个值的来源/新鲜度', () => {
     render(<Meta label="远程检查" value="从没查过" title="还没点过检查更新" />)
     expect(screen.getByTitle('还没点过检查更新')).toBeTruthy()
+  })
+})
+
+/**
+ * Field 的 hint 有两种展示位置：默认在控件下方；`hintPlacement="tooltip"` 时收进
+ * label 旁的问号图标（原生 `title`，悬浮才出）。长提示收进问号是给表单省纵向空间的，
+ * 错误信息永远显示在下方——那是必须读到的，不许藏进悬浮层。
+ */
+describe('Field · hint 的展示位置', () => {
+  it('默认显示在控件下方', () => {
+    render(
+      <Field label="名称" hint="一段提示">
+        {(id) => <input id={id} />}
+      </Field>,
+    )
+    expect(screen.getByText('一段提示')).toBeTruthy()
+  })
+
+  it('hintPlacement="tooltip" 时 hint 不在下方文字里，而是问号图标的悬浮提示', () => {
+    render(
+      <Field label="名称" hint="一段提示" hintPlacement="tooltip">
+        {(id) => <input id={id} />}
+      </Field>,
+    )
+    expect(screen.queryByText('一段提示')).toBeNull()
+    expect(screen.getByTitle('一段提示')).toBeTruthy()
+  })
+
+  it('tooltip 模式下错误信息仍然显示在下方', () => {
+    render(
+      <Field label="名称" hint="一段提示" error="错了" hintPlacement="tooltip">
+        {(id) => <input id={id} />}
+      </Field>,
+    )
+    expect(screen.getByText('错了')).toBeTruthy()
   })
 })

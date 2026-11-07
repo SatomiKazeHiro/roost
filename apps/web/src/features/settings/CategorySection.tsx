@@ -112,10 +112,14 @@ export function CategorySection() {
                     key={c.key}
                     className="flex items-center gap-2 border-b border-line-soft py-1.5 last:border-b-0"
                   >
-                    {Icon ? <Icon size={14} className="shrink-0 text-ink-3" /> : null}
-
                     {isRenaming ? (
                       <>
+                        {/* 触发控件只占一行高，所以这里不再需要 w-full 换行——改名的行高
+                            与平时一样（上一版是常显网格，才非得换到下一行） */}
+                        <IconPicker
+                          value={renaming.icon}
+                          onChange={(icon) => setRenaming({ key: c.key, label: renaming.label, icon })}
+                        />
                         <Input
                           value={renaming.label}
                           onChange={(e) =>
@@ -129,16 +133,11 @@ export function CategorySection() {
                           保存
                         </Button>
                         <Button onClick={() => setRenaming(null)}>取消</Button>
-                        {/* 触发控件只占一行高，所以这里不再需要 w-full 换行——改名的行高
-                            与平时一样（上一版是常显网格，才非得换到下一行） */}
-                        <IconPicker
-                          value={renaming.icon}
-                          onChange={(icon) => setRenaming({ key: c.key, label: renaming.label, icon })}
-                        />
                       </>
                     ) : (
                       <>
-                        <span className="font-mono text-[13px] text-ink">{c.label}</span>
+                        {Icon ? <Icon size={14} className="shrink-0 text-ink-3" /> : null}
+                        <span className="font-mono w-10 text-[13px] text-ink">{c.label}</span>
                         {c.builtin ? (
                           <span className="rounded-[3px] bg-flat-bg px-1.5 py-px text-[11px] text-flat">
                             内置
@@ -180,6 +179,9 @@ export function CategorySection() {
               aria-label="新分类的名称"
               className="!w-48"
             />
+            {/* 图标是可选的（也可以「不设图标」清掉），与名称同一行；行是 flex-wrap，
+                宽度不够时它会自己落到下一行 */}
+            <IconPicker value={newIcon} onChange={setNewIcon} />
             <Button
               variant="primary"
               className="shrink-0"
@@ -189,13 +191,6 @@ export function CategorySection() {
               新建分类
             </Button>
           </div>
-          {/* 图标是可选的（也可以「不设图标」清掉），所以它排在名字下面一行 */}
-          <div className="mt-2">
-            <IconPicker value={newIcon} onChange={setNewIcon} />
-          </div>
-          <p className="mt-1.5 text-[12px] text-ink-3">
-            名称随便起（「AI 项目」这种也行）；标识由服务端生成，不会重复。
-          </p>
         </div>
       </div>
 

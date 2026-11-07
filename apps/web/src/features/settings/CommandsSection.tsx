@@ -75,11 +75,11 @@ export function CommandsSection() {
         {readFailed ? (
           <p className="font-mono text-[12px] text-signal-bad">读不到状态</p>
         ) : last ? (
-          <div className="flex gap-6">
+          <div className="flex gap-4">
+            <span className="self-end pb-0.5 text-[11.5px] text-ink-3">{agoOf(last.at)}</span>
             <Stat label="有结论" value={last.checked} />
             <Stat label="跳过" value={last.skipped} />
             <Stat label="失败" value={last.failed} bad={last.failed > 0} />
-            <span className="self-end pb-0.5 text-[11.5px] text-ink-3">{agoOf(last.at)}</span>
           </div>
         ) : (
           <p className="text-[12.5px] text-ink-3">还没跑过。等下一轮，或者上面手动跑一次。</p>

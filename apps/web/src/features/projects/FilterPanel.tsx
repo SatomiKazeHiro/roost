@@ -315,5 +315,5 @@ function Item({
 }
 
 function Hint({ children }: { children: ReactNode }) {
-  return <p className="px-1 py-1 text-[11px] text-ink-3 text-center">{children}</p>
+  return <p className="px-1 py-1 text-[11px] text-hint text-center">{children}</p>
 }

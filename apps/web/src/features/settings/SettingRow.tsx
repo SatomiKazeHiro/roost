@@ -33,7 +33,7 @@ export function SettingGroup({
   return (
     <section className="mb-9">
       <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
-      {note ? <p className="mt-1 max-w-prose text-[12.5px] leading-[1.6] text-ink-2">{note}</p> : null}
+      {note ? <p className="mt-1 text-[12.5px] leading-[1.6] text-ink-2">{note}</p> : null}
       {/*
         卡片里的分隔线由「行是不是最后一个」决定，而这个判断只能由**卡片**做。
         所以卡片下面必须直接是行：中间不许再包 `<section>`——
@@ -123,7 +123,7 @@ export function SettingRow({
         的控件变宽了，它会在控制台喊出来，而不是让人对着「缺了一块」的按钮
         查半天。
       */}
-      <div ref={zoneRef} className="flex w-72 shrink-0 items-center justify-center gap-2">
+      <div ref={zoneRef} className="flex shrink-0 items-center justify-end gap-2">
         {children}
       </div>
     </div>
@@ -177,7 +177,7 @@ export function NumberField({
     }
     const rounded = Math.round(n)
     if (rounded < min || rounded > max) {
-      setLocalError(`要在 ${min} – ${max} 之间`)
+      setLocalError(`要在 ${min.toLocaleString('en-US')} – ${max.toLocaleString('en-US')} 之间`)
       return
     }
     setLocalError(null)

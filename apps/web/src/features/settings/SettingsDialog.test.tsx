@@ -110,7 +110,7 @@ describe('设置里的数字字段', () => {
     fireEvent.change(input, { target: { value: '10' } })
     fireEvent.blur(input)
 
-    await waitFor(() => expect(screen.getByText(/要在 1000 – 600000 之间/)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/要在 1,000 – 600,000 之间/)).toBeTruthy())
     expect(patches).toHaveLength(0)
     expect(input.value).toBe('10')
   })

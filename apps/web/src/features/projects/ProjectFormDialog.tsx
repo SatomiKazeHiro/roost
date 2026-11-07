@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, Plus, X } from 'lucide-react'
 import { createProjectSchema } from '@git-nest/core'
 import { useCategories } from '@/features/categories/queries'
 import { categoryIcon } from '@/features/categories/icons'
@@ -209,11 +208,9 @@ export function ProjectFormDialog() {
       footer={
         <div className="flex justify-end gap-2">
           <Button onClick={closeForm}>
-            <X size={14} aria-hidden />
             取消
           </Button>
           <Button variant="primary" disabled={busy} onClick={submit}>
-            {editingId ? <Check size={14} aria-hidden /> : <Plus size={14} aria-hidden />}
             {editingId ? '保存改动' : '添加'}
           </Button>
         </div>
@@ -248,6 +245,7 @@ export function ProjectFormDialog() {
               ? '仓库被移动或改名了就改这里，指到新位置'
               : '目录必须已存在。正斜杠即可，例如 D:/Git/canvas-editor'
           }
+          hintPlacement="tooltip"
         >
           {(id) => (
             /*
@@ -273,6 +271,7 @@ export function ProjectFormDialog() {
         <Field
           label="这是我自己写的项目"
           hint="批量检查默认跳过它们（自己的项目自己清楚）。要在批量里带上，去设置里打开「自己的项目也参与检查」。"
+          hintPlacement="tooltip"
         >
           {(id) => (
             <label className="flex cursor-pointer items-center gap-2">
@@ -310,11 +309,7 @@ export function ProjectFormDialog() {
           那一格由触发控件上的 `placeholder` 承担，而 × 是「回到未分类」那个动作。
           编辑一个未分类的项目时，控件上明写着「未分类」，不是靠「一个都没点亮」去猜。
         */}
-        <Field
-          label="分类"
-          error={errors['category']}
-          hint={`只用来分组与筛选。用右边的 × 或选「${UNCATEGORIZED}」回到没有分类（新项目默认就是它）。是不是你自己写的，在上面那个勾选框里选。`}
-        >
+        <Field label="分类" error={errors['category']}>
           {(id) => (
             <Select
               id={id}
@@ -359,6 +354,11 @@ export function ProjectFormDialog() {
           )}
         </Field>
 
+        {/* 标签也只有一个编辑器，就是这个字段。id 传下去，label 才真的关联到输入框。 */}
+        <Field label="标签">
+          {(id) => <TagPicker id={id} tags={tags} value={tagNames} onChange={setTagNames} />}
+        </Field>
+
         {/* 记录就在这个弹窗里改 —— **这是它唯一的编辑器**（详情页那一侧只读），
             所以不存在「一半在外面、一半在里面」那种边界说不清的情况。
 
@@ -379,11 +379,6 @@ export function ProjectFormDialog() {
               onChange={(v) => setForm((f) => ({ ...f, record: v }))}
             />
           )}
-        </Field>
-
-        {/* 标签也只有一个编辑器，就是这个字段。id 传下去，label 才真的关联到输入框。 */}
-        <Field label="标签" hint="标签只在这里改">
-          {(id) => <TagPicker id={id} tags={tags} value={tagNames} onChange={setTagNames} />}
         </Field>
       </form>
     </Dialog>

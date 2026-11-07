@@ -45,6 +45,13 @@
   --color-ink-2: #5c5c66;
   --color-ink-3: #6b6b76;
 
+  /* 提示：空态/辅助说明专用（实测 3.0:1）。
+     **这是 ink 阶梯之外的豁免档**——ink-1/2/3 的隐含承诺是「每级都够 4.5:1」，
+     这档故意不达标：它只许用在**一眼扫过、不承载决策的短句**（「还没有标签」），
+     用户不读它也不损失任何信息。需要细读的元信息（时间戳、计数）仍用 ink-3，
+     不许为了「再淡一点」挪到这档来。 */
+  --color-hint: #93939d;
+
   /* 交互：蓝 —— 只表示「你能点的 / 当前选中的」 */
   --color-accent: #2563eb;
   --color-accent-ink: #1d4ed8; /* 蓝字：选中项、链接（比 accent 深，压在浅底上才够对比） */
@@ -670,6 +677,7 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
   white-space: normal;
   overflow: visible;
   padding: 1rem;
+  padding-left: 3rem;
   /* background-color: color-mix(in oklab, var(--color-bg) 60%, transparent); */
   background-color: var(--color-rail);
 }

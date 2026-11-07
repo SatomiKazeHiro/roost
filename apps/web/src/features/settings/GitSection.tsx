@@ -64,7 +64,7 @@ export function GitSection() {
       <SettingRow
         name="git 超时"
         desc="一条 git 命令超过这么久就放弃"
-        note="毫秒，1000–600000"
+        note="毫秒：1,000–600,000"
       >
         <NumberField
           label="git 超时"

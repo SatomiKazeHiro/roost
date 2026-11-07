@@ -30,7 +30,7 @@ export function ReadmeView({ projectId }: { projectId: number }) {
   const whole = useReadme(projectId, full)
 
   if (initial.isPending) {
-    return <p className="py-6 font-mono text-[12.5px] text-ink-3">正在读 README…</p>
+    return <p className="p-4 font-mono text-[12.5px] text-ink-3">正在读 README…</p>
   }
   // 400 是服务端说了原因的（「目录不在了」/「不是仓库」），照着显示，不自己编
   if (initial.isError) {

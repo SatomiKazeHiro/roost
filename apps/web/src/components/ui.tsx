@@ -1,4 +1,5 @@
 import { useId, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { CircleQuestionMark } from 'lucide-react'
 
 type Variant = 'primary' | 'ghost' | 'danger'
 /**
@@ -69,29 +70,53 @@ export function Button({
   )
 }
 
-interface FieldProps {
+interface FieldBaseProps {
   label: string
-  /** 提示文字。允许传节点——有的提示本身带标记（比如分类那行列出了一组对照）。 */
-  hint?: ReactNode
   error?: string
   children: (id: string) => ReactNode
 }
+/**
+ * hint 有两种展示位置，用 discriminated union 把约束写进类型：
+ * - `below`（默认）：提示文字显示在控件下方——**这是常态**， hint 本身带标记
+ *   （对照表之类）或确实需要常读时用它；
+ * - `tooltip`：收进 label 旁的问号图标，悬浮/聚焦才出（原生 `title`）。
+ *   只接受纯 string——`title` 塞不下节点。给长提示省纵向空间时用这档，
+ *   但**错误信息永远显示在下方**，不许藏进悬浮层。
+ */
+type FieldProps = FieldBaseProps &
+  (
+    | { hint?: ReactNode; hintPlacement?: 'below' }
+    | { hint: string; hintPlacement: 'tooltip' }
+  )
 
-export function Field({ label, hint, error, children }: FieldProps) {
+export function Field(props: FieldProps) {
   // useId 而不是 `useRef(Math.random())`：后者每次渲染都要算一个随机串再丢掉，
   // 而且「这一轮的 id」和「上一轮的 id」不是同一个值——label 的 htmlFor 只是在
   // 同一个组件实例里恰好对上了。useId 在挂载期间稳定，正是这里要的语义。
+  const { label, error, children } = props
   const id = useId()
+  const asTooltip = 'hintPlacement' in props && props.hintPlacement === 'tooltip'
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-[12px] font-medium text-ink-2">
-        {label}
-      </label>
+      <div className="flex items-center gap-1">
+        <label htmlFor={id} className="text-[12px] font-medium text-ink-2">
+          {label}
+        </label>
+        {asTooltip && props.hint ? (
+          <span
+            title={props.hint}
+            tabIndex={0}
+            className="flex cursor-help items-center text-ink-3 hover:text-ink-2"
+          >
+            <CircleQuestionMark size={12} className="-translate-y-px" />
+          </span>
+        ) : null}
+      </div>
       {children(id)}
       {error ? (
         <p className="text-[12px] text-signal-bad">{error}</p>
-      ) : hint ? (
-        <p className="text-[12px] text-ink-3">{hint}</p>
+      ) : !asTooltip && props.hint ? (
+        <p className="text-[12px] text-ink-3">{props.hint}</p>
       ) : null}
     </div>
   )
