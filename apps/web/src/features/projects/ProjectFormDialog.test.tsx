@@ -104,10 +104,11 @@ describe('标签输入框', () => {
  * 分类那一格：**一个下拉**（原来是一排可点的 chip，中间还过了一版原生 `<select>`）。
  *
  * 这里钉住的是「提交出去的值」——形态换了三次，写进库的东西不能跟着变：
- * 选中的分类提交它的 `key`，`UNCATEGORIZED` 那一项提交**空串**。空串那条尤其要钉住：
+ * 选中的分类提交它的 `key`，**清空**（×）提交**空串**。空串那条尤其要钉住：
  * 库里存的是空串而不是「未分类」这三个字，拿哨兵去写库，列表按分类筛时就永远匹配不到
  * 这一组。
  *
+ * 清空只有 × 这一个入口：浮层里**没有**「未分类」这一枚选项（它是占位，不是选项）。
  * 控件本身的行为（开合、键盘、清空、没有空名字的选项）在
  * `components/Select.test.tsx` 里；这里测的是它在**这个表单里**接对了没有。
  */
@@ -200,7 +201,7 @@ describe('分类 · 下拉', () => {
     expect(el.getAttribute('aria-haspopup')).toBe('listbox')
   })
 
-  it('未分类时，浮层里空值那一格**只有一条**、写着「未分类」，没有空白项', async () => {
+  it('浮层里没有「未分类」这一项：清空只走 ×，不在选项里开第二条路', async () => {
     mockCreate()
     renderDialog()
     await openList()
@@ -209,21 +210,18 @@ describe('分类 · 下拉', () => {
 
     const labels = screen.getAllByRole('option').map((o) => o.textContent ?? '')
     /*
-      上一版原生下拉在这里多画了一枚空名字的选项：兜底那一支没排除空值，于是
-      「未分类」下面挂了一个**没有文字**的重复项。换成这个组件之后它不该复现。
-
-      顺序就是 `options` 的顺序：「未分类」在头一个，然后是当前清单里那个名单外的值
-      （新项目没有，所以直接接内置四个）。这里只钉「有几项、各自叫什么」，
-      不用 `toEqual` 比整个数组：文案里可能有全角空格这类**看着一样、实则不同**的
-      字符，那种差异会在失败信息里显示成一模一样的两行。
+      名单就是服务端给的那批（内置四个 + 用户自己加的「AI 项目」），没有占位的
+      「未分类」混在里面。这里只钉「有几项、各自叫什么」，不用 `toEqual` 比整个数组：
+      文案里可能有全角空格这类**看着一样、实则不同**的字符，那种差异会在失败信息里
+      显示成一模一样的两行。
     */
-    expect(labels).toHaveLength(1 + 1 + builtinCategoryList().length)
-    expect(labels[0]).toBe(UNCATEGORIZED)
+    expect(labels).toHaveLength(1 + builtinCategoryList().length)
     expect(labels.filter((l) => l.trim() === '')).toEqual([])
     for (const c of builtinCategoryList()) {
       expect(labels).toContain(c.label)
     }
-    expect(screen.getAllByRole('option', { name: UNCATEGORIZED })).toHaveLength(1)
+    // 清空不冒充选项：想清回「未分类」，用触发控件上那枚 ×
+    expect(screen.queryByRole('option', { name: UNCATEGORIZED })).toBeNull()
   })
 
   it('选一个用户自己加的分类 → 提交的是它的 key，控件上显示的是它的 label', async () => {
@@ -241,23 +239,6 @@ describe('分类 · 下拉', () => {
 
     await waitFor(() => expect(submitted).toHaveLength(1))
     expect(submitted[0]!['category']).toBe('zebra')
-  })
-
-  it('选「未分类」→ 提交的是空串（不是「未分类」这三个字）', async () => {
-    const submitted = mockCreate()
-    renderDialog()
-    await openList()
-
-    fireEvent.click(screen.getByRole('option', { name: ownCategory.label }))
-    fireEvent.click(trigger())
-    fireEvent.click(await screen.findByRole('option', { name: UNCATEGORIZED }))
-    expect(trigger().textContent).toContain(UNCATEGORIZED)
-
-    fillRequired()
-    fireEvent.click(screen.getByText('添加'))
-
-    await waitFor(() => expect(submitted).toHaveLength(1))
-    expect(submitted[0]!['category']).toBe('')
   })
 
   it('触发控件上那枚 ×：清回「未分类」，提交的同样是空串', async () => {

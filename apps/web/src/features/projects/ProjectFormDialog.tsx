@@ -304,9 +304,9 @@ export function ProjectFormDialog() {
           代价在那边文件头写着——原生菜单白送的那些能力（输入法首字母跳转、手机上的
           系统滚轮）这里没有，换来的是图标、清空和统一的主题样式。
 
-          **「未分类」＝「没有分类」这条语义没变**，它没有变成名单里的第 N 个分类：
+          **「未分类」＝「没有分类」这条语义没变**，而且它不是名单里的第 N 个分类：
           `Select` 的**空值就是空串**（库里存的就是空串，不是「未分类」这三个字），
-          那一格由触发控件上的 `placeholder` 承担，而 × 是「回到未分类」那个动作。
+          那一格由触发控件上的 `placeholder` 承担，而 × 是「回到未分类」的唯一动作。
           编辑一个未分类的项目时，控件上明写着「未分类」，不是靠「一个都没点亮」去猜。
         */}
         <Field label="分类" error={errors['category']}>
@@ -315,17 +315,12 @@ export function ProjectFormDialog() {
               id={id}
               aria-label="分类"
               className="w-56"
-              /* 空串就是「未分类」，所以清空与选「未分类」是同一个结果 */
+              /* 空串就是「未分类」：× 清空回到的就是它 */
               value={form.category}
               onChange={(v) => setForm((f) => ({ ...f, category: v }))}
               clearable
               placeholder={UNCATEGORIZED}
               options={[
-                /*
-                  「未分类」是**一个显式选项**，不是「什么都不显示」：对分类来说
-                  「没有分类」是一个合法状态，用户要能主动选回它。
-                */
-                { value: '', label: UNCATEGORIZED },
                 /*
                   清单里存着一个现在名单里没有的 key（分类被删了）时，把它自己摆出来：
                   否则控件上显示的是占位（看着像「这个项目没有分类」，而其实它有一个
@@ -333,9 +328,9 @@ export function ProjectFormDialog() {
                   填错了。它是**只读的现状**，不是给别人选的项：用户一选别的，它就不在
                   这份名单里了。
 
-                  判空那一半也是必须的：空值由上面那一项承担，这里再给空值画一项的话，
-                  浮层里会出现两枚「未分类」，其中一枚还不是空的（上一版原生下拉里
-                  就是这个症状：一个没有文字的重复项）。
+                  判空是必须的：空值由占位承担，这里给空值画一项的话，控件上会把它
+                  当成一个真分类显示（上一版原生下拉里就是这个症状：一枚没有文字的
+                  重复项）。
                 */
                 ...(form.category && !categories.some((c) => c.key === form.category)
                   ? [{ value: form.category, label: categoryLabelOf(categories, form.category) }]
