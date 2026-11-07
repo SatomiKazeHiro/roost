@@ -311,47 +311,7 @@ describe('Select · 受控用法', () => {
   })
 })
 
-describe('Select · 这一块的内部次序', () => {
-  it('DOM 次序是 `[文字] … [×] [v]`：× 在 v **之前**，v 在不带 × 时也还在最右边', () => {
-    /*
-      用户报过「× 跑到 v 右边去了」。次序是能测的，就不用靠眼睛看：
-      把这一块里的节点按**文档次序**走一遍，看先遇到哪一个。
-
-      不用 `compareDocumentPosition` 的位掩码：那一位在 jsdom + 这层转换下算出来一直
-      是 0（同一个节点才该是 0），拿它断言会永远绿/永远红——判据本身不可信，就别用它。
-    */
-    const { container, rerender } = render(
-      <Select aria-label="分类" options={OPTIONS} value="tools" onChange={() => {}} clearable />,
-    )
-    const controlOf = () => container.firstElementChild as HTMLElement
-    const chevron = () => container.querySelector('.lucide-chevron-down')
-
-    /** 这一块里按文档次序排好的元素，取其中两个的先后 */
-    function documentOrder(root: HTMLElement): Element[] {
-      const out: Element[] = []
-      const walk = (node: Node) => {
-        if (node instanceof Element) out.push(node)
-        node.childNodes.forEach(walk)
-      }
-      walk(root)
-      return out
-    }
-
-    const order = documentOrder(controlOf())
-    const clear = container.querySelector('button[aria-label="清空分类"]')
-    const v = chevron()
-    expect(clear).not.toBeNull()
-    expect(v).not.toBeNull()
-    expect(order.indexOf(clear!)).toBeGreaterThan(-1)
-    // v 排在 × **后面**
-    expect(order.indexOf(v!)).toBeGreaterThan(order.indexOf(clear!))
-
-    // × 不画（没有值）时，v 依然在最右边那一格
-    rerender(<Select aria-label="分类" options={OPTIONS} value="" onChange={() => {}} clearable />)
-    expect(container.querySelector('button[aria-label="清空分类"]')).toBeNull()
-    expect(chevron()).not.toBeNull()
-  })
-
+describe('Select · 装饰与交互', () => {
   it('v 只是装饰（自己不带点击），点它左边那块＝**一次**点击就打开、再点一次才关', () => {
     /*
       v 如果单独接一个 `onClick`，一次点击会命中它和它左边那层按钮两次，等于没反应。

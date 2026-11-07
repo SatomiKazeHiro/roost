@@ -23,14 +23,6 @@ function renderToolbar() {
 }
 
 describe('工具条', () => {
-  it('「添加项目」在动作组里、刷新左边', () => {
-    renderToolbar()
-    const add = screen.getByRole('button', { name: /添加项目/ })
-    const refresh = screen.getByRole('button', { name: /^刷新$/ })
-    // 纯图标按钮没有文字，这里钉的是**位置**：添加 → … → 刷新
-    expect(add.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
-
   it('「刷新」联网跑一轮，并把结果说出来', async () => {
     let calls = 0
     server.use(

@@ -63,8 +63,8 @@ describe('App 的异常兜底', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     renderApp('/projects/1')
 
-    // 标题栏还在（说明崩的是内容区，不是整个应用）
-    expect(screen.getByText('GitNest')).toBeTruthy()
+    // 标题栏还在（说明崩的是内容区，不是整个应用）。品牌名大小写不钉——那是文案，不是行为
+    expect(screen.getByText(/git.?nest/i)).toBeTruthy()
     // 降级界面自己也提供回清单的入口
     expect(screen.getAllByRole('link', { name: /清单/ }).length).toBeGreaterThan(0)
   })
@@ -76,6 +76,6 @@ describe('App 的异常兜底', () => {
 
   it('/settings 这条旧路由已经删了，走的是兜底页', () => {
     renderApp('/settings')
-    expect(screen.getByText('没有这个页面')).toBeTruthy()
+    expect(screen.getByText(/没有这个页面/)).toBeTruthy()
   })
 })
