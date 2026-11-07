@@ -23,6 +23,14 @@ export interface Settings {
    * 所以别再按「检查前确认」去读它，那会让人以为它已经没人用。
    */
   confirmThreshold: number
+  /**
+   * README 图片代理：开 = 网络图片经本机服务端白名单代理后显示。
+   *
+   * 默认**关**——「打开一个仓库不向外部发任何请求」是这份软件的定位
+   * （`docs/软件定位.md`），看图是用户显式让渡出去的隐私。代理本身也有闸：
+   * 主机白名单、https only、大小/超时上限、落盘缓存（见 `lib/image-proxy.ts`）。
+   */
+  readmeImages: boolean
   /** 常用扫描目录，扫完不用再输路径 */
   scanDirs: string[]
 }
@@ -32,6 +40,7 @@ export const DEFAULT_SETTINGS: Settings = {
   gitTimeoutMs: 120_000,
   concurrency: 4,
   confirmThreshold: 20,
+  readmeImages: false,
   scanDirs: [],
 }
 
@@ -41,6 +50,7 @@ export const settingsSchema = z
     gitTimeoutMs: z.number().int().min(1_000).max(600_000).optional(),
     concurrency: z.number().int().min(1).max(16).optional(),
     confirmThreshold: z.number().int().min(1).max(200).optional(),
+    readmeImages: z.boolean().optional(),
     scanDirs: z.array(trimmed.min(1).max(400)).max(50).optional(),
   })
   .refine((v) => Object.keys(v).length > 0, { message: '没有要改的设置' })

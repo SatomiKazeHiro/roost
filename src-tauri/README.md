@@ -124,7 +124,7 @@ default-src 'self';
 script-src 'self';
 style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
 font-src https://fonts.gstatic.com;
-img-src 'self' data:;
+img-src 'self' data: http://127.0.0.1:* http://localhost:*;
 connect-src 'self' ipc: http://ipc.localhost http://localhost:* http://127.0.0.1:* ws://localhost:*
 ```
 
@@ -139,9 +139,12 @@ connect-src 'self' ipc: http://ipc.localhost http://localhost:* http://127.0.0.1
   属性在 CSP 里也归这一档）。这是当前代码的真实需要，不是想当然。
   `https://fonts.googleapis.com` 是那支字体样式表（见下）。
 - `font-src https://fonts.gstatic.com`：字体文件的真正来源。
-- `img-src 'self' data:`：项目 logo 走同源接口 `/api/projects/:id/logo`；
-  **README 里的图片只放行内联 `data:image/*`**（`apps/web/src/features/readme/urlPolicy.ts`，
-  有测试钉着）。所以这里**不需要** `https:`，也不需要 `blob:`——写上去只会白放宽。
+- `img-src 'self' data: http://127.0.0.1:* http://localhost:*`：图片只允许从
+  页面自己、内联 data、**以及本机 API** 来。后一段是打包形态下两种图的
+  唯一来源：项目 logo（`/api/projects/:id/logo`）与 README 代理图
+  （`/api/img?u=…`，走 `apps/server/src/lib/image-proxy.ts` 的主机白名单 +
+  `readmeImages` 开关）。**特意不放 `https:`**：网络图必须从代理走，
+  这条是让「绕开代理直连图床」在 CSP 这一层就失败，而不是只靠应用自觉。
 - `connect-src`：`ipc:` / `http://ipc.localhost` 是 Tauri v2 自己的 IPC 通道
   （少了它前端的 Tauri 调用全废）；`http://localhost:*` / `http://127.0.0.1:*` 是
   **API 服务**。端口写的是**通配**而不是钉死 36379：端口可以通过 `GIT_NEST_PORT`

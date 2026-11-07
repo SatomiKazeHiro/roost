@@ -71,7 +71,7 @@ const AMP = String.fromCharCode(38)
 export const EXCEPTIONS = [
   {
     file: 'apps/web/src/features/readme/ReadmeView.test.tsx',
-    line: 170,
+    line: 186,
     kind: 'entity',
     text: `${AMP}#106;`,
     why: '断言「markdown 源里被 entity 编码过的 javascript: 链接」——被断言的正是这个实体写法本身。',

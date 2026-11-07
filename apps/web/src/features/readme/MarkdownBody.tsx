@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { apiUrl } from '@/lib/api'
 import { readmeUrl } from './urlPolicy'
 
 /**
@@ -30,8 +32,9 @@ import { readmeUrl } from './urlPolicy'
  *    默认行为是把 raw HTML **渲染成文本**，于是 `# store-install` 那种锚点会在界面上
  *    原样显示成一行尖括号标签。`skipHtml` 才是「不渲染」：丢的是标记，不是内容。
  * 3. **放行的外链一定带 `target="_blank" rel="noreferrer noopener"`**：
- *    README 不向外部发请求（图片那一档只放行内联 `data:image/*`），链接则是
- *    「用户点了才请求」——`noopener` 顺带挡掉 `window.opener` 那条路。
+ *    README 不向外部发请求这条不变量由**代理层**兑现（`ReadmeImg` 把 https 图
+ *    改写成本机 `/api/img?u=…`，服务端白名单 + 开关，`apps/server/src/lib/image-proxy.ts`）；
+ *    链接则是「用户点了才请求」——`noopener` 顺带挡掉 `window.opener` 那条路。
  *
  * ## 样式
  *
@@ -58,21 +61,45 @@ export function MarkdownBody({ children, className = '' }: { children: string; c
               // 不可点的普通文字：文字还在，只是不再假装能点
               <span>{children}</span>
             ),
-          img: ({ src, alt }) => {
-            if (!src) {
-              return alt ? (
-                <span className="readme-badge">{alt}</span>
-              ) : (
-                <span className="readme-img-placeholder" aria-hidden />
-              )
-            }
-            // 这里只会是 data:image/*，不联网
-            return <img src={src} alt={alt ?? ''} />
-          },
+          img: ({ src, alt }) => <ReadmeImg src={src} alt={alt} />,
         }}
       >
         {children}
       </Markdown>
     </div>
+  )
+}
+
+/**
+ * README 里的图片。
+ *
+ * 三种 src 三种待遇：
+ *
+ * - `data:` 内联图直接渲染（不联网）；
+ * - `https:` 网络图改写成本机代理 `/api/img?u=…`——浏览器对代理发请求，
+ *   代理对图床发请求；开关没开 / 主机不在白名单 / 图床挂了，代理回 4xx，
+ *   `onError` 把它**降级成占位**（和从没放行一个样）；
+ * - 被 `readmeUrl` 拦掉的（`http:`、相对路径、未知协议）走到这里已经是
+ *   空串 → 占位。
+ *
+ * 「失败就降级成占位」是刻意的：一张读不出来的图不该留下浏览器的破图图标，
+ * 也不该让布局抖——占位和拦截路径长得一样。
+ */
+function ReadmeImg({ src, alt }: { src?: string; alt?: string }) {
+  const [broken, setBroken] = useState(false)
+  if (!src || broken) {
+    return alt ? (
+      <span className="readme-badge">{alt}</span>
+    ) : (
+      <span className="readme-img-placeholder" aria-hidden />
+    )
+  }
+  if (src.startsWith('data:')) return <img src={src} alt={alt ?? ''} />
+  return (
+    <img
+      src={apiUrl(`/img?u=${encodeURIComponent(src)}`)}
+      alt={alt ?? ''}
+      onError={() => setBroken(true)}
+    />
   )
 }

@@ -128,17 +128,33 @@ describe('安全 · 执行', () => {
 })
 
 describe('安全 · 网络访问', () => {
-  it('远程徽章 → 渲染出来没有 src，一个外部请求都不该有', async () => {
+  it('远程徽章不直连图床：渲染成走本机代理的 <img>', async () => {
     body = '![CI](https://img.shields.io/badge/ci-passing-green)\n'
     const { container } = renderView()
-    await waitFor(() => expect(screen.getByText('CI')).toBeTruthy())
-    expect(container.querySelector('img[src^="http"]')).toBeNull()
-    // 有 alt 的图片渲染成它的文字，而不是一个加载不出来的破图
-    expect(screen.getByText('CI').tagName).not.toBe('IMG')
+    await waitFor(() => expect(container.querySelector('img')).toBeTruthy())
+    const img = container.querySelector('img')!
+    // 直连 http(s) 的 <img> 一个都不许有——src 必须指向本机代理
+    expect(img.getAttribute('src')?.startsWith('http')).toBe(false)
+    expect(img.getAttribute('src')).toContain('/api/img?u=')
+    expect(decodeURIComponent(img.getAttribute('src')!)).toContain(
+      'https://img.shields.io/badge/ci-passing-green',
+    )
+    // alt 照常给（代理失败降级成占位时靠它）
+    expect(img.getAttribute('alt')).toBe('CI')
   })
 
-  it('没 alt 的图片 → 灰底占位，不是破图标', async () => {
-    body = '![](https://img.shields.io/badge/x)\n'
+  it('代理失败（onError）→ 降级成占位，不是破图图标', async () => {
+    body = '![CI](https://img.shields.io/badge/ci-passing-green)\n'
+    const { container } = renderView()
+    await waitFor(() => expect(container.querySelector('img')).toBeTruthy())
+    fireEvent.error(container.querySelector('img')!)
+    await waitFor(() => expect(screen.getByText('CI')).toBeTruthy())
+    expect(screen.getByText('CI').tagName).not.toBe('IMG')
+    expect(container.querySelector('img')).toBeNull()
+  })
+
+  it('没 alt 的相对路径图 → 占位（闸门拦下的，根本没走到代理那步）', async () => {
+    body = '![](./docs/x.png)\n'
     const { container } = renderView()
     await waitFor(() => expect(container.querySelector('.readme-img-placeholder')).toBeTruthy())
     expect(container.querySelector('img')).toBeNull()

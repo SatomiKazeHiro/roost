@@ -13,12 +13,17 @@ import { updateRoutes } from './routes/updates.ts'
 import { settingsRoutes } from './routes/settings.ts'
 import { scanRoutes } from './routes/scan.ts'
 import { diagnosticsRoutes } from './routes/diagnostics.ts'
+import { imageRoutes } from './routes/image.ts'
 
  interface AppOptions {
   db?: DB
   logger?: boolean
   /** 换掉 `lib/git.ts` 里那个全局 scheduler（测试注入用） */
   scheduler?: Scheduler
+  /** 图片代理的网络层（测试注入用：不让用例真去联网） */
+  imageFetch?: typeof fetch
+  /** 图片代理的缓存目录（测试注入用） */
+  imageCacheDir?: string
   /** 进度流的心跳间隔（测试注入用：默认 25 秒没法在用例里等） */
   sseHeartbeatMs?: number
 }
@@ -103,6 +108,9 @@ export function buildApp(options: AppOptions = {}) {
   app.register(settingsRoutes(db), { prefix: '/api' })
   app.register(scanRoutes(db), { prefix: '/api' })
   app.register(diagnosticsRoutes(db), { prefix: '/api' })
+  app.register(imageRoutes(db, { fetchImpl: options.imageFetch, cacheDir: options.imageCacheDir }), {
+    prefix: '/api',
+  })
 
   app.setNotFoundHandler((req, reply) =>
     reply.code(404).send({ code: 'not_found', message: `没有这个接口：${req.method} ${req.url}` }),

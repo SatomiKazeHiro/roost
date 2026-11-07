@@ -52,9 +52,13 @@ describe('readmeUrl · 图片', () => {
     expect(readmeUrl(u, 'image')).toBe(u)
   })
 
+  it('放行 https 网络图——但不直接加载：MarkdownBody 会把它改写成本机代理', () => {
+    const u = 'https://img.shields.io/badge/ci-passing-green'
+    expect(readmeUrl(u, 'image')).toBe(u)
+  })
+
   it.each([
-    ['https://img.shields.io/badge/ci-passing-green', '远程徽章——本项目最该拦的一个'],
-    ['http://x.com/a.png', 'http 同样拦'],
+    ['http://x.com/a.png', 'http 刻意不放行（图床早已全面 https；放行只换来明文与降级面）'],
     ['file:///C:/Users/x/secret.png', '本机文件'],
     ['./assets/logo.png', '相对路径'],
     ['data:text/html,<script>alert(1)</script>', '非图片的 data:'],
@@ -69,7 +73,7 @@ describe('两类不能串', () => {
     expect(readmeUrl('data:image/png;base64,AAAA', 'link')).toBe('')
   })
 
-  it('https 也不许当图片放行', () => {
-    expect(readmeUrl('https://x.com/a.png', 'image')).toBe('')
+  it('https 图片放行**不代表**链接档的任何变化：相对路径照样不是链接', () => {
+    expect(readmeUrl('./a.png', 'link')).toBe('')
   })
 })

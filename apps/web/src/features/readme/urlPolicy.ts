@@ -13,13 +13,19 @@
  type ReadmeUrlKind = 'image' | 'link'
 
 /**
- * 图片只放行内联的 `data:image/*`。
+ * 图片放行两档：`data:image/*`（内联，原来就有）与 `https:`（网络图）。
+ *
+ * 网络图**不在浏览器里直接加载**——`MarkdownBody` 会把 https 的 src 改写成本机
+ * 代理 `/api/img?u=…`，由服务端的主机白名单 / 大小 / MIME 那道闸把关
+ * （`apps/server/src/lib/image-proxy.ts`），开关是设置里的 `readmeImages`。
+ * 这里放行的只是「交给代理」的资格，不是「直接联网」的资格。
+ * `http:` 刻意不放行：图床早已全面 https，放行它只换来明文流量与降级面。
  *
  * `data:image/svg+xml` 也在这一档里，而它在 `<img>` 里是安全的：
  * img 上下文不执行脚本，也不加载外部资源。（放进 `data:` 链接里才危险，
  * 而 `data:` 压根不在链接那一档。）
  */
-const IMAGE_ALLOWED = ['data:image/']
+const IMAGE_ALLOWED = ['data:image/', 'https:']
 
 /** 链接放行这三种，且一律 `target="_blank" rel="noreferrer noopener"`。 */
 const LINK_ALLOWED = ['http:', 'https:', 'mailto:']
