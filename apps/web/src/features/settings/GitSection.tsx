@@ -49,6 +49,19 @@ export function GitSection() {
       </SettingRow>
 
       <SettingRow
+        name="README 图片"
+        desc="查看 README 时，经本机代理加载里面的图片"
+        note="只取白名单主机（GitHub / shields 等），无 Cookie 与 Referer，落盘缓存；默认关＝打开仓库不向外部发任何请求"
+      >
+        <Toggle
+          label="加载图片"
+          checked={settings.readmeImages}
+          disabled={save.isPending}
+          onChange={(v) => update({ readmeImages: v })}
+        />
+      </SettingRow>
+
+      <SettingRow
         name="git 超时"
         desc="一条 git 命令超过这么久就放弃"
         note="毫秒，1000–600000"

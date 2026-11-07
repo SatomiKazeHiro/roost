@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -134,6 +134,29 @@ export async function proxyImage(
   const cached = readCache(cacheDir, cacheKey)
   if (cached) return { url: initial.toString(), ...cached }
 
+  /*
+    同一个 URL 的并发请求合成一个在途实例：React StrictMode 会双渲染，
+    同一张图的两次 <img> 请求同时进来——不合并的话，两个写缓存的
+    `renameSync` 会抢同一个 tmp 文件，后到的那个 ENOENT → 500。
+    合并之后上游也只被打一次。
+  */
+  const inflightKey = `${cacheDir}:${cacheKey}`
+  const pending = inflight.get(inflightKey)
+  if (pending) return pending
+  const task = doProxyImage(initial, cacheKey, options).finally(() => inflight.delete(inflightKey))
+  inflight.set(inflightKey, task)
+  return task
+}
+
+/** 进行中的取图：key 是缓存目录 + URL 哈希，见 `proxyImage` 的合并说明。 */
+const inflight = new Map<string, Promise<ProxiedImage>>()
+
+async function doProxyImage(
+  initial: URL,
+  cacheKey: string,
+  options: { cacheDir: string; fetchImpl?: ImageFetch },
+): Promise<ProxiedImage> {
+  const cacheDir = options.cacheDir
   const doFetch = options.fetchImpl ?? fetch
   let url = initial
   for (let hop = 0; ; hop++) {
@@ -201,9 +224,10 @@ function readCache(
 
 function writeCache(cacheDir: string, key: string, contentType: string, bytes: Buffer): void {
   const bodyPath = path.join(cacheDir, key)
-  const tmp = `${bodyPath}.${process.pid}.tmp`
+  // tmp 名带 uuid：就算绕过 inflight 合并的并发（将来别的调用方）也不会互相抢。
+  // rename 收尾：读者永远拿到完整文件，而不是写了一半的。
+  const tmp = `${bodyPath}.${process.pid}.${randomUUID()}.tmp`
   fs.writeFileSync(tmp, bytes)
-  // tmp + rename：并发同 key 时最后一个赢，读者永远拿到完整文件而不是半个
   fs.renameSync(tmp, bodyPath)
   fs.writeFileSync(`${bodyPath}.type`, contentType)
   evictIfNeeded(cacheDir)

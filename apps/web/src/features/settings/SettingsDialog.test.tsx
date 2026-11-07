@@ -29,6 +29,7 @@ const settings = {
   gitTimeoutMs: 120_000,
   concurrency: 4,
   confirmThreshold: 20,
+  readmeImages: false,
   scanDirs: [],
 }
 
@@ -63,6 +64,17 @@ function renderDialog() {
     </QueryClientProvider>,
   )
 }
+
+describe('README 图片开关', () => {
+  it('勾一下就 PATCH readmeImages，不勾不发请求', async () => {
+    renderDialog()
+    const toggle = (await screen.findByLabelText('加载图片')) as HTMLInputElement
+    expect(toggle.checked).toBe(false)
+
+    fireEvent.click(toggle)
+    await waitFor(() => expect(patches).toEqual([{ readmeImages: true }]))
+  })
+})
 
 describe('设置里的数字字段', () => {
   it('输入期间不发请求，敲进去的字符不会被服务端回值弹回去', async () => {

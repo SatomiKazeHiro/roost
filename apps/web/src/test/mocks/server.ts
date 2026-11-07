@@ -11,6 +11,7 @@ export const handlers = [
         gitTimeoutMs: 120_000,
         concurrency: 4,
         confirmThreshold: 20,
+        readmeImages: false,
         scanDirs: [],
       },
     }),

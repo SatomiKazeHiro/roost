@@ -14,6 +14,7 @@ export interface Settings {
   gitTimeoutMs: number
   concurrency: number
   confirmThreshold: number
+  readmeImages: boolean
   scanDirs: string[]
 }
 

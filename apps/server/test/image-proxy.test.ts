@@ -22,12 +22,13 @@ let app: ReturnType<typeof buildApp>['app']
 
 /** 记录调用并回放编排好的响应。值一律用工厂：Response 的 body 只能消费一次。 */
 let fetchLog: string[]
-let fetchScript: Map<string, () => Response>
+let fetchScript: Map<string, () => Response | Promise<Response>>
 
 function mockFetch(url: string | URL): Promise<Response> {
   fetchLog.push(String(url))
   const make = fetchScript.get(String(url))
-  return Promise.resolve(make ? make() : new Response('not found', { status: 404 }))
+  const made = make ? make() : new Response('not found', { status: 404 })
+  return Promise.resolve(made)
 }
 
 const GOOD = 'https://img.shields.io/badge/ci-passing-green'
@@ -160,6 +161,25 @@ describe('GET /api/img', () => {
     )
     const res = await getImg(u)
     expect(res.statusCode).toBe(413)
+  })
+
+  it('同一个 URL 并发打进来：合成一次上游请求，两个都 200（tmp 改名不互抢）', async () => {
+    const u = 'https://img.shields.io/concurrent-once'
+    let releases: (() => void) | null = null
+    const gate = new Promise<void>((r) => {
+      releases = r
+    })
+    fetchScript.set(u, async () => {
+      await gate
+      return png()
+    })
+    const first = getImg(u)
+    const second = getImg(u)
+    releases!()
+    const [a, b] = await Promise.all([first, second])
+    expect(a.statusCode).toBe(200)
+    expect(b.statusCode).toBe(200)
+    expect(fetchLog.filter((x) => x === u)).toHaveLength(1)
   })
 
   it('第二次请求同一个 URL：走缓存，网络层只被调一次', async () => {
