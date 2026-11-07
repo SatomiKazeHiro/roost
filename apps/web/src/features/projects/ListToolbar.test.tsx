@@ -1,22 +1,16 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { server } from '@/test/mocks/server'
 import { Toolbar } from './ListToolbar'
-import { useUiStore } from '@/store/ui'
 
 /**
  * 工具条上的接线：
  *
- * - 「设置」必须**打开设置弹窗**，而不是跳路由——`/settings` 那条路由已经删了，
- *   没有任何页面可跳。同时它得在「添加项目」右侧（用户是这么要求的）；
  * - 「刷新」必须真的打 `POST /api/auto-fetch`，并把结果说出来（成功几个、跳过几个）。
  *   **失败时不许沉默**：刷新失败却显示「好了」是最坏的一种反馈。
  */
-beforeEach(() => {
-  useUiStore.setState({ settingsOpen: false })
-})
 
 /** 刷新按钮用了 react-query（mutation），所以要给它一个 client */
 function renderToolbar() {
@@ -29,22 +23,12 @@ function renderToolbar() {
 }
 
 describe('工具条', () => {
-  it('「设置」点一下就把设置弹窗打开', () => {
+  it('「添加项目」在动作组里、刷新左边', () => {
     renderToolbar()
-    fireEvent.click(screen.getByRole('button', { name: /设置/ }))
-    expect(useUiStore.getState().settingsOpen).toBe(true)
-  })
-
-  it('「设置」在这一行最右；「添加项目」在动作组里、刷新左边', () => {
-    renderToolbar()
-    const settings = screen.getByRole('button', { name: /设置/ })
     const add = screen.getByRole('button', { name: /添加项目/ })
     const refresh = screen.getByRole('button', { name: /^刷新$/ })
-    const buttons = screen.getAllByRole('button')
-    expect(buttons[buttons.length - 1]).toBe(settings)
-    // 纯图标按钮没有文字，这里钉的是**位置**：添加 → … → 刷新 →（其余）→ 设置
+    // 纯图标按钮没有文字，这里钉的是**位置**：添加 → … → 刷新
     expect(add.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(refresh.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('「刷新」联网跑一轮，并把结果说出来', async () => {

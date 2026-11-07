@@ -195,8 +195,59 @@
 
 .body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  /* 两列：窄导航条（定宽）+ 主体（吃掉剩余） */
+  grid-template-columns: auto minmax(0, 1fr);
   min-height: 0;
+}
+
+/*
+  左侧窄导航条（Sider）：上面页面菜单、下面全局动作。
+  它是**外壳级**的——仓库页自己的控件（过滤面板）在 `.split` 里，
+  与这里无关。宽度取图标 + 留白的最小舒适值，写死（它不是内容驱动宽度）。
+*/
+.sider {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 3rem;
+  padding: 0.5rem 0;
+  border-right: 1px solid var(--color-line);
+  background: var(--color-panel);
+}
+.sider-top,
+.sider-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  width: 100%;
+}
+.sider-bottom {
+  /* 底部动作钉在条底：主题（占位）+ 设置 */
+  margin-top: auto;
+}
+.sider-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 4px;
+  color: var(--color-ink-2);
+}
+.sider-item:hover:not(:disabled) {
+  background: var(--color-flat-bg);
+  color: var(--color-ink);
+}
+.sider-item-active,
+.sider-item-active:hover:not(:disabled) {
+  background: var(--color-accent-wash);
+  color: var(--color-accent-ink);
+}
+.sider-item:disabled {
+  /* 占位（主题）：看得见、点不动。颜色比 resting 再淡一档，读出「还没做」 */
+  color: var(--color-ink-3);
+  cursor: not-allowed;
 }
 
 /*

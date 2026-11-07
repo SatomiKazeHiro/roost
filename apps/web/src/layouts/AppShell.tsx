@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { TitleBar } from '@/components/TitleBar'
+import { Sider } from './Sider'
 
 /**
  * 窗口外壳：标题栏 / 主体。
@@ -24,6 +25,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="app">
       <TitleBar />
       <div className="body">
+        <Sider />
         <main className="content">{children}</main>
       </div>
     </div>

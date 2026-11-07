@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { Eraser, FolderPlus, FolderSearch, RefreshCw, Settings } from 'lucide-react'
+import { Eraser, FolderPlus, FolderSearch, RefreshCw } from 'lucide-react'
 import { ApiError, api } from '@/lib/api'
 import { useInvalidate } from '@/lib/invalidate'
 import { Button, Input } from '@/components/ui'
@@ -45,7 +45,6 @@ export function Toolbar({
   const setQuery = useUiStore((s) => s.setQuery)
   const clearFilters = useUiStore((s) => s.clearFilters)
   const openCreate = useUiStore((s) => s.openCreate)
-  const openSettings = useUiStore((s) => s.openSettings)
 
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-line bg-paper px-4 py-2">
@@ -118,9 +117,6 @@ export function Toolbar({
             aria-label="搜索项目"
           />
         </div>
-        <Button onClick={openSettings} title="设置：扫描目录、标签、联网检查与更新的参数">
-          <Settings size={14} aria-hidden />
-        </Button>
       </div>
     </div>
   )
