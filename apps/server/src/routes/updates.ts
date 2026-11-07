@@ -228,7 +228,7 @@ async function runCheck(db: DB, task: Task, targets: Target[]) {
   const reports: UpdateReport[] = []
 
   // 不在这里套 scheduler.map：analyze() 内部已经按仓库排队并限流了，
-  // 再包一层会对同一个 path 自锁。但它必须走 lib/git.ts 那一个 scheduler 实例，
+  // 再包一层会对同一个 path 自锁。但它必须走 lib/git.ts 的入口（联网队列），
   // 否则会落到 core 的 defaultScheduler，「同仓库串行」就失效了（而且并发上限也不受设置控制）。
   await Promise.all(
     targets.map(async (target) => {

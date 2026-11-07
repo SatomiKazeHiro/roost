@@ -32,21 +32,45 @@ export type { UpdateReport } from '@git-nest/core/git'
  */
 
 /**
- * 同仓库串行、跨仓库并发上限可动态调整。
+ * 两条队列：本地只读一条、联网一条。
  *
- * **全局只有这一个实例，所有入口都必须把 `scheduler` 传下去。**
- * `Scheduler` 的同仓库队列（chains）是实例私有的，所以任何绕过它、直接调 core
- * 同名函数（于是落到 core 的 `defaultScheduler`）的地方，都等于绕过了
- * 「同仓库串行」——批量 `pull --ff-only` 正在写工作区时，同一个仓库的
- * `git status` / `rev-list` 会并发跑，正是核心不变量要防的 index.lock / refs 竞争。
- * 顺带一提，core 的默认实例并发写死 4，设置页的 concurrency 对它无效。
+ * ## 为什么要拆（实测踩过）
+ *
+ * 原来所有 git 操作共用一个 scheduler：启动 30 秒后 auto-fetch 对全部仓库跑
+ * `git fetch`，网络差时每个 fetch 挂满 120 秒超时才被掐死，几个并发槽全被占死——
+ * 此时用户点开项目，**只读本地**的 `git status` 也只能排队，前端就是永远的
+ * 「正在读 git 状态…」，几分钟后才出结果。读状态是毫秒到秒级的本地操作，
+ * 不该给联网操作陪葬。
+ *
+ * ## 分工
+ *
+ * - `readScheduler`：status（full/lean）、log、scan、remoteUrl、facts——
+ *   全是本地只读命令。并发写死 8：**不**读设置表，设置页那个 concurrency
+ *   管的是联网档；本地读快而轻，槽位给足就不会堵。
+ * - `netScheduler`：analyze（fetch）、pull——联网档，并发上限用设置表的
+ *   `concurrency`（默认 4），每次调用现读一次，改设置立即生效。
+ *
+ * ## 「同仓库串行」这条不变量还在不在
+ *
+ * - analyze（fetch）只写 `refs/remotes/*` 与 FETCH_HEAD（逐 ref 原子换名），
+ *   与同仓库的本地读并发是安全的，所以**不占读队列**。
+ * - pull 不一样：fast-forward 时短暂持 index.lock 写工作区，同仓库并发跑
+ *   `git status` 会撞「Unable to create index.lock」。所以 pull **两条队列都
+ *   登记**：netScheduler 排队干活，同时在 readScheduler 挂一把同 key 的闸门，
+ *   让之后才到的同仓库读排在它后面。拆分前单队列天然保证的顺序
+ *   （先开始的读先跑完，pull 等它们）现在由这把闸门保住。
+ *
+ * 残留的窗口要说诚实：闸门拦的是「pull 之后才到的读」；恰好**先于** pull 开始、
+ * 又慢到横跨整个 fetch 阶段的读，理论上仍可能与 pull 的 merge 步重叠——
+ * 那种情况下 git 报的是 index.lock 忙（一次可重读的错误），不是数据损坏。
  */
-let scheduler = new Scheduler({ concurrency: 4 })
+let readScheduler = new Scheduler({ concurrency: 8 })
+let netScheduler = new Scheduler({ concurrency: 4 })
 
-/** 换一个 scheduler 实例（测试注入用）。 */
+/** 换 scheduler 实例（测试注入用）。两个槽位注同一个实例：测试里的包装要看得见所有 schedule。 */
 export function useScheduler(next: Scheduler): void {
-  scheduler = next
-  scheduler.setLimit(current().concurrency)
+  readScheduler = next
+  netScheduler = next
 }
 
 /** 状态短缓存：列表页一次要问十几个仓库，同一次渲染不该重复跑 git */
@@ -70,7 +94,7 @@ let db: DB | null = null
 
 export function bindSettings(database: DB): void {
   db = database
-  scheduler.setLimit(readSettings(database).concurrency)
+  netScheduler.setLimit(readSettings(database).concurrency)
 }
 
 function current() {
@@ -84,7 +108,6 @@ export async function repoStatus(
   options: { fresh?: boolean; projectId?: number } = {},
 ): Promise<RepoStatus> {
   const { gitTimeoutMs } = current()
-  scheduler.setLimit(current().concurrency)
 
   // 上次检查时上游指向哪 —— full 档算「推不推荐更新」要用它判「作者改写历史」。
   // 读不出来（没同步过、或那次读不到上游）就当没有：宁可判不出，不要瞎判。
@@ -93,7 +116,7 @@ export async function repoStatus(
   const read = () =>
     getRepoStatus(path, {
       timeoutMs: gitTimeoutMs,
-      scheduler,
+      scheduler: readScheduler,
       profile: 'full',
       lastUpstreamSha: lastSha,
       label: 'status',
@@ -122,8 +145,7 @@ export async function repoStatus(
  * 要那个就调 `repoStatus`（full 档）。
  */
 export async function repoStatusesLean(paths: string[]): Promise<RepoStatus[]> {
-  const { gitTimeoutMs, concurrency } = current()
-  scheduler.setLimit(concurrency)
+  const { gitTimeoutMs } = current()
 
   const now = Date.now()
   const fresh = paths.filter((p) => {
@@ -133,7 +155,7 @@ export async function repoStatusesLean(paths: string[]): Promise<RepoStatus[]> {
   if (fresh.length > 0) {
     const results = await getRepoStatuses(fresh, {
       timeoutMs: gitTimeoutMs,
-      scheduler,
+      scheduler: readScheduler,
       profile: 'lean',
     })
     for (const status of results) leanCache.set(status.path, { at: Date.now(), value: status })
@@ -197,11 +219,12 @@ export async function analyze(
   } = {},
 ) {
   const { gitTimeoutMs } = current()
+  netScheduler.setLimit(current().concurrency)
   const transports = transportSession(options.projectId)
 
   const report = await analyzeUpdates(path, {
     timeoutMs: gitTimeoutMs,
-    scheduler,
+    scheduler: netScheduler,
     lastUpstreamSha: options.lastUpstreamSha ?? null,
     preferredTransport: transports.preferred,
     label: options.label ?? 'check',
@@ -265,18 +288,25 @@ export async function pull(
   projectId?: number,
 ) {
   const { gitTimeoutMs } = current()
+  netScheduler.setLimit(current().concurrency)
   const transports = transportSession(projectId)
 
-  const result = await pullRepo(path, {
+  // 两条队列都登记（见文件头「同仓库串行」那节）：netScheduler 排队干活，
+  // 读队列里同 key 的闸门让**之后才到**的同仓库读排在这次 pull 后面。
+  const run = pullRepo(path, {
     timeoutMs: gitTimeoutMs,
-    scheduler,
+    scheduler: netScheduler,
     lastUpstreamSha,
     preferredTransport: transports.preferred,
     onFetchResolved: transports.resolved,
   })
+  const gated = readScheduler.schedule(path, () => run.then(() => undefined, () => undefined))
+  // 经由闸门返回：前面如果有同仓库的读，等它们跑完这次 pull 才算完——
+  // 拆分前单队列天然保证的顺序。
+  await gated
 
   transports.remember()
-  return result
+  return run
 }
 
 /**
@@ -287,11 +317,11 @@ export async function pull(
  */
 export function repoLog(path: string, max: number, branch = 'HEAD') {
   const { gitTimeoutMs } = current()
-  return getLog(path, { maxCount: max, branch, timeoutMs: gitTimeoutMs, scheduler })
+  return getLog(path, { maxCount: max, branch, timeoutMs: gitTimeoutMs, scheduler: readScheduler })
 }
 
 /**
- * 扫目录：同样必须走这一个 scheduler，否则扫描会绕开并发上限。
+ * 扫目录：同样必须走读队列，否则扫描会绕开并发上限。
  * `maxResults` 由调用方（路由）显式给，值来自 core 的 `MAX_SCAN_RESULTS`。
  */
 export function scan(
@@ -304,7 +334,7 @@ export function scan(
     maxResults: options.maxResults,
     trackedPaths: options.trackedPaths,
     timeoutMs: gitTimeoutMs,
-    scheduler,
+    scheduler: readScheduler,
   })
 }
 
@@ -320,7 +350,7 @@ export function scan(
  */
 export function getRemoteUrl(path: string): Promise<string | null> {
   const { gitTimeoutMs } = current()
-  return scheduler.schedule(path, () => readRemoteUrl(path, { timeoutMs: gitTimeoutMs }))
+  return readScheduler.schedule(path, () => readRemoteUrl(path, { timeoutMs: gitTimeoutMs }))
 }
 
 /**
@@ -333,7 +363,7 @@ export function getRemoteUrl(path: string): Promise<string | null> {
  */
 export function repoFacts(path: string): Promise<RepoFacts> {
   const { gitTimeoutMs } = current()
-  return scheduler.schedule(path, () => readRepoFacts(path, { timeoutMs: gitTimeoutMs }))
+  return readScheduler.schedule(path, () => readRepoFacts(path, { timeoutMs: gitTimeoutMs }))
 }
 
 export function clearStatusCache(): void {
