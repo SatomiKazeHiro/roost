@@ -42,6 +42,12 @@ describe('Sider', () => {
     expect(useUiStore.getState().settingsOpen).toBe(true)
   })
 
+  it('命令日志按钮打开日志弹窗（与设置解耦的排查入口）', () => {
+    renderSider()
+    fireEvent.click(screen.getByRole('button', { name: '命令日志' }))
+    expect(useUiStore.getState().commandsLogOpen).toBe(true)
+  })
+
   it('主题切换是占位：看得见但点不动', () => {
     renderSider()
     const theme = screen.getByRole('button', { name: /主题切换/ }) as HTMLButtonElement

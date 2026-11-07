@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Input } from '@/components/ui'
 
 /**
  * 设置页的排版模型：**左边说这是什么，右边居中放操作**。
@@ -12,6 +13,10 @@ import { useEffect, useRef, type ReactNode } from 'react'
  *    用通栏分隔线的话，读起来是「一份有横线的文档」；装进卡片才是「一组设置」。
  * 3. **描述一行，补充信息用浅灰括号接在后面**。整段两三行的说明会把页面
  *    撑成散文；承重的那半句在前面，范围、阈值这类补充挂在后面。
+ *
+ * 行只有两种排版：**单控件行**（SettingRow，左文字右控件）与**通栏块**
+ * （名单、表单那种塞不进右侧控件的，自己带标题与内边距）。每行归一类，
+ * 不许混出第三种——「有什么塞什么」是这套排版要避免的东西。
  */
 
 /** 一组设置：光秃秃的粗体标题 + 一只装着各行的卡片。 */
@@ -121,6 +126,94 @@ export function SettingRow({
       <div ref={zoneRef} className="flex w-72 shrink-0 items-center justify-center gap-2">
         {children}
       </div>
+    </div>
+  )
+}
+/**
+ * 数字设置项：**本地草稿 + 失焦/回车才提交**。
+ *
+ * 原来是「每次按键就 PATCH」+ 显示值直接来自服务端回值，两个后果都很糟：
+ * 1. 中间值必然越界（想从 120000 改成 60000，清空后第一个字符是 `6`）→ 服务端 422
+ *    → mutation 状态一变就重渲染 → 受控值被写回旧值 → **用户敲的字符被吞掉**，
+ *    那个输入框根本没法正常改；
+ * 2. 打一个字发一次请求，还把「正在输入」的语义交给了服务端。
+ * 现在输入期间只动本地 state，按回车或失焦时才发一次；越界在前端就拦下来并说明。
+ *
+ * 它**不印范围**——范围是左侧那句浅灰括号的事（`note`）。两处各印一次，
+ * 同一句话会在屏幕上出现两遍。
+ */
+export function NumberField({
+  label,
+  min,
+  max,
+  value,
+  onCommit,
+}: {
+  label: string
+  min: number
+  max: number
+  value: number
+  onCommit: (v: number) => void
+}) {
+  const [draft, setDraft] = useState(String(value))
+  const [localError, setLocalError] = useState<string | null>(null)
+  const describedBy = useId()
+  // 服务端的值变了（别处改的、或保存成功后回读）就同步回草稿
+  useEffect(() => {
+    setDraft(String(value))
+    setLocalError(null)
+  }, [value])
+
+  const commit = () => {
+    if (draft.trim() === '') {
+      setDraft(String(value))
+      setLocalError(null)
+      return
+    }
+    const n = Number(draft)
+    if (!Number.isFinite(n)) {
+      setLocalError('要填一个数字')
+      return
+    }
+    const rounded = Math.round(n)
+    if (rounded < min || rounded > max) {
+      setLocalError(`要在 ${min} – ${max} 之间`)
+      return
+    }
+    setLocalError(null)
+    if (rounded !== value) onCommit(rounded)
+  }
+
+  return (
+    <div className="w-32">
+      {/*
+        这里**不再重复行标签**——左边已经写着这一项叫什么了，控件里再印一遍
+        就成了同一句话出现两次。可访问名交给 `aria-label`，于是读屏读到的
+        仍然是那一项，`getByLabelText` 也照旧找得到。
+      */}
+      <Input
+        type="number"
+        aria-label={label}
+        aria-describedby={localError ? describedBy : undefined}
+        aria-invalid={localError ? true : undefined}
+        min={min}
+        max={max}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            commit()
+          }
+        }}
+      />
+      {/* 只在出错时占一个位置——范围提示由左侧那句浅灰括号负责 */}
+      {localError ? (
+        <p id={describedBy} className="mt-1 text-[11.5px] text-signal-bad">
+          {localError}
+        </p>
+      ) : null}
     </div>
   )
 }

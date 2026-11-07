@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router'
-import { FolderGit2, Settings, Sun } from 'lucide-react'
+import { FolderGit2, Settings, Sun, Terminal } from 'lucide-react'
 import { useUiStore } from '@/store/ui'
 
 /**
@@ -14,7 +14,8 @@ import { useUiStore } from '@/store/ui'
  * 纯图标控件的可访问名规矩和工具条那排按钮一致。
  *
  * 主题切换是**占位**：位置先留出来（底部、设置上方），但做成禁用态——
- * 没做完的东西不放一个点了没反应的可用按钮。
+ * 没做完的东西不放一个点了没反应的可用按钮。命令日志是完整的入口，
+ * 点它在弹窗里看软件自己跑过的 git 命令。
  */
 const pages = [{ key: 'repos', label: '仓库', Icon: FolderGit2, match: /^\/(projects(\/|$)|$)/ }]
 
@@ -22,6 +23,7 @@ export function Sider() {
   const location = useLocation()
   const navigate = useNavigate()
   const openSettings = useUiStore((s) => s.openSettings)
+  const openCommandsLog = useUiStore((s) => s.openCommandsLog)
 
   return (
     <nav aria-label="主导航" className="sider">
@@ -45,6 +47,15 @@ export function Sider() {
       </div>
 
       <div className="sider-bottom">
+        <button
+          type="button"
+          aria-label="命令日志"
+          title="命令日志：这个软件自己跑了哪些 git 命令"
+          onClick={openCommandsLog}
+          className="sider-item"
+        >
+          <Terminal size={18} aria-hidden />
+        </button>
         <button
           type="button"
           aria-label="主题切换（还没做）"

@@ -52,6 +52,8 @@ interface UiState {
   formOpen: boolean
   /** 设置弹窗开着吗（设置只有这一个界面，旧路由已删） */
   settingsOpen: boolean
+  /** 命令日志弹窗开着吗。它是排查工具不是设置——入口在左侧导航条，与设置解耦 */
+  commandsLogOpen: boolean
   /** 扫描目录弹窗开着吗。它原来是设置里的一段，现在是独立的一个 */
   scanOpen: boolean
   setQuery: (q: string) => void
@@ -78,6 +80,8 @@ interface UiState {
   closeForm: () => void
   openSettings: () => void
   closeSettings: () => void
+  openCommandsLog: () => void
+  closeCommandsLog: () => void
   /** 扫描目录弹窗。它原来住在设置里，现在是独立的一个（工具条那枚按钮直接开它） */
   openScan: () => void
   closeScan: () => void
@@ -98,6 +102,7 @@ export const useUiStore = create<UiState>((set) => ({
   editingId: null,
   formOpen: false,
   settingsOpen: false,
+  commandsLogOpen: false,
   scanOpen: false,
   filterPanelOpen: true,
 
@@ -124,6 +129,8 @@ export const useUiStore = create<UiState>((set) => ({
   closeForm: () => set({ formOpen: false, editingId: null }),
   openSettings: () => set({ settingsOpen: true }),
   closeSettings: () => set({ settingsOpen: false }),
+  openCommandsLog: () => set({ commandsLogOpen: true }),
+  closeCommandsLog: () => set({ commandsLogOpen: false }),
   openScan: () => set({ scanOpen: true }),
   closeScan: () => set({ scanOpen: false }),
 }))

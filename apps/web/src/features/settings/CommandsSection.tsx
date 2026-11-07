@@ -1,83 +1,38 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Eraser, RefreshCw, Terminal } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { Button, ErrorNote } from '@/components/ui'
-import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { SettingRow } from './SettingRow'
 import { ApiError, api } from '@/lib/api'
+import type { CommandsResponse } from '@/features/diagnostics/types'
 
 /**
- * 命令日志：**这个软件自己跑了哪些 git 命令**。
- *
- * 用户的原话：「你可以自动 fetch，但你要记录所有执行过的命令下来，方便查看」。
- * 这是自动联网的配套——它自己动过什么，必须查得到。
+ * 自动 fetch 的行为与上一轮结果。**命令日志不在这里**——它是排查工具，
+ * 抽成了独立弹窗（`features/diagnostics/CommandsLogDialog`），入口在左侧导航条。
  *
  * 日志在服务端内存里（最近 1000 条，重启清空）。它是排查工具，不是审计系统。
  */
-
-interface CommandLogEntry {
-  at: string
-  /** 发起者：auto-fetch / check / pull / status */
-  label: string
-  args: string[]
-  cwd: string
-  code: number
-  ms: number
-  timedOut: boolean
-}
-
-interface CommandsResponse {
-  entries: CommandLogEntry[]
-  total: number
-  lastAutoFetch: {
-    at: string
-    projects: number
-    checked: number
-    skipped: number
-    failed: number
-  } | null
-}
 
 const commandKeys = {
   all: ['commands'] as const,
 }
 
-/** 界面只需要看最近这些；几百个仓库跑过一轮之后全量会很吵。 */
-const SHOW = 50
-
 export function CommandsSection() {
   const qc = useQueryClient()
-  const [open, setOpen] = useState(false)
   const [banner, setBanner] = useState<string | null>(null)
-  /** 清空日志也要问一句：它丢的是记录（不是用户的数据，所以不涂红，但会丢东西） */
-  const [confirmingClear, setConfirmingClear] = useState(false)
-  const { data, isPending, error } = useQuery({
+  const { data, error } = useQuery({
     queryKey: commandKeys.all,
-    queryFn: () => api.get<CommandsResponse>(`/commands?limit=${SHOW}`),
+    queryFn: () => api.get<CommandsResponse>(`/commands`),
     /*
-      **一定要在关闭状态下也发这一次请求。**
-
-      原来这里是 `enabled: open`——「这是个排查视图，别在后台一直请求」。
-      于是「上一轮跑了哪些仓库」那条摘要也一起被关在了外面：它在结构上
-      永远显示「还没跑过」，除非用户先点开命令日志。摘要与日志列表是同一份
-      响应里的两个字段，却因为共用一个开关而绑在了一起。
-
-      现在：进页面取一次（50 条，本地服务，微不足道），**轮询**仍然只在展开时开
-      ——真正该省的是每 5 秒一次的轮询，不是这一次。
+      这里只要 `lastAutoFetch` 那一格摘要，进页面取一次就够（本地服务，
+      微不足道）——轮询住在日志弹窗里，只在用户看着日志的时候跑。
     */
-    refetchInterval: open ? 5_000 : false,
   })
 
   const runNow = useMutation({
     mutationFn: () => api.post<{ summary: unknown }>('/auto-fetch', {}),
     onSuccess: () => qc.invalidateQueries({ queryKey: commandKeys.all }),
     onError: (e) => setBanner(e instanceof ApiError ? e.message : '跑不起来'),
-  })
-
-  const clear = useMutation({
-    mutationFn: () => api.del('/commands'),
-    onSuccess: () => qc.invalidateQueries({ queryKey: commandKeys.all }),
-    onError: (e) => setBanner(e instanceof ApiError ? e.message : '清不掉'),
   })
 
   const last = data?.lastAutoFetch
@@ -87,41 +42,16 @@ export function CommandsSection() {
 
   return (
     <section>
-      {confirmingClear ? (
-        <ConfirmDialog
-          title="清空命令日志？"
-          description="清掉的是这份记录本身（服务端内存里最近 1000 条，重启也会清）。它是排查工具，不是审计系统——清掉之后这段时间的痕迹就没了；正在跑的任务不受影响。"
-          confirmText="清空"
-          /* 丢的是记录，不是用户的数据：拦一下，但不涂红 */
-          danger={false}
-          loading={clear.isPending}
-          onConfirm={() =>
-            clear.mutate(undefined, { onSettled: () => setConfirmingClear(false) })
-          }
-          onClose={() => setConfirmingClear(false)}
-        />
-      ) : null}
       <SettingRow
         name="自动 fetch"
         desc="服务启动 30 秒后跑一轮，之后每 30 分钟一轮"
-        note="让「落后多少 / 推不推荐更新」的数字保持新鲜"
+        note="让「落后多少 / 推不推荐更新」的数字保持新鲜；跑过什么命令在左侧导航条的日志里查"
       >
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2">
           <Button onClick={() => runNow.mutate()} disabled={runNow.isPending}>
             <RefreshCw size={14} aria-hidden className={runNow.isPending ? 'animate-spin' : ''} />
             {runNow.isPending ? '正在跑…' : '现在跑一轮'}
           </Button>
-          <Button onClick={() => setOpen((v) => !v)}>
-            {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
-            <Terminal size={14} aria-hidden />
-            {open ? '收起命令日志' : '看命令日志'}
-          </Button>
-          {open ? (
-            <Button onClick={() => setConfirmingClear(true)} disabled={clear.isPending}>
-              <Eraser size={14} aria-hidden />
-              清空
-            </Button>
-          ) : null}
         </div>
       </SettingRow>
 
@@ -155,33 +85,6 @@ export function CommandsSection() {
           <p className="text-[12.5px] text-ink-3">还没跑过。等下一轮，或者上面手动跑一次。</p>
         )}
       </SettingRow>
-
-      {open ? (
-        <div className="border border-line-soft bg-panel">
-          {isPending ? (
-            <p className="px-3 py-2 font-mono text-[12px] text-ink-3">读取中…</p>
-          ) : readFailed ? (
-            <div className="px-3 py-2">
-              <ErrorNote message={`读不到命令日志：${readFailed}`} />
-            </div>
-          ) : !data || data.entries.length === 0 ? (
-            <p className="px-3 py-2 text-[12.5px] text-ink-3">
-              还没有命令记录。跑一轮检查或者等自动 fetch 之后就有了。
-            </p>
-          ) : (
-            <>
-              <p className="border-b border-line-soft px-3 py-1.5 font-mono text-[11px] text-ink-3">
-                最近 {data.entries.length} 条（共 {data.total} 条，新的在前）
-              </p>
-              <ul className="max-h-80 divide-y divide-line-soft overflow-y-auto">
-                {data.entries.map((e, i) => (
-                  <CommandRow key={`${e.at}-${i}`} entry={e} />
-                ))}
-              </ul>
-            </>
-          )}
-        </div>
-      ) : null}
     </section>
   )
 }
@@ -207,34 +110,4 @@ function agoOf(iso: string): string {
   const hours = Math.round(mins / 60)
   if (hours < 24) return `${hours} 小时前`
   return `${Math.round(hours / 24)} 天前`
-}
-
-function CommandRow({ entry }: { entry: CommandLogEntry }) {
-  // 非零退出不一定是错误（「没有上游」就是预期内的非零），所以只标出来、不报警
-  const bad = entry.timedOut || entry.code !== 0
-  return (
-    <li className="px-3 py-1.5" title={`${entry.cwd}\n退出码 ${entry.code}，用了 ${entry.ms}ms`}>
-      <div className="flex items-baseline gap-2">
-        <span className="w-16 shrink-0 font-mono text-[11px] text-ink-3">
-          {timeOf(entry.at)}
-        </span>
-        <span className="w-20 shrink-0 truncate font-mono text-[11px] text-ink-3">
-          {entry.label || '—'}
-        </span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-ink">
-          git {entry.args.join(' ')}
-        </span>
-        <span className={`shrink-0 font-mono text-[11px] ${bad ? 'text-signal-ahead' : 'text-ink-3'}`}>
-          {entry.timedOut ? '超时' : entry.code === 0 ? `${entry.ms}ms` : `退出 ${entry.code}`}
-        </span>
-      </div>
-      <div className="truncate pl-[9.5rem] font-mono text-[11px] text-ink-3">{entry.cwd}</div>
-    </li>
-  )
-}
-
-function timeOf(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return '—'
-  return d.toLocaleTimeString('zh-CN', { hour12: false })
 }

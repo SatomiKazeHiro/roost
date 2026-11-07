@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui'
 import { ProjectFormDialog } from '@/features/projects/ProjectFormDialog'
 import { ScanDialog } from '@/features/scan/ScanDialog'
 import { SettingsDialog } from '@/features/settings/SettingsDialog'
+import { CommandsLogDialog } from '@/features/diagnostics/CommandsLogDialog'
 
 export function App() {
   /*
@@ -57,10 +58,11 @@ export function App() {
           </Routes>
         </ErrorBoundary>
       </AppShell>
-      {/* 三个「整个应用只有一份」的弹窗。 */}
+      {/* 「整个应用只有一份」的弹窗。命令日志是排查工具，与设置解耦。 */}
       <ProjectFormDialog />
       <ScanDialog />
       <SettingsDialog />
+      <CommandsLogDialog />
     </>
   )
 }
