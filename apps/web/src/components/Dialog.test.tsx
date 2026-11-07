@@ -43,6 +43,35 @@ describe('Dialog · 关闭', () => {
   })
 })
 
+/**
+ * `lightDismiss=false`：遮罩点击与 Escape 这类**顺手**的关闭动作全部禁用。
+ *
+ * 给表单弹窗用：编辑到一半误触遮罩，本地 state 里的草稿就全没了
+ * （`closeForm` 连 `editingId` 一起清，重开也救不回来）。刻意动作——×、取消、
+ * 保存——不受影响，那是用户真的想关。
+ */
+describe('Dialog · lightDismiss', () => {
+  it('false 时遮罩和 Escape 都关不掉，关闭按钮照常', () => {
+    const close = vi.fn()
+    render(
+      <Dialog title="标题" onClose={close} lightDismiss={false}>
+        <p>正文</p>
+      </Dialog>,
+    )
+    const panel = screen.getByRole('dialog')
+    const mask = panel.parentElement as HTMLElement
+
+    fireEvent.mouseDown(mask)
+    expect(close, '点遮罩不该关').not.toHaveBeenCalled()
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(close, 'Escape 也不该关').not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    expect(close, '关闭按钮是刻意动作，照常').toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('Dialog · 焦点', () => {
   it('初始焦点落在内容区第一个输入框，而不是头部那枚关闭按钮', () => {
     render(

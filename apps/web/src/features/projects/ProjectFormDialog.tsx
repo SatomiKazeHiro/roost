@@ -202,6 +202,12 @@ export function ProjectFormDialog() {
       }
       onClose={closeForm}
       /*
+        表单数据全在这个组件的本地 state 里，而 `closeForm` 连 `editingId` 一起清——
+        误触遮罩/Escape 一下，敲了一半的名称、路径、记录就全没了。这两扇「顺手关」
+        的门对这个弹窗关上；× / 取消 / 保存这些刻意的动作不受影响。
+      */
+      lightDismiss={false}
+      /*
         底部按钮从 `<form>` 里搬到弹窗的固定带子上：长表单滚下去时
         「保存改动」还在原处。回车提交不受影响——`<form onSubmit>` 还包着那些字段。
       */

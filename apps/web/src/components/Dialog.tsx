@@ -6,7 +6,6 @@ import { Button } from './ui'
  * 通用弹窗。**不认识任何业务**：给它标题与内容，其余全归它管——
  * 遮罩、Escape 关闭、点遮罩关闭、焦点（初始落点 / Tab 圈定 / 关闭后还回去）、
  * **三段式的版式**（头部 / 可滚的内容 / 固定的底部按钮条），以及嵌套时的层级规矩。
- *
  * 消费者只想「里面放什么」。这几件事不该每个弹窗各写一遍——这个仓库已经
  * 踩过一次：自制的那版弹窗没有 Escape、没有初始焦点、也不圈焦点，
  * 于是键盘用户 Tab 一下就跑到底下的清单里去了，而屏幕上没有任何提示。
@@ -87,6 +86,7 @@ export function Dialog({
   confirm,
   cancel,
   size = 'default',
+  lightDismiss = true,
   onClose,
   children,
 }: {
@@ -106,6 +106,12 @@ export function Dialog({
   cancel?: DialogCancel | false
   /** `wide` 给需要横向空间的内容；表单用默认宽度。 */
   size?: 'default' | 'wide'
+  /**
+   * **顺手的**关闭动作（点遮罩、Escape）是否生效。默认 `true`——看一眼就关的弹窗
+   * （日志、设置）适合顺手关；**表单弹窗传 `false`**：内容在调用方的本地 state 里，
+   * 误触一下草稿就没了，而 × / 取消 / 保存这些**刻意的**关闭路径不受影响。
+   */
+  lightDismiss?: boolean
   onClose: () => void
   children: ReactNode
 }) {
@@ -125,6 +131,9 @@ export function Dialog({
   */
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+  // lightDismiss 同理：开关本身不会变，但别让它成为重跑 effect 的理由
+  const lightDismissRef = useRef(lightDismiss)
+  lightDismissRef.current = lightDismiss
 
   useEffect(() => {
     const panel = panelRef.current
@@ -147,7 +156,7 @@ export function Dialog({
       if (topmostOpenPanel() !== panel) return
 
       if (e.key === 'Escape') {
-        closeRef.current()
+        if (lightDismissRef.current) closeRef.current()
         return
       }
       if (e.key !== 'Tab') return
@@ -194,7 +203,7 @@ export function Dialog({
       className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink/25 p-6 pt-[8vh]"
       onMouseDown={(e) => {
         // 只有点在遮罩**自己**身上才算「点了外面」：从面板里冒泡上来的不算
-        if (e.target === e.currentTarget) closeRef.current()
+        if (lightDismissRef.current && e.target === e.currentTarget) closeRef.current()
       }}
     >
       <div
