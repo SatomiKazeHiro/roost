@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { ErrorNote } from '@/components/ui'
+import { Button, ErrorNote } from '@/components/ui'
 import { ApiError } from '@/lib/api'
 import { NumberField, SettingRow } from './SettingRow'
+import { ImageHostsDialog } from './ImageHostsDialog'
 import { useSaveSettings, useSettings } from './queries'
 
 /** 一组「会联网」的设置。它们原来住在设置页里，页面删掉后搬到这里。 */
@@ -9,6 +10,7 @@ export function GitSection() {
   const { data: settings, isPending, error } = useSettings()
   const save = useSaveSettings()
   const [banner, setBanner] = useState<string | null>(null)
+  const [editingHosts, setEditingHosts] = useState(false)
 
   if (error) {
     return (
@@ -60,6 +62,36 @@ export function GitSection() {
           onChange={(v) => update({ readmeImages: v })}
         />
       </SettingRow>
+
+      {/*
+        附加白名单只在「加载图片」有意义时出现：开关关着，这份清单什么都不影响。
+        右侧只放摘要 + 入口——名单编辑在弹窗里（`ImageHostsDialog`），
+        十几行的名单塞不进设置行那个固定宽度的控件区。
+      */}
+      {settings.readmeImages ? (
+        <SettingRow
+          name="额外图片主机"
+          desc="白名单之外还想放行哪些"
+          note="每行一个域名；内置清单始终生效，这里只加不减"
+        >
+          <div className="flex items-center gap-2">
+            <span className="text-[12px] text-ink-3">
+              {settings.imageHosts.length > 0 ? `已加 ${settings.imageHosts.length} 个` : '未添加'}
+            </span>
+            <Button size="sm" onClick={() => setEditingHosts(true)}>
+              编辑白名单
+            </Button>
+          </div>
+        </SettingRow>
+      ) : null}
+
+      {editingHosts ? (
+        <ImageHostsDialog
+          hosts={settings.imageHosts}
+          onSave={(v) => update({ imageHosts: v })}
+          onClose={() => setEditingHosts(false)}
+        />
+      ) : null}
 
       <SettingRow
         name="git 超时"

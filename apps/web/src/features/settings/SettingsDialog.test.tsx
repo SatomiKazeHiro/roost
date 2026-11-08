@@ -31,6 +31,7 @@ const settings = {
   confirmThreshold: 20,
   readmeImages: false,
   scanDirs: [],
+  imageHosts: [],
 }
 
 let patches: Record<string, unknown>[]
@@ -73,6 +74,55 @@ describe('README 图片开关', () => {
 
     fireEvent.click(toggle)
     await waitFor(() => expect(patches).toEqual([{ readmeImages: true }]))
+  })
+})
+
+describe('README 图片白名单（附加主机）', () => {
+  /** 清单只在「加载图片」开着时出现——用例先开开关，再点「编辑白名单」进弹窗。 */
+  async function openHostsDialog() {
+    renderDialog()
+    fireEvent.click(await screen.findByLabelText('加载图片'))
+    await waitFor(() => expect(patches).toEqual([{ readmeImages: true }]))
+    patches.length = 0
+    fireEvent.click(screen.getByRole('button', { name: '编辑白名单' }))
+    return (await screen.findByLabelText('主机清单')) as HTMLTextAreaElement
+  }
+
+  it('入口在设置行上：右侧是摘要 + 一枚「编辑白名单」', async () => {
+    renderDialog()
+    fireEvent.click(await screen.findByLabelText('加载图片'))
+    // 弹窗关着：没有编辑框，只有入口
+    expect(await screen.findByRole('button', { name: '编辑白名单' })).toBeTruthy()
+    expect(screen.queryByLabelText('主机清单')).toBeNull()
+  })
+
+  it('弹窗里一行一个域名，点「保存」才 PATCH（去空行、去首尾空白）', async () => {
+    const box = await openHostsDialog()
+    expect(box.value).toBe('')
+
+    fireEvent.change(box, { target: { value: ' img.example.com \n\nassets.foo.dev\n' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() =>
+      expect(patches).toEqual([{ imageHosts: ['img.example.com', 'assets.foo.dev'] }]),
+    )
+  })
+
+  it('某行不是域名（带协议 / 路径）：说原因，弹窗不关、请求不发', async () => {
+    const box = await openHostsDialog()
+
+    fireEvent.change(box, { target: { value: 'https://a.com/x.png' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    expect(await screen.findByText(/不是域名/)).toBeTruthy()
+    expect(patches).toHaveLength(0)
+    expect(screen.getByRole('dialog', { name: '额外图片主机' })).toBeTruthy()
+  })
+
+  it('开关关着时不出现编辑入口（清单只在加载图片时有意义）', async () => {
+    renderDialog()
+    await screen.findByLabelText('加载图片')
+    expect(screen.queryByRole('button', { name: '编辑白名单' })).toBeNull()
   })
 })
 

@@ -13,6 +13,7 @@ export const handlers = [
         confirmThreshold: 20,
         readmeImages: false,
         scanDirs: [],
+        imageHosts: [],
       },
     }),
   ),

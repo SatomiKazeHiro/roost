@@ -33,6 +33,12 @@ export interface Settings {
   readmeImages: boolean
   /** 常用扫描目录，扫完不用再输路径 */
   scanDirs: string[]
+  /**
+   * README 图片白名单的**用户附加**清单：在内置主机（`lib/image-proxy.ts` 的
+   * `ALLOWED_BASE_HOSTS`）之外额外放行的基础域名，每行一个、存为数组。
+   * 只加不减——内置那份是安全骨架，这里扩它不拆它。
+   */
+  imageHosts: string[]
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -42,7 +48,16 @@ export const DEFAULT_SETTINGS: Settings = {
   confirmThreshold: 20,
   readmeImages: false,
   scanDirs: [],
+  imageHosts: [],
 }
+
+/** 主机条目的最低要求：不含协议 / 路径 / 空白——用户填的必须是「域名」这一格。 */
+const HOST_ENTRY = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .refine((h) => !/[\/:\s]/.test(h), { message: '只填域名本身：不带协议（https://）、路径或空格' })
 
 export const settingsSchema = z
   .object({
@@ -52,6 +67,7 @@ export const settingsSchema = z
     confirmThreshold: z.number().int().min(1).max(200).optional(),
     readmeImages: z.boolean().optional(),
     scanDirs: z.array(trimmed.min(1).max(400)).max(50).optional(),
+    imageHosts: z.array(HOST_ENTRY).max(50).optional(),
   })
   .refine((v) => Object.keys(v).length > 0, { message: '没有要改的设置' })
 

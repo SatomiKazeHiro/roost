@@ -16,6 +16,8 @@ export interface Settings {
   confirmThreshold: number
   readmeImages: boolean
   scanDirs: string[]
+  /** README 图片白名单的用户附加清单（只加不减；内置清单始终在） */
+  imageHosts: string[]
 }
 
 export function useSettings() {

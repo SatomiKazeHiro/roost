@@ -36,7 +36,8 @@ export const imageRoutes = (
   const cacheDir = options.cacheDir ?? path.join(path.dirname(config.dbFile), 'image-cache')
 
   fastify.get('/img', async (req, reply) => {
-    if (!readSettings(db).readmeImages) {
+    const settings = readSettings(db)
+    if (!settings.readmeImages) {
       return reply.code(404).send({
         code: 'image_proxy_off',
         message: 'README 图片代理没开（设置里打开「README 图片」后才会取图）',
@@ -49,7 +50,12 @@ export const imageRoutes = (
     }
 
     try {
-      const image = await proxyImage(raw, { cacheDir, fetchImpl: options.fetchImpl })
+      // 用户附加白名单（只加不减）：内置那份在 image-proxy 里，这里并上设置里的
+      const image = await proxyImage(raw, {
+        cacheDir,
+        fetchImpl: options.fetchImpl,
+        extraHosts: settings.imageHosts,
+      })
       return reply
         .header('cache-control', 'private, max-age=86400')
         .type(image.contentType)

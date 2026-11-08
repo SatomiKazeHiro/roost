@@ -195,3 +195,50 @@ describe('GET /api/img', () => {
     expect(fetchLog.filter((x) => x === u)).toHaveLength(1)
   })
 })
+
+/**
+ * 用户附加白名单：设置里的 `imageHosts` 在**内置清单之上**加放行项。
+ * 「只加不减」是刻意的——内置那份是安全骨架，用户配置扩它、不拆它。
+ * （这个 describe 放在最后：它会打开总开关并改设置，「总开关关着」那条
+ *   用例要靠**先跑**才能保证开关还是关的。）
+ */
+describe('用户附加白名单（设置 imageHosts）', () => {
+  const EXTRA = 'https://img.foo.dev/badge.svg'
+
+  it('纯函数：附加清单只加不减，内置不受影响', () => {
+    expect(isAllowedImageHost('img.foo.dev', ['foo.dev'])).toBe(true)
+    expect(isAllowedImageHost('img.foo.dev')).toBe(false)
+    expect(isAllowedImageHost('img.shields.io', [])).toBe(true)
+    expect(validateImageUrl(EXTRA, ['foo.dev']).hostname).toBe('img.foo.dev')
+    expect(() => validateImageUrl(EXTRA)).toThrow(ImageProxyError)
+  })
+
+  it('设置里加了主机：代理放行；没加的照旧 404 且不发请求', async () => {
+    await enableImages()
+    fetchScript.set(EXTRA, png)
+
+    // 加进设置之前：不放行
+    const before = fetchLog.length
+    expect((await getImg(EXTRA)).json().code).toBe('host_not_allowed')
+    expect(fetchLog.length).toBe(before)
+
+    await app.inject({
+      method: 'PATCH',
+      url: '/api/settings',
+      payload: { imageHosts: ['foo.dev'] },
+    })
+
+    const res = await getImg(EXTRA)
+    expect(res.statusCode).toBe(200)
+    expect(res.headers['content-type']).toContain('image/png')
+  })
+
+  it('写设置时校验格式：带协议 / 路径的条目被 422 拒掉', async () => {
+    const res = await app.inject({
+      method: 'PATCH',
+      url: '/api/settings',
+      payload: { imageHosts: ['https://a.com/x.png'] },
+    })
+    expect(res.statusCode).toBe(422)
+  })
+})

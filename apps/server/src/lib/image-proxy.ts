@@ -38,6 +38,9 @@ export const IMAGE_PROXY_LIMITS = {
  * 放行清单：**基础域名**，子域按 `.基础域` 后缀匹配（`img.shields.io` 命中
  * `shields.io`）。清单之外一律不放行——这是「安全看图」的骨架：
  * 看得到白名单，而不是看得到一切。加新域之前想清楚它在 README 生态里的角色。
+ *
+ * 这是**内置**那份；用户还可以在设置里加附加主机（`Settings.imageHosts`），
+ * 由调用方通过 `extraHosts` 并进来——骨架不许拆，只允许往上加。
  */
 const ALLOWED_BASE_HOSTS = [
   'github.com',
@@ -73,16 +76,18 @@ const ALLOWED_MIME = new Set([
 /** 测试注入用：换掉真实网络那一层（与 core 的 `FetchExecutor` 同一思路）。 */
 export type ImageFetch = typeof fetch
 
-export function isAllowedImageHost(hostname: string): boolean {
+export function isAllowedImageHost(hostname: string, extraHosts: string[] = []): boolean {
   const host = hostname.toLowerCase()
-  return ALLOWED_BASE_HOSTS.some((base) => host === base || host.endsWith(`.${base}`))
+  const allowed = [...ALLOWED_BASE_HOSTS, ...extraHosts]
+  return allowed.some((base) => host === base || host.endsWith(`.${base.toLowerCase()}`))
 }
 
 /**
  * 校验一个待代理的 URL。返回规范化后的 https URL，或抛 `ImageProxyError`。
  * 单独成纯函数：白名单 / 协议这两道闸要能被穷举测试钉住。
+ * `extraHosts` 是设置里的用户附加清单（同样按基础域名匹配）。
  */
-export function validateImageUrl(raw: string): URL {
+export function validateImageUrl(raw: string, extraHosts: string[] = []): URL {
   let url: URL
   try {
     url = new URL(raw)
@@ -94,7 +99,7 @@ export function validateImageUrl(raw: string): URL {
   if (url.protocol !== 'https:') {
     throw new ImageProxyError(400, 'bad_scheme', '只代理 https 的图片')
   }
-  if (!isAllowedImageHost(url.hostname)) {
+  if (!isAllowedImageHost(url.hostname, extraHosts)) {
     throw new ImageProxyError(404, 'host_not_allowed', `主机不在图片白名单里：${url.hostname}`)
   }
   return url
@@ -124,12 +129,12 @@ export interface ProxiedImage {
  */
 export async function proxyImage(
   rawUrl: string,
-  options: { cacheDir: string; fetchImpl?: ImageFetch },
+  options: { cacheDir: string; fetchImpl?: ImageFetch; extraHosts?: string[] },
 ): Promise<ProxiedImage> {
   const cacheDir = options.cacheDir
   fs.mkdirSync(cacheDir, { recursive: true })
 
-  const initial = validateImageUrl(rawUrl)
+  const initial = validateImageUrl(rawUrl, options.extraHosts)
   const cacheKey = createHash('sha256').update(initial.toString()).digest('hex')
   const cached = readCache(cacheDir, cacheKey)
   if (cached) return { url: initial.toString(), ...cached }
@@ -154,7 +159,7 @@ const inflight = new Map<string, Promise<ProxiedImage>>()
 async function doProxyImage(
   initial: URL,
   cacheKey: string,
-  options: { cacheDir: string; fetchImpl?: ImageFetch },
+  options: { cacheDir: string; fetchImpl?: ImageFetch; extraHosts?: string[] },
 ): Promise<ProxiedImage> {
   const cacheDir = options.cacheDir
   const doFetch = options.fetchImpl ?? fetch
@@ -178,7 +183,7 @@ async function doProxyImage(
         throw new ImageProxyError(502, 'bad_redirect', '重定向次数过多或没有 Location')
       }
       // 关键的一跳：302 目标也必须过白名单——不然白名单等于没有
-      url = validateImageUrl(new URL(location, url).toString())
+      url = validateImageUrl(new URL(location, url).toString(), options.extraHosts)
       continue
     }
     if (!res.ok) {
