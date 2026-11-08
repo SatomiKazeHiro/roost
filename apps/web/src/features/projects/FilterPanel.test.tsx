@@ -72,6 +72,62 @@ describe('FilterPanel · 分类那一行', () => {
     expect(await screen.findByRole('button', { name: /AI 项目/ })).toBeTruthy()
     expect(screen.queryByText('zebra')).toBeNull()
   })
+
+  /** 「分类」那一段：第 0 枚以外的条目按钮都在这里面找 */
+  async function categorySection() {
+    const heading = await screen.findByRole('heading', { name: '分类' })
+    const section = heading.closest('section')
+    expect(section, '找不到「分类」那一段').not.toBeNull()
+    return within(section as HTMLElement)
+  }
+
+  it('一个分类都还没用时：不显示「未分类」桶，空段说「还没有分类」', async () => {
+    server.use(
+      http.get('/api/categories', () => HttpResponse.json({ categories: builtinCategoryList() })),
+      http.get('/api/projects', () =>
+        HttpResponse.json({
+          projects: [project(''), { ...project(''), id: 2 }],
+          total: 2,
+        }),
+      ),
+    )
+
+    renderPanel()
+
+    const section = await categorySection()
+    /*
+      此刻「未分类」和「全部仓库」装着同一批项目，它是全部桶的复制品，还占一枚特殊
+      图标——不如让这一段坦白说「还没有分类」。配置里那四个内置分类没有项目用着，
+      本来就不显示（这一段数的是项目，不是配置）。
+    */
+    expect(section.queryByRole('button', { name: /未分类/ })).toBeNull()
+    expect(section.getByText('还没有分类')).toBeTruthy()
+  })
+
+  it('有了真实分类后：「未分类」桶出现，点它筛的是空串（不是「未分类」这三个字）', async () => {
+    server.use(
+      http.get('/api/categories', () =>
+        HttpResponse.json({
+          categories: [
+            ...builtinCategoryList(),
+            { key: 'zebra', label: 'AI 项目', icon: null, builtin: false, projectCount: 1 },
+          ],
+        }),
+      ),
+      http.get('/api/projects', () =>
+        HttpResponse.json({
+          projects: [project('zebra'), { ...project(''), id: 2 }],
+          total: 2,
+        }),
+      ),
+    )
+
+    renderPanel()
+
+    const section = await categorySection()
+    fireEvent.click(await section.findByRole('button', { name: /未分类/ }))
+    expect(useUiStore.getState().filters.category).toBe('')
+  })
 })
 
 /**

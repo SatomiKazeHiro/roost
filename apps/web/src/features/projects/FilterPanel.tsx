@@ -42,7 +42,7 @@ export function FilterPanel() {
   const setAttention = useUiStore((s) => s.setAttention)
   const clearAttention = useUiStore((s) => s.clearAttention)
 
-  const { categories, tags, ownCount, attentionCounts } = useMemo(() => {
+  const { categories, tags, ownCount, attentionCounts, hasRealCategories } = useMemo(() => {
     const cats = new Map<string, number>()
     const tagCounts = new Map<string, number>()
     // 分类直接读服务端给的 `attention`——前端不再自己数一遍，
@@ -62,14 +62,23 @@ export function FilterPanel() {
       if (p.isOwn) ownN += 1
       if (ac[p.attention] !== undefined) ac[p.attention] += 1
     }
+    // 排序按**显示名**而不是存进库的英文：既然界面上给的是中文，按英文排出来的
+    // 顺序对读者毫无道理（会看到 备份 / 试验 / 知识库 这种交错）。
+    const orderedCategories = orderBy(
+      [...cats.entries()],
+      [([name]) => (name === UNCATEGORIZED ? 1 : 0), ([name]) => categoryLabelOf(allCategories, name)],
+      ['asc', 'asc'],
+    )
     return {
-      // 排序按**显示名**而不是存进库的英文：既然界面上给的是中文，按英文排出来的
-      // 顺序对读者毫无道理（会看到 备份 / 试验 / 知识库 这种交错）。
-      categories: orderBy(
-        [...cats.entries()],
-        [([name]) => (name === UNCATEGORIZED ? 1 : 0), ([name]) => categoryLabelOf(allCategories, name)],
-        ['asc', 'asc'],
-      ),
+      categories: orderedCategories,
+      /*
+        有项目用着真实分类吗。「未分类」桶只在**有真实分类**时才显示：一个分类都还
+        没用上时，它和「全部仓库」装着同一批项目，是全部桶的复制品——留着它只是让
+        这一段多一枚特殊图标。例外：正在被它筛选时（category === ''）必须显示，
+        那是用户关掉这个筛选的唯一入口；隐藏一个生效中的筛选，等于把用户卡在一个
+        看不见的过滤里。
+      */
+      hasRealCategories: orderedCategories.some(([name]) => name !== UNCATEGORIZED),
       tags: orderBy([...tagCounts.entries()], [([name]) => name.toLowerCase()], ['asc']),
       ownCount: ownN,
       attentionCounts: ac,
@@ -83,6 +92,10 @@ export function FilterPanel() {
       </div>
     )
   }
+
+  const visibleCategories = categories.filter(
+    ([name]) => name !== UNCATEGORIZED || hasRealCategories || category === '',
+  )
 
   return (
     <div className="filter-panel flex flex-col gap-4 border-r border-line bg-rail px-2 py-3">
@@ -170,8 +183,16 @@ export function FilterPanel() {
       </Group>
 
       <Group title="分类">
-        {categories.length === 0 ? <Hint>还没有项目</Hint> : null}
-        {categories.map(([name, n]) => {
+        {/*
+          「未分类」桶只在**有真实分类**或**正被它筛选**时出现：一个分类都还没用上时，
+          它和「全部仓库」装着同一批项目，是全部桶的复制品（理由见 useMemo 里那条
+          注释）；而正在被它筛选时它必须出现——那是关掉这个筛选的唯一入口。
+          一段没有可显示的项时：没项目说「还没有项目」，有项目而都没归类说「还没有分类」。
+        */}
+        {visibleCategories.length === 0 ? (
+          <Hint>{projects.length === 0 ? '还没有项目' : '还没有分类'}</Hint>
+        ) : null}
+        {visibleCategories.map(([name, n]) => {
           /*
             **从分类记录里取它自己的 `icon`**，不是拿 `name` 当图标名。
             `name` 是分类的 key（`knowledge-base`），而 `categoryIcon()` 认的是图标名
