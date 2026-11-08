@@ -32,7 +32,11 @@ export function PathField({
   ariaLabel,
   inputClassName = '',
   pickTitle,
+  pickLabel = '选择目录',
+  onPicked,
+  pickOnly = false,
   disabled,
+  onKeyDown,
   children,
 }: {
   id?: string
@@ -44,7 +48,23 @@ export function PathField({
   inputClassName?: string
   /** 目录选择框的标题（桌面壳里会显示在系统对话框上） */
   pickTitle?: string
+  /** 选择按钮的文案。默认值只描述动作；选完要做别的事的调用方换成说全的（如「选择并扫描」） */
+  pickLabel?: string
+  /**
+   * 只有**走选择框成功选回**时才回调（手输不触发），区别于 `onChange` 的「值变了」。
+   * 选目录对这个调用方意味着什么，由它自己定：有的只要回填，有的选完就是下一步
+   * （扫描那一行：选完直接开扫，不用用户再点第二下）。
+   */
+  onPicked?: (path: string) => void
+  /**
+   * 只走选择框、**不画手输输入框**。给「选目录」本身就是完整操作的地方用
+   * （扫描那一行在桌面壳里：选择目录 ≈ 浏览器里的「输入框 + 扫描」整个一行，
+   * 输入框画在旁边反而不知道它管什么用）。选择与报错逻辑不变，仍在这一处。
+   */
+  pickOnly?: boolean
   disabled?: boolean
+  /** 手输这条路自己的键盘动作（比如扫描那一行的「回车直接扫」） */
+  onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void
   /** 同一行里跟在后面的其它动作（比如「扫描」） */
   children?: React.ReactNode
 }) {
@@ -58,7 +78,10 @@ export function PathField({
     try {
       const picked = await pickDirectory(pickTitle)
       // null = 用户取消。**什么都不做**，也不当错误——取消是正常操作
-      if (picked !== null) onChange(picked)
+      if (picked !== null) {
+        onChange(picked)
+        onPicked?.(picked)
+      }
     } catch (e) {
       setError(
         e instanceof PlatformError ? e.message : `选择目录失败：${e instanceof Error ? e.message : String(e)}`,
@@ -71,21 +94,24 @@ export function PathField({
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <Input
-            id={id}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={placeholder}
-            aria-label={ariaLabel}
-            className={inputClassName}
-            disabled={disabled}
-          />
-        </div>
+        {pickOnly ? null : (
+          <div className="min-w-0 flex-1">
+            <Input
+              id={id}
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+              onKeyDown={onKeyDown}
+              placeholder={placeholder}
+              aria-label={ariaLabel}
+              className={inputClassName}
+              disabled={disabled}
+            />
+          </div>
+        )}
         {canPick ? (
           <Button className="shrink-0" onClick={() => void pick()} disabled={picking || disabled}>
             <FolderOpen size={14} aria-hidden />
-            {picking ? '正在选…' : '选择目录'}
+            {picking ? '正在选…' : pickLabel}
           </Button>
         ) : null}
         {children}

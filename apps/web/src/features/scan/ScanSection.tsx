@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { FolderSearch, Loader, Trash2, X } from 'lucide-react'
 import { ApiError } from '@/lib/api'
+import { canPickDirectory } from '@/lib/platform'
 import { Button, ErrorNote, Input } from '@/components/ui'
+import { PathField } from '@/components/PathField'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { SettingRow } from '@/features/settings/SettingRow'
 /*
@@ -77,33 +79,53 @@ export function ScanSection() {
         desc="填一个已存在的本机目录"
         note="扫描只读，不写清单也不动磁盘"
       >
-        <div className="flex items-center gap-2">
-          <Input
+        {/*
+          两个环境**各一套控件**，不并排：
+
+          - 浏览器：手输 + 「扫描」（没有系统目录选择框，判定在 `lib/platform.ts`）；
+          - 桌面壳：**一枚「选择目录」**（`pickOnly`，不画输入框）——选择目录 ≈
+            浏览器里「输入框 + 扫描」的整个操作：选完直接开扫，路径回填进 state，
+            和「常用目录点一下直接扫」同一个哲学。
+
+          选择与报错的逻辑都在 PathField 里，不因为换形状而抄第二份。
+        */}
+        {canPickDirectory() ? (
+          <PathField
             value={dir}
-            onChange={(e) => setDir(e.target.value)}
+            onChange={setDir}
+            pickOnly
+            pickTitle="选一个要扫描的目录"
+            onPicked={(p) => {
+              if (!scan.isPending) runScan(p, true)
+            }}
+          />
+        ) : (
+          <PathField
+            value={dir}
+            onChange={setDir}
             onKeyDown={(e) => e.key === 'Enter' && runScan(dir, true)}
             placeholder="D:/Git"
-            aria-label="要扫描的目录"
-            className="!w-44"
-          />
-          {/*
-            `shrink-0` 不能省。上一版把它和输入框放进同一个 flex 行却没防压缩，
-            控件列一窄按钮就被挤到 70px 宽，「扫描」两个字竖着排成两行——
-            一个标准化的尺寸配上被压扁的控件，比原来更扎眼。
-          */}
-          <Button
-            className="shrink-0"
-            onClick={() => runScan(dir, true)}
-            disabled={!dir.trim() || scan.isPending}
+            ariaLabel="要扫描的目录"
+            inputClassName="!w-44"
           >
-            {scan.isPending ? (
-              <Loader size={14} aria-hidden className="animate-spin" />
-            ) : (
-              <FolderSearch size={14} aria-hidden />
-            )}
-            {scan.isPending ? '扫描中…' : '扫描'}
-          </Button>
-        </div>
+            {/*
+              `shrink-0` 不能省：控件列一窄，按钮会被挤到 70px 宽，
+              「扫描」两个字竖着排成两行——标准化的尺寸配上被压扁的控件，比原来更扎眼。
+            */}
+            <Button
+              className="shrink-0"
+              onClick={() => runScan(dir, true)}
+              disabled={!dir.trim() || scan.isPending}
+            >
+              {scan.isPending ? (
+                <Loader size={14} aria-hidden className="animate-spin" />
+              ) : (
+                <FolderSearch size={14} aria-hidden />
+              )}
+              {scan.isPending ? '扫描中…' : '扫描'}
+            </Button>
+          </PathField>
+        )}
       </SettingRow>
 
       <SettingRow name="往下扫几层" desc="只扫子目录" note="1 = 只看直接子目录，层数越多越慢">
