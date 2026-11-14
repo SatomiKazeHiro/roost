@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { AlertTriangle, Pencil, X } from 'lucide-react'
+import { AlertTriangle, Clock, Folder, Pencil, X } from 'lucide-react'
 import type { ProjectDetail } from '@git-nest/core'
 import { categoryLabelOf } from '@/features/categories/label'
 import { useCategories } from '@/features/categories/queries'
@@ -15,7 +15,7 @@ import { useProjectStatus } from '@/features/status/queries'
 import { StatusCard } from '@/features/status/StatusCard'
 import { useSync } from '@/features/updates/sync'
 import { useProject } from '@/features/projects/queries'
-// 「远程」与「记录」都是项目域自己的展示，不属于「详情页」这个组合根
+// 「远程」与「记录」都是项目域自己的展示，详情页只负责把它们摆到该在的位置
 import { RemoteRow } from '@/features/projects/RemoteRow'
 import { ProjectLogo } from '@/features/projects/ProjectLogo'
 import { RecordView } from '@/features/projects/RecordView'
@@ -109,21 +109,31 @@ export function ProjectDetailPage() {
           </Button>
         </div>
         {/*
-          路径 + 加入时间：**同一个信息块**——「哪一份」和「什么时候进来的」是同一个
-          问题（认人），所以贴成一组（2px），和下面的状态卡之间才用抬头的 8px。
+          路径 + 加入时间 + 远程：**同一个信息块**——「哪一份 / 什么时候进来的 /
+          从哪来」是同一个问题（认人），所以贴成一组（2px），和下面的状态卡之间
+          才用抬头的 8px。
 
           加入时间原来沉在整栏最底部、一条分隔线之下：在概览页要滚到底才看见，在
           README 页更是永远看不见，而它明明是这个项目自己的事。现在它跟着路径走，
           也不在标签栏里面——两件事都没丢。
+
+          「远程」原来在概览页第一行：它也是「这是哪一份」的凭据，而且 README 页
+          同样需要它，所以并进这一组。`RemoteRow` 自己会在地址不是网页（SSH 形式）
+          或没有 remote 时整行不出——这里不额外包一层判断。
         */}
         <div className="flex w-full min-w-0 flex-col gap-y-0.5">
           <p
             className="min-w-0 font-mono text-[12px] leading-5 text-ink-2 [overflow-wrap:anywhere]"
             title={project.path}
           >
+            <Folder size={12} className="inline-block mr-1" />
             {project.path}
           </p>
-          <p className="text-[11px] leading-4 text-ink-3">加入清单于 {formatRelative(project.addedAt)}</p>
+          <p className="text-[11px] leading-4 text-ink-3">
+            <Clock size={12} className="inline-block mr-1" />
+            加入清单于 {formatRelative(project.addedAt)}
+          </p>
+          <RemoteRow url={project.remoteUrl} />
         </div>
 
         {/*
@@ -213,14 +223,16 @@ function MissingNotice() {
 }
 
 /**
- * 概览页：**原来那些内容，一处都不动**。
+ * 概览页：分类与标签、记录。
  *
  * 单独成组件是为了让标签页只管「切」，不管「里面是什么」——
  * 否则每加一页就要动一次这个大组件的内部结构。
  *
- * props 是搬运的结果，不是新设计：原来那几个值本来就在 `ProjectDetailPage` 的
- * 作用域里（`project`、`status`、`refresh.mutate`、`refresh.isPending`、
- * `project.latestCheck?.…`），搬进子组件后要显式收进来，仅此而已。
+ * 「远程」原来在这里最上面，现在已经并进抬头（跟路径、加入时间同一组）：
+ * 它是「这是哪一份」的凭据，README 页也该看得到，不该被标签页藏起来。
+ *
+ * props 是搬运的结果，不是新设计：`project` 与翻好的分类名本来就在
+ * `ProjectDetailPage` 的作用域里，搬进子组件后要显式收进来，仅此而已。
  */
 function OverviewPanel({
   project,
@@ -237,9 +249,6 @@ function OverviewPanel({
   return (
     <div className="h-full overflow-auto">
       <div className="flex flex-1 flex-col gap-4 px-4 py-4">
-
-        <RemoteRow url={project.remoteUrl} />
-
         {/*
           分类与标签并成一行 chip。
           原来它们各占一个 7rem 标签列 + 右边一个 chip 盒——**包了两层**：
