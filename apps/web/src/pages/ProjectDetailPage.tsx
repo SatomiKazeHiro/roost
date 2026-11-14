@@ -121,7 +121,7 @@ export function ProjectDetailPage() {
           同样需要它，所以并进这一组。`RemoteRow` 自己会在地址不是网页（SSH 形式）
           或没有 remote 时整行不出——这里不额外包一层判断。
         */}
-        <div className="flex w-full min-w-0 flex-col gap-y-0.5">
+        <div className="flex w-full min-w-0 flex-col gap-y-1">
           <p
             className="min-w-0 font-mono text-[12px] leading-5 text-ink-2 [overflow-wrap:anywhere]"
             title={project.path}
