@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   PlatformError,
+  canOpenDirectory,
   canPickDirectory,
   capabilities,
   desktopWindow,
+  openDirectory,
   openExternal,
   pickDirectory,
 } from './platform'
@@ -151,6 +153,34 @@ describe('打开外部链接', () => {
     expect(err).toBeInstanceOf(PlatformError)
     expect((err as PlatformError).capability).toBe('open-external')
     expect((err as PlatformError).message).toContain('not allowed')
+    expect((err as PlatformError).cause).toBe(boom)
+  })
+})
+
+describe('打开本地目录', () => {
+  it('浏览器里没有系统文件管理器', async () => {
+    expect(canOpenDirectory()).toBe(false)
+    await expect(openDirectory('D:/repos/canvas-editor')).rejects.toThrow(/浏览器/)
+  })
+
+  it('桌面壳里走 open_directory 自定义命令', async () => {
+    const invoke = vi.fn().mockResolvedValue(undefined)
+    installTauri({ core: { invoke } })
+
+    expect(canOpenDirectory()).toBe(true)
+    await expect(openDirectory('D:/repos/canvas-editor')).resolves.toBeUndefined()
+    // 参数名必须是 path：Rust 侧签名是 open_directory(path: String)
+    expect(invoke).toHaveBeenCalledWith('open_directory', { path: 'D:/repos/canvas-editor' })
+  })
+
+  it('命令抛错 → 包成 PlatformError，原始错误留在 cause 里', async () => {
+    const boom = new Error('目录不存在')
+    installTauri({ core: { invoke: vi.fn().mockRejectedValue(boom) } })
+
+    const err = await openDirectory('D:/repos/gone').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(PlatformError)
+    expect((err as PlatformError).capability).toBe('open-directory')
+    expect((err as PlatformError).message).toContain('目录不存在')
     expect((err as PlatformError).cause).toBe(boom)
   })
 })

@@ -181,6 +181,13 @@ README 与 remote 里的外链都由前端 `components/ExternalLink` 拦下来�
 scope 只放行 `http(s)://`、`mailto:`、`tel:`，`file:` / `javascript:` 这类地址在插件
 那一层也会被拒。`shell` 插件本来就在（sidecar 用它），这里只多开了一条 open。
 
+### 打开本地目录
+
+详情页路径后面的文件夹图标走自定义命令 `open_directory`（`src/lib.rs`）：只接受**绝对
+路径**且 `is_dir()` 为真，再交给 `open` crate 打开系统文件管理器。**没有**把 shell 的
+open scope 放宽到本地路径——放宽等于把「打开任意文件」的权限交给页面。权限定义在
+`permissions/open-directory.toml`，capability 引用 `allow-open-directory`。
+
 ## 数据放在哪：**永远在 exe 旁边**
 
 ```
@@ -273,10 +280,10 @@ JS 崩了、构建坏了、启动方式不对）会留下一个**连关闭按钮
 - 壳建窗后等 **15 秒**：收到上报，什么都不做（成功路径零变化）；超时没收到，
   `set_decorations(true)` 把系统标题栏还回来，并在日志里写明原因。
 
-这是壳里**唯一**的自定义命令，所以也多了一样东西：`permissions/app-mounted.toml`。
-Tauri 2 不给应用自己的命令自动生成权限——「自定义命令 + capability 引用
-`allow-app-mounted`」中间必须有那份定义，否则编译期就报
-`Permission allow-app-mounted not found`。
+壳里有两条自定义命令（`app_mounted` 与 `open_directory`），所以每条都多了一样东西：
+`permissions/*.toml`。Tauri 2 不给应用自己的命令自动生成权限——「自定义命令 +
+capability 引用 `allow-xxx`」中间必须有那份定义，否则编译期就报
+`Permission allow-xxx not found`。
 
 ## sidecar（Node 服务）现在到哪一步了
 
@@ -290,7 +297,7 @@ build.rs                       生成端口常量 + gen/app.config.json，然后
 src/main.rs                    一行入口，调 lib 的 run()
 src/lib.rs                     壳的组装 + 建窗并注入 API 地址 + sidecar 的拉起/关停 + 数据目录
 capabilities/main-window.json  v2 的权限声明（替代 v1 的 allowlist）
-permissions/                   自定义命令的权限定义（app_mounted）
+permissions/                   自定义命令的权限定义（app_mounted / open_directory）
 tauri.conf.json                v2 配置（$schema 指 config/2）；窗口不在这里（见上）
 gen/                           生成物（app.config.json、schemas），进 .gitignore
 binaries/                      sidecar 产物，进 .gitignore

@@ -16,15 +16,18 @@
 //! `packages/core/src/types.ts` 的 `DEFAULT_PORTS` 生成——Rust 侧**没有**第二份
 //! 数字定义（那条规则见 core 里那段注释：数字抄成两份的后果是悄悄不一致）。
 //!
-//! ## Rust 侧只有一条 `#[tauri::command]`：`app_mounted`
+//! ## Rust 侧只有两条 `#[tauri::command]`
 //!
-//! 界面要的一切都走 HTTP `/api`（见 `apps/web/src/lib/api.ts`），Rust 侧不暴露
-//! 业务命令面。唯一的例外是 `app_mounted`：窗口控件可用后敲一声，壳的看门狗据此
-//! 决定要不要把系统标题栏还回来（窗口是 `decorations(false)` 建的，关闭按钮是
-//! 前端画的；页面没起来时那个窗口连关闭按钮都没有）。
+//! `app_mounted`（标题栏看门狗）与 `open_directory`（在系统文件管理器里打开项目目录）。
+//! 界面要的一切业务都走 HTTP `/api`（见 `apps/web/src/lib/api.ts`），Rust 侧不暴露
+//! 业务命令面。这两条是**壳的能力**，不是业务：前者是窗口存活上报，后者是「让系统
+//! 打开一个已经验证过的本地目录」——都必须在进程这一侧做。
 //!
-//! 这一声有**两个来源**，都幂等：`apps/web/index.html` 的启动壳画出标题栏时先报
-//! 一次（慢网下 React 还没下载完，但窗口已经能拖能关），React 挂载后再报一次兜底。
+//! `app_mounted` 有一个细节：窗口控件可用后敲一声，壳的看门狗据此决定要不要把系统
+//! 标题栏还回来（窗口是 `decorations(false)` 建的，关闭按钮是前端画的；页面没起来时
+//! 那个窗口连关闭按钮都没有）。这一声有**两个来源**，都幂等：`apps/web/index.html`
+//! 的启动壳画出标题栏时先报一次（慢网下 React 还没下载完，但窗口已经能拖能关），
+//! React 挂载后再报一次兜底。
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -554,6 +557,29 @@ fn app_mounted(state: tauri::State<'_, AppMounted>) {
     log_line("收到前端的存活上报（app_mounted）");
 }
 
+/// 在系统文件管理器里打开一个**已经存在**的目录。
+///
+/// ## 为什么单开一条命令，而不是复用 shell 插件的 `open`
+///
+/// 插件默认的 open scope 只放行 URL（`http(s)` / `mailto` / `tel`），本地路径会被
+/// 它拒；而把 scope 放宽到本地路径，等于把「打开任意文件」的权限交给页面。这里只收
+/// 两个条件——**绝对路径**、**`is_dir()`**——比放宽 scope 窄得多。
+///
+/// 路径来自数据库里的项目数据，可能被用户手输或扫描写坏；**不做清洗，只做拒绝**：
+/// 不是绝对路径、或不是目录，就报错，让界面显示原因。打开动作交给 `open` crate
+/// （Windows 上是 `ShellExecute`），不经过页面的 shell scope。
+#[tauri::command]
+fn open_directory(path: String) -> Result<(), String> {
+    let dir = std::path::Path::new(&path);
+    if !dir.is_absolute() {
+        return Err(format!("只接受绝对路径：{path}"));
+    }
+    if !dir.is_dir() {
+        return Err(format!("目录不存在，或者不是一个目录：{path}"));
+    }
+    open::that_detached(path).map_err(|e| format!("打开目录失败：{e}"))
+}
+
 /// 给前端的存活上报留的宽限。启动壳在 HTML 解析时就会上报，正常机器上是亚秒级的
 /// 事；15 秒是「连 HTML 都没送到 / 脚本没跑起来」的量级，等不到就当作「页面没起来」。
 const MOUNT_GRACE: Duration = Duration::from_secs(15);
@@ -660,8 +686,8 @@ pub fn run() {
         // `apps/web/src/lib/platform.ts` 会如实报告「这项能力没有」
         // ——不画按钮比画一个点了没反应的按钮好，但用户也就少了那个便利。
         .plugin(tauri_plugin_dialog::init())
-        // 唯一的自定义命令：前端的存活上报（见 `app_mounted` 与 `watch_title_bar`）。
-        .invoke_handler(tauri::generate_handler![app_mounted])
+        // 两条自定义命令：窗口存活上报（看门狗用）与「在文件管理器里打开目录」。
+        .invoke_handler(tauri::generate_handler![app_mounted, open_directory])
         .setup({
             let root = root.clone();
             move |app| {

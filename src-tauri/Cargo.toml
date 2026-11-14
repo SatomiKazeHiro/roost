@@ -24,6 +24,11 @@ tauri = { version = "2", features = [] }
 # Tauri v2 的插件式 shell：v2 把 v1 的 allowlist 换成了插件 + ACL 权限，
 # 拉起 sidecar 走的就是这个插件的 Rust API（见 src/lib.rs）。
 tauri-plugin-shell = "2"
+# 打开本地目录（系统文件管理器）。`tauri-plugin-shell` 的 Rust `Shell::open` 已标记
+# deprecated（建议改用 tauri-plugin-opener），而再进一个插件只为这一下不值得；
+# 这里直接用 shell 插件本来就依赖的 open crate——同一个系统打开路径，也不经过
+# 插件的 open scope（本地路径本来就不该塞进那个只放行 URL 的 scope）。
+open = "5"
 # 目录选择框（添加项目时那枚「选择目录…」）。v2 里系统对话框也是插件：
 # 注册之后 `window.__TAURI__.dialog.open` 才存在，前端靠它判断这项能力有没有
 # （判定收在 `apps/web/src/lib/platform.ts`，别处不许直接读 `__TAURI__`）。

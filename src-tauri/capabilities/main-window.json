@@ -11,6 +11,7 @@
     "core:window:allow-start-dragging",
     "dialog:allow-open",
     "shell:allow-open",
-    "allow-app-mounted"
+    "allow-app-mounted",
+    "allow-open-directory"
   ]
 }

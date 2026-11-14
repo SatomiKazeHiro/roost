@@ -8,6 +8,7 @@
  * | 窗口控件 | 没有真窗口可控制 → 不画 | 最小化 / 最大化 / 关闭 |
  * | 选目录 | 只能**手输**路径 | 能开系统目录选择框 |
  * | 打开外链 | 交给新标签页 | 交给系统默认浏览器（shell 插件） |
+ * | 打开目录 | 没有文件管理器 → 不画 | 系统文件管理器（自定义命令） |
  *
  * 这些差异如果散在组件里（每个调用点各写一次 `if (window.__TAURI__)`），结果一定
  * 是**某处漏了**：漏在浏览器里只是少一个按钮（没人发现），漏在桌面壳里就是点了
@@ -30,7 +31,7 @@
  */
 
 /** 哪一项能力。错误里带着它，界面才知道该说哪句话。 */
-export type PlatformCapability = 'window-controls' | 'native-folder-picker' | 'open-external'
+export type PlatformCapability = 'window-controls' | 'native-folder-picker' | 'open-external' | 'open-directory'
 
 /**
  * 平台操作失败。**用途是给排查留线索**，所以两件事必须都有：
@@ -274,6 +275,44 @@ export function openExternal(url: string): Promise<void> {
       throw new PlatformError(
         'open-external',
         `打开外部链接失败：${cause instanceof Error ? cause.message : String(cause)}`,
+        { cause },
+      )
+    },
+  )
+}
+
+/** 能不能打开本地目录。浏览器里没有系统文件管理器，返回 false；桌面壳里 true。 */
+export function canOpenDirectory(): boolean {
+  return typeof tauri()?.core?.invoke === 'function'
+}
+
+/**
+ * 在系统文件管理器里打开一个本地目录。
+ *
+ * 只对桌面壳有意义。走的是**自定义命令** `open_directory`（`src-tauri/src/lib.rs`），
+ * 不是 shell 插件的 `open`：插件的 open scope 只放行 URL，本地路径会被它拒；
+ * 把 scope 放宽到本地路径等于把「打开任意文件」的权限交给页面。Rust 侧只接受
+ * 绝对路径 + `is_dir()`，两条件都不满足就报错，由界面显示原因。
+ */
+export function openDirectory(path: string): Promise<void> {
+  const value = path.trim()
+  if (!value) {
+    return Promise.reject(new PlatformError('open-directory', '目录路径是空的'))
+  }
+
+  const invoke = tauri()?.core?.invoke
+  if (typeof invoke !== 'function') {
+    return Promise.reject(
+      new PlatformError('open-directory', '浏览器里没有系统文件管理器，打不开本地目录'),
+    )
+  }
+
+  return invoke('open_directory', { path: value }).then(
+    () => undefined,
+    (cause) => {
+      throw new PlatformError(
+        'open-directory',
+        `打开目录失败：${cause instanceof Error ? cause.message : String(cause)}`,
         { cause },
       )
     },

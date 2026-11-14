@@ -1,0 +1,7 @@
+# 应用自定义命令的权限。Tauri 2 不给应用自己的命令自动生成权限——
+# 「自定义命令 + capability 里引用 allow-xxx」中间必须有这份定义，否则
+# cargo build 直接报「Permission allow-open-directory not found」。
+[[permission]]
+identifier = "allow-open-directory"
+description = "允许在系统文件管理器里打开项目的绝对目录（只接受已存在的目录，见 src/lib.rs 的 open_directory）"
+commands.allow = ["open_directory"]

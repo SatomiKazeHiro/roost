@@ -5,6 +5,7 @@ import type { ProjectDetail } from '@git-nest/core'
 import { categoryLabelOf } from '@/features/categories/label'
 import { useCategories } from '@/features/categories/queries'
 import { TabBar } from '@/components/TabBar'
+import { OpenDirectoryButton } from '@/components/OpenDirectoryButton'
 import { Button, ErrorNote } from '@/components/ui'
 import { formatRelative } from '@/lib/format'
 import { useUiStore } from '@/store/ui'
@@ -120,6 +121,9 @@ export function ProjectDetailPage() {
           「远程」原来在概览页第一行：它也是「这是哪一份」的凭据，而且 README 页
           同样需要它，所以并进这一组。`RemoteRow` 自己会在地址不是网页（SSH 形式）
           或没有 remote 时整行不出——这里不额外包一层判断。
+
+          路径后面那枚文件夹图标在系统文件管理器里打开这个目录（只在桌面壳里画；
+          目录不在了就禁用）。路径本身保持可选中/可复制，不做成按钮。
         */}
         <div className="flex w-full min-w-0 flex-col gap-y-1">
           <p
@@ -128,6 +132,11 @@ export function ProjectDetailPage() {
           >
             <Folder size={12} className="inline-block mr-1" />
             {project.path}
+            <OpenDirectoryButton
+              key={project.path}
+              path={project.path}
+              disabled={status?.status === 'missing'}
+            />
           </p>
           <p className="text-[11px] leading-4 text-ink-3">
             <Clock size={12} className="inline-block mr-1" />
