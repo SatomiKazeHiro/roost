@@ -19,9 +19,12 @@
 //! ## Rust 侧只有一条 `#[tauri::command]`：`app_mounted`
 //!
 //! 界面要的一切都走 HTTP `/api`（见 `apps/web/src/lib/api.ts`），Rust 侧不暴露
-//! 业务命令面。唯一的例外是 `app_mounted`：前端挂载成功后敲一声，壳的看门狗据此
+//! 业务命令面。唯一的例外是 `app_mounted`：窗口控件可用后敲一声，壳的看门狗据此
 //! 决定要不要把系统标题栏还回来（窗口是 `decorations(false)` 建的，关闭按钮是
-//! 前端 `TitleBar` 画的；页面没起来时那个窗口连关闭按钮都没有）。
+//! 前端画的；页面没起来时那个窗口连关闭按钮都没有）。
+//!
+//! 这一声有**两个来源**，都幂等：`apps/web/index.html` 的启动壳画出标题栏时先报
+//! 一次（慢网下 React 还没下载完，但窗口已经能拖能关），React 挂载后再报一次兜底。
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -516,6 +519,13 @@ fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWin
         */
         .decorations(false)
         .shadow(true)
+        /*
+          背景色是**保险，不是首屏方案**：界面本来就是白底，设它不会让白屏消失；
+          它压的是 WebView2 初始化、缩放、页面切换时那一下默认白闪（以后加深色
+          主题时更明显）。首屏的标题栏由 `apps/web/index.html` 的启动壳负责——
+          HTML 一到就画，不等 React。
+        */
+        .background_color(tauri::window::Color(255, 255, 255, 255))
         .center()
         .initialization_script(init_script)
         .build()?;
@@ -527,15 +537,15 @@ fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWin
     Ok(window)
 }
 
-/// 前端「活着」的一次性上报。挂载成功后前端调一次 `app_mounted`，看门狗据此知道
-/// 标题栏那三个按钮画得出来，系统标题栏就不用还回来了。
+/// 「窗口已经有可用控件」的一次性上报。启动壳画出标题栏时先调一次，React 挂载后
+/// 再调一次；看门狗据此知道那三个按钮画得出来，系统标题栏就不用还回来了。
 ///
 /// `Arc<AtomicBool>`：一份被 `.manage()` 交给命令，一份被看门狗线程拿着轮询。
 /// 为什么是 bool 而不是事件：它只表达「到达过一次」，不表达次序——
-/// 重复上报（React StrictMode 会挂载两次）与迟到上报都必须是无害的。
+/// 重复上报（启动壳 + React StrictMode 的两次挂载）与迟到上报都必须是无害的。
 struct AppMounted(Arc<AtomicBool>);
 
-/// 前端挂载成功的存活上报。什么都不返回、什么都不保证——它的全部作用就是
+/// 前端「窗口控件可用」的存活上报。什么都不返回、什么都不保证——它的全部作用就是
 /// 把那个 bool 置上。失败（比如 ACL 没放行）也**不能**是致命错误：
 /// 大不了看门狗把系统标题栏还回来，界面照旧能用。
 #[tauri::command]
@@ -544,15 +554,19 @@ fn app_mounted(state: tauri::State<'_, AppMounted>) {
     log_line("收到前端的存活上报（app_mounted）");
 }
 
-/// 给前端的存活上报留的宽限。页面加载 + JS 执行在正常机器上是亚秒级的事，
-/// 15 秒是「慢得离谱的机器上也该到了」的量级；等不到就当作「页面没起来」。
+/// 给前端的存活上报留的宽限。启动壳在 HTML 解析时就会上报，正常机器上是亚秒级的
+/// 事；15 秒是「连 HTML 都没送到 / 脚本没跑起来」的量级，等不到就当作「页面没起来」。
 const MOUNT_GRACE: Duration = Duration::from_secs(15);
 
 /// 标题栏看门狗：窗口是 `decorations(false)` 建的，最小化/最大化/关闭按钮是
-/// **前端 `TitleBar` 画的**。页面没起来（JS 崩了 / 构建坏了 / IPC 被 ACL 拒）时，
-/// 那个窗口就只剩任务栏右键和 Alt+F4 能关——实测踩过。所以建窗后等前端的
-/// 存活上报：宽限内收到了，什么都不做（成功路径零变化）；超时没收到，把系统
-/// 标题栏还回来，让窗口至少有套能用的窗口控件。
+/// **前端画的**（`apps/web/index.html` 的启动壳先画，React 的 `TitleBar` 接手）。
+/// 页面没起来（HTML 没送到 / 构建坏了 / 启动壳脚本被 CSP 拒）时，那个窗口就只剩
+/// 任务栏右键和 Alt+F4 能关——实测踩过。所以建窗后等前端的存活上报：宽限内收到了，
+/// 什么都不做（成功路径零变化）；超时没收到，把系统标题栏还回来，让窗口至少有套
+/// 能用的窗口控件。
+///
+/// 上报的时机是「启动壳画出标题栏」，不是「React 挂载」：慢网下 React 可能几十秒
+/// 才起来，而窗口早在 HTML 到达时就能拖能关了——看门狗要等的是后者。
 ///
 /// 用普通线程 + sleep 轮询，而不是 tokio 定时器：这件事一秒级的精度就够，
 /// 不值得为它依赖 async runtime 的计时器。

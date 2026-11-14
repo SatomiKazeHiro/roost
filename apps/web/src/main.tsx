@@ -27,6 +27,7 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 )
 
-// 壳的看门狗在等这一声：收不到就把系统标题栏还回来（页面没起来时窗口没有关闭按钮）。
+// 启动壳（index.html）已经先报过一次；这一次是 React 挂载后的兜底。
+// 壳的看门狗收不到任何一声才会把系统标题栏还回来（页面没起来时窗口没有关闭按钮）。
 // 浏览器环境里它是静默 no-op。
 notifyAppMounted()

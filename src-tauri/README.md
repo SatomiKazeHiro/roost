@@ -134,7 +134,9 @@ connect-src 'self' ipc: http://ipc.localhost http://localhost:* http://127.0.0.1
   `http://tauri.localhost`（Windows）/ `tauri://localhost`（macOS、Linux），
   静态资源就是打包进去的那些。
 - `script-src 'self'`：**没有** `'unsafe-inline'`、**没有** `'unsafe-eval'`。
-  页面里没有内联 `<script>`（见 `apps/web/index.html`），构建产物是外链 JS。
+  构建产物是外链 JS；`apps/web/index.html` 里那段启动壳是唯一的内联 `<script>`，
+  但 Tauri 构建时会把它的内容算成 `'sha256-…'` 加进 CSP（`tauri-codegen` 的
+  `inject_script_hashes`），所以仍然不需要放开 `'unsafe-inline'`。
 - `style-src` 需要 `'unsafe-inline'`：界面用了 React 的 `style={{…}}`（内联 style
   属性在 CSP 里也归这一档）。这是当前代码的真实需要，不是想当然。
   `https://fonts.googleapis.com` 是那支字体样式表（见下）。
@@ -164,6 +166,10 @@ connect-src 'self' ipc: http://ipc.localhost http://localhost:* http://127.0.0.1
 - 想要更严（桌面应用不联网取字体），删掉 `style-src` 里的
   `https://fonts.googleapis.com` 和整条 `font-src` 即可，界面回退到系统字体，
   其余不受影响。
+
+切回 `all` 的那一下由启动壳脚本在样式表 `load` 之后做，**不是** `onload=` 属性：
+release 的 CSP 会挡内联事件属性，而 Tauri 只给 `<script>` 元素算 hash，不给属性算。
+dev 没有 CSP，所以这个差别只在打包后现形。
 
 这件事没有默认答案，所以在这里写明，而不是留在配置里让人猜。
 
@@ -245,14 +251,17 @@ dev 形态下 exe 在 `src-tauri/target/debug/`，所以数据落在
 
 ## 页面起不来时，窗口不能没有关闭按钮
 
-窗口是 `decorations(false)` 建的，最小化/最大化/关闭按钮是**前端
-`components/TitleBar.tsx` 画的**。所以「页面没加载成功」（JS 崩了、构建坏了、
-启动方式不对）会留下一个**连关闭按钮都没有**的窗口——只能从任务栏右键关（实测踩过）。
+窗口是 `decorations(false)` 建的，最小化/最大化/关闭按钮是**前端画的**：
+`apps/web/index.html` 的启动壳先画一套（HTML 一到就能拖能关，不等 React），
+React 的 `components/TitleBar.tsx` 挂载后接手。所以「页面没加载成功」（HTML 没送到、
+JS 崩了、构建坏了、启动方式不对）会留下一个**连关闭按钮都没有**的窗口——只能从
+任务栏右键关（实测踩过）。
 
 兜底是壳侧的一条看门狗（`src/lib.rs` 的 `watch_title_bar`）：
 
-- 前端挂载成功后调一次 `app_mounted` 命令上报存活（`apps/web/src/lib/platform.ts`
-  的 `notifyAppMounted()`，浏览器环境里是静默 no-op）；
+- 启动壳画出标题栏时先调一次 `app_mounted` 上报（`index.html` 的内联脚本）；
+- React 挂载后 `notifyAppMounted()` 再报一次兜底（`apps/web/src/lib/platform.ts`，
+  浏览器环境里是静默 no-op）；两次上报都幂等；
 - 壳建窗后等 **15 秒**：收到上报，什么都不做（成功路径零变化）；超时没收到，
   `set_decorations(true)` 把系统标题栏还回来，并在日志里写明原因。
 

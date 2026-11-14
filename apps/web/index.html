@@ -13,22 +13,150 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314506E'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M5.5 5v7'/%3E%3Cpath d='M5.5 8.5h3.5a2 2 0 0 0 2-2v-.5'/%3E%3C/g%3E%3Ccircle cx='5.5' cy='3.9' r='1.6' fill='%23fff'/%3E%3Ccircle cx='5.5' cy='12.6' r='1.6' fill='%23fff'/%3E%3Ccircle cx='11' cy='4.4' r='1.6' fill='%23fff'/%3E%3C/svg%3E"
     />
+
     <!--
-      字体**不能阻塞渲染**。原来这个 <link rel="stylesheet"> 是同步的：它是本机工具
-      唯一的第三方请求，fonts.googleapis.com 一慢（或干脆连不上），整页就是白的
-      ——本机页面的首屏不该由外部 CDN 决定。
-      现在用「先按 print 加载、加载完再切回 all」的常规写法：首屏立刻用 index.css 里
-      那套回退字体（system-ui / Segoe UI / 微软雅黑，等宽是 Cascadia / Consolas）画出来，
-      字体到了再换；URL 里带 display=swap，所以不会出现「字看不见」的中间态。
-      关掉 JS 时走 noscript 那份，行为和以前一样（同步加载），不至于没字体。
+      ── 启动壳（第一帧）────────────────────────────────────────────────────
+      窗口是 decorations(false) 建的：没有系统标题栏，拖动区和三个窗口按钮
+      都由前端画。如果这件事交给 React，那么从窗口出现到 main.tsx 挂载之间，
+      窗口就是一块白底——慢网/慢盘下这段时间会很长，而且不能拖、没有关闭按钮。
+
+      所以这一段是**纯 HTML + 内联 CSS**：不引外部样式表、不等 JS、不等字体。
+      React 首次 commit 会清空 #root 里的旧子节点（root API 的既定行为），
+      所以这里不用手动 remove，也不会叠成两层界面。
+
+      颜色抄的是 index.css 的 token 值（line #e5e5e8 / ink #0d0d0f /
+      ink-2 #5c5c66 / ink-3 #6b6b76 / accent #2563eb / bad #c62a2f），
+      尺寸抄的是 TitleBar 的 h-9 与 Sider 的 w-12。改主题/尺寸时回来对一眼。
+    -->
+    <style>
+      html,
+      body,
+      #root {
+        height: 100%;
+      }
+
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: #fff;
+        color: #0d0d0f;
+        font-family: system-ui, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+        font-size: 14px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .boot,
+      .boot * {
+        box-sizing: border-box;
+      }
+
+      .boot {
+        display: grid;
+        grid-template-rows: 36px minmax(0, 1fr);
+        height: 100%;
+        background: #fff;
+      }
+
+      .boot-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding-left: 12px;
+        border-bottom: 1px solid #e5e5e8;
+        background: #fff;
+        user-select: none;
+      }
+
+      .boot-logo {
+        flex: none;
+        color: #2563eb;
+      }
+
+      .boot-name {
+        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .boot-sub {
+        color: #6b6b76;
+        font-size: 12px;
+      }
+
+      .boot-controls {
+        display: flex;
+        align-self: stretch;
+        margin-left: auto;
+      }
+
+      .boot-controls button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        border: 0;
+        background: transparent;
+        color: #5c5c66;
+        cursor: pointer;
+      }
+
+      .boot-controls button:hover {
+        background: #f3f4f6;
+        color: #0d0d0f;
+      }
+
+      .boot-controls button[data-win='close']:hover {
+        background: #c62a2f;
+        color: #fff;
+      }
+
+      .boot-body {
+        display: grid;
+        grid-template-columns: 48px minmax(0, 1fr);
+        min-height: 0;
+      }
+
+      .boot-rail {
+        border-right: 1px solid #e5e5e8;
+        background: #fff;
+      }
+
+      .boot-main {
+        padding: 16px 20px;
+      }
+
+      .boot-note {
+        margin: 0;
+        color: #6b6b76;
+        font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
+        font-size: 13px;
+      }
+    </style>
+
+    <!--
+      字体**不能阻塞渲染**。它是本机工具唯一的第三方请求，fonts.googleapis.com
+      一慢（或干脆连不上），整页就跟着白——本机页面的首屏不该由外部 CDN 决定。
+
+      做法：先按 media="print" 加载（不参与首屏渲染），等下面的启动脚本收到 load
+      再切回 all；首屏立刻用 index.css 里那套回退字体（system-ui / Segoe UI /
+      微软雅黑，等宽是 Cascadia / Consolas）画出来，字体到了再换。URL 里带
+      display=swap，所以不会出现「字看不见」的中间态。
+
+      **不能写 onload="this.media='all'"**：release 的 CSP 是 script-src 'self'，
+      内联事件属性会被挡；Tauri 构建时只给 <script> 元素算 sha256，不给属性算。
+      dev 没有 CSP 所以看不出这个差别，别改回去。
+
+      关掉 JS 时走 noscript 那份（同步加载），不至于没字体。
     -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
+      id="font-css"
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
       media="print"
-      onload="this.media='all'"
     />
     <noscript>
       <link
@@ -38,7 +166,164 @@
     </noscript>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!--
+        启动壳：HTML 一到就能拖、能关。标题栏的 `data-tauri-drag-region` 由
+        Tauri 的 drag.js 处理（它在页面任何脚本之前注入），不依赖 React。
+      -->
+      <div class="boot">
+        <header class="boot-bar" data-tauri-drag-region>
+          <svg
+            class="boot-logo"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M18 19a5 5 0 0 1-5-5v8" />
+            <path
+              d="M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5"
+            />
+            <circle cx="13" cy="12" r="2" />
+            <circle cx="20" cy="19" r="2" />
+          </svg>
+          <span class="boot-name">GitNest</span>
+          <span class="boot-sub">本地仓库清单</span>
+          <div class="boot-controls">
+            <button type="button" data-win="minimize" aria-label="最小化" title="最小化">
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="M5 12h14" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              data-win="maximize"
+              aria-label="最大化 / 还原"
+              title="最大化 / 还原"
+            >
+              <svg
+                width="11"
+                height="11"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect width="18" height="18" x="3" y="3" rx="2" />
+              </svg>
+            </button>
+            <button type="button" data-win="close" aria-label="关闭" title="关闭">
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
+            </button>
+          </div>
+        </header>
+        <div class="boot-body">
+          <div class="boot-rail"></div>
+          <div class="boot-main"><p class="boot-note">正在载入…</p></div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      /*
+        启动壳的唯一一段脚本。**它故意不走 src/lib/platform.ts**：这一刻业务包
+        还没下载，import 不了任何模块；它只做三件事——接上三个按钮、把字体
+        样式表从 print 切回 all、上报「壳已经画出来了」。
+
+        CSP：release 的 script-src 只有 'self'，但 Tauri 构建时会把 dist/index.html
+        里非空 <script> 的内容算成 sha256 加进 CSP，所以这段内联脚本照样能跑；
+        `onload=` 那种内联属性不在它的扫描范围里（字体链接因此改由这里切 media）。
+
+        平台判定很窄：拿不到窗口对象，就把三个按钮摘掉——浏览器里画三个点不动
+        的按钮，比没有更让人困惑。
+      */
+      ;(function () {
+        var tauri = window.__TAURI__
+        var windowModule = tauri && tauri.window
+        var win =
+          windowModule &&
+          (typeof windowModule.getCurrentWindow === 'function'
+            ? windowModule.getCurrentWindow()
+            : windowModule)
+        var controls = document.querySelector('.boot-controls')
+
+        if (!win || !controls || typeof win.close !== 'function') {
+          if (controls) controls.remove()
+        } else {
+          var actions = [
+            ['minimize', 'minimize'],
+            ['maximize', 'toggleMaximize'],
+            ['close', 'close'],
+          ]
+          actions.forEach(function (pair) {
+            var button = controls.querySelector('[data-win="' + pair[0] + '"]')
+            var action = win[pair[1]]
+            if (!button || typeof action !== 'function') return
+            button.addEventListener('click', function () {
+              action.call(win).catch(function () {})
+            })
+          })
+
+          /*
+            看门狗等的是「窗口有没有可用的控件」，不是「React 挂没挂载」。
+            标题栏已经画出来了，就让它别再等：否则 15 秒后系统标题栏回来，
+            React 再一挂载，窗口上就是两套标题栏。
+          */
+          if (tauri.core && typeof tauri.core.invoke === 'function') {
+            tauri.core.invoke('app_mounted').catch(function () {})
+          }
+        }
+
+        /*
+          字体样式表起手是 media="print"，等它**加载完**再切 all：切早了会把它
+          变成阻塞渲染的样式表，白等一个 RTT。原来的 onload 属性被 CSP 挡掉了
+          （同上面的说明）。
+        */
+        var fontCss = document.getElementById('font-css')
+        if (fontCss) {
+          if (fontCss.sheet) {
+            fontCss.media = 'all'
+          } else {
+            fontCss.addEventListener(
+              'load',
+              function () {
+                fontCss.media = 'all'
+              },
+              { once: true },
+            )
+          }
+        }
+      })()
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
