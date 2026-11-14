@@ -4,6 +4,7 @@ import {
   canPickDirectory,
   capabilities,
   desktopWindow,
+  openExternal,
   pickDirectory,
 } from './platform'
 
@@ -24,7 +25,10 @@ function installTauri(value: unknown) {
   else g.__TAURI__ = value
 }
 
-afterEach(() => installTauri(undefined))
+afterEach(() => {
+  installTauri(undefined)
+  vi.restoreAllMocks()
+})
 
 describe('桌面壳能力检测', () => {
   it('浏览器里：两项能力都没有，窗口控件返回 null', () => {
@@ -110,6 +114,43 @@ describe('选目录', () => {
     expect(err).toBeInstanceOf(PlatformError)
     expect((err as PlatformError).capability).toBe('native-folder-picker')
     expect((err as PlatformError).message).toContain('OS error 1223')
+    expect((err as PlatformError).cause).toBe(boom)
+  })
+})
+
+describe('打开外部链接', () => {
+  it('浏览器里交给新标签页，带 noopener/noreferrer', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+
+    await expect(openExternal('https://example.com/a')).resolves.toBeUndefined()
+    expect(open).toHaveBeenCalledWith('https://example.com/a', '_blank', 'noopener,noreferrer')
+  })
+
+  it('桌面壳里走 shell 插件的 open，交给系统默认程序', async () => {
+    const invoke = vi.fn().mockResolvedValue(undefined)
+    installTauri({ core: { invoke } })
+
+    await expect(openExternal('https://example.com/a')).resolves.toBeUndefined()
+    // 参数名必须是 path：shell 插件的命令签名是 open(path, with?)
+    expect(invoke).toHaveBeenCalledWith('plugin:shell|open', { path: 'https://example.com/a' })
+  })
+
+  it('不是 http(s)/mailto 的地址在平台层就拒绝，不交给 shell', async () => {
+    const invoke = vi.fn()
+    installTauri({ core: { invoke } })
+
+    await expect(openExternal('javascript:alert(1)')).rejects.toBeInstanceOf(PlatformError)
+    expect(invoke).not.toHaveBeenCalled()
+  })
+
+  it('shell 抛错 → 包成 PlatformError，原始错误留在 cause 里', async () => {
+    const boom = new Error('not allowed')
+    installTauri({ core: { invoke: vi.fn().mockRejectedValue(boom) } })
+
+    const err = await openExternal('https://example.com/a').catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(PlatformError)
+    expect((err as PlatformError).capability).toBe('open-external')
+    expect((err as PlatformError).message).toContain('not allowed')
     expect((err as PlatformError).cause).toBe(boom)
   })
 })

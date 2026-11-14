@@ -1,9 +1,11 @@
 import { Link } from 'lucide-react'
+import { ExternalLink } from '@/components/ExternalLink'
 
 /**
  * 远程那一行：**能点开才占一行，否则整行不出**。
  *
- * - `https://…` 的 remote 是网页地址 → 一行链接，点了去仓库页面。
+ * - `https://…` 的 remote 是网页地址 → 一行链接 + 尾随外链图标；点哪个都先弹确认，
+ *   确认后交给系统默认浏览器打开（`components/ExternalLink.tsx`）。
  * - `git@github.com:owner/repo.git` 这种 SSH 形式**不是 URL**：浏览器当相对路径，
  *   拼成 `<当前页面的来源>/projects/git@github.com:…`，点一下跳进本应用里一个
  *   不存在的地址（用户报过的 bug）。它也不能点开任何网页 → **不占这一行**。
@@ -18,14 +20,10 @@ export function RemoteRow({ url }: { url: string | null }) {
   return (
     <div className="flex items-baseline gap-2">
       <span className="shrink-0 text-[11px] text-ink-3"><Link size={12} className="inline-block mr-1" />远程</span>
-      <a
+      <ExternalLink
         href={url}
-        target="_blank"
-        rel="noreferrer"
         className="min-w-0 font-mono text-[12px] text-accent hover:underline [overflow-wrap:anywhere]"
-      >
-        {url}
-      </a>
+      />
     </div>
   )
 }

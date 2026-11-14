@@ -173,6 +173,14 @@ dev 没有 CSP，所以这个差别只在打包后现形。
 
 这件事没有默认答案，所以在这里写明，而不是留在配置里让人猜。
 
+### 外部链接：不在 webview 里导航
+
+README 与 remote 里的外链都由前端 `components/ExternalLink` 拦下来：先弹确认，再
+`invoke('plugin:shell|open', { path })`，交给系统默认浏览器（`mailto:` 交给邮件客户端）。
+所以 `capabilities/main-window.json` 里有 `shell:allow-open`；shell 插件的默认 open
+scope 只放行 `http(s)://`、`mailto:`、`tel:`，`file:` / `javascript:` 这类地址在插件
+那一层也会被拒。`shell` 插件本来就在（sidecar 用它），这里只多开了一条 open。
+
 ## 数据放在哪：**永远在 exe 旁边**
 
 ```

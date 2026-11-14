@@ -7,6 +7,7 @@
  * |---|---|---|
  * | 窗口控件 | 没有真窗口可控制 → 不画 | 最小化 / 最大化 / 关闭 |
  * | 选目录 | 只能**手输**路径 | 能开系统目录选择框 |
+ * | 打开外链 | 交给新标签页 | 交给系统默认浏览器（shell 插件） |
  *
  * 这些差异如果散在组件里（每个调用点各写一次 `if (window.__TAURI__)`），结果一定
  * 是**某处漏了**：漏在浏览器里只是少一个按钮（没人发现），漏在桌面壳里就是点了
@@ -29,7 +30,7 @@
  */
 
 /** 哪一项能力。错误里带着它，界面才知道该说哪句话。 */
-export type PlatformCapability = 'window-controls' | 'native-folder-picker'
+export type PlatformCapability = 'window-controls' | 'native-folder-picker' | 'open-external'
 
 /**
  * 平台操作失败。**用途是给排查留线索**，所以两件事必须都有：
@@ -219,5 +220,62 @@ export async function pickDirectory(title?: string): Promise<string | null> {
   throw new PlatformError(
     'native-folder-picker',
     `目录选择框返回了读不懂的值：${JSON.stringify(picked).slice(0, 120)}`,
+  )
+}
+
+/**
+ * 把外部地址交给**系统默认程序**打开，不在 webview 里导航。
+ *
+ * ## 为什么不让 `<a target="_blank">` 自己跳
+ *
+ * 桌面壳里那一下的去向由 WebView2 决定：可能开一个新窗口、可能什么都不发生，
+ * 也可能把当前界面导航走。三种都不是「打开电脑上的浏览器」。所以链接组件
+ * （`components/ExternalLink.tsx`）先拦掉点击、弹确认，再走到这里。
+ *
+ * ## 两条路
+ *
+ * - **浏览器**：`window.open(..., '_blank', 'noopener,noreferrer')`。带 `noopener`
+ *   时返回值恒为 `null`，所以**不能**用它判断是否被弹窗拦截；这是 dev 形态，
+ *   不额外兜底。
+ * - **桌面壳**：`tauri-plugin-shell` 的 `plugin:shell|open`。它调系统默认浏览器
+ *   （`mailto:` 是邮件客户端），并且 shell 插件的默认 open scope 只放行
+ *   `http(s)://` / `mailto:` / `tel:`。capability 里必须放行 `shell:allow-open`，
+ *   否则命令不存在——这里会如实抛 `PlatformError`，不静默吞掉。
+ *
+ * 只放行 `http(s)://` 与 `mailto:`：和 `features/readme/urlPolicy.ts` 的链接白名单
+ * 同一档。`file:`、`javascript:`、`data:` 一律不碰（最后一道防线在平台层，
+ * 不指望每个调用点自己记得）。
+ */
+export function openExternal(url: string): Promise<void> {
+  const value = url.trim()
+  if (!/^(https?:\/\/|mailto:)/i.test(value)) {
+    return Promise.reject(
+      new PlatformError('open-external', `只允许打开 http(s):// 或 mailto: 地址：${value}`),
+    )
+  }
+
+  const t = tauri()
+  if (!t) {
+    // 必须在任何 await 之前调用：弹窗拦截看的是「这一下点击还在不在手势里」
+    window.open(value, '_blank', 'noopener,noreferrer')
+    return Promise.resolve()
+  }
+
+  const invoke = t.core?.invoke
+  if (typeof invoke !== 'function') {
+    return Promise.reject(
+      new PlatformError('open-external', '桌面壳没有 IPC 通道，打不开外部链接'),
+    )
+  }
+
+  return invoke('plugin:shell|open', { path: value }).then(
+    () => undefined,
+    (cause) => {
+      throw new PlatformError(
+        'open-external',
+        `打开外部链接失败：${cause instanceof Error ? cause.message : String(cause)}`,
+        { cause },
+      )
+    },
   )
 }

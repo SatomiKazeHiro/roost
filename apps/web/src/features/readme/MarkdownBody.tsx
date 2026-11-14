@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { ExternalLink } from '@/components/ExternalLink'
 import { apiUrl } from '@/lib/api'
 import { readmeUrl } from './urlPolicy'
 
@@ -31,9 +32,11 @@ import { readmeUrl } from './urlPolicy'
  * 2. **原始 HTML 一律丢掉**（`skipHtml`）：不装 `rehype-raw` 时，react-markdown 的
  *    默认行为是把 raw HTML **渲染成文本**，于是 `# store-install` 那种锚点会在界面上
  *    原样显示成一行尖括号标签。`skipHtml` 才是「不渲染」：丢的是标记，不是内容。
- * 3. **放行的外链一定带 `target="_blank" rel="noreferrer noopener"`**：
- *    README 不向外部发请求这条不变量由**代理层**兑现（`ReadmeImg` 把 https 图
- *    改写成本机 `/api/img?u=…`，服务端白名单 + 开关，`apps/server/src/lib/image-proxy.ts`）；
+ * 3. **放行的外链一定经过 `ExternalLink`**：先弹「要离开 git-nest 吗」，确认后交给
+ *    系统默认程序打开，不在 webview 里导航；链接仍保留 `target="_blank"` 与
+ *    `rel="noreferrer noopener"` 作为右键菜单的兜底。README 不向外部发请求这条
+ *    不变量由**代理层**兑现（`ReadmeImg` 把 https 图改写成本机 `/api/img?u=…`，
+ *    服务端白名单 + 开关，`apps/server/src/lib/image-proxy.ts`）；
  *    链接则是「用户点了才请求」——`noopener` 顺带挡掉 `window.opener` 那条路。
  *
  * ## 样式
@@ -54,9 +57,10 @@ export function MarkdownBody({ children, className = '' }: { children: string; c
         components={{
           a: ({ href, children }) =>
             href ? (
-              <a href={href} target="_blank" rel="noreferrer noopener">
+              // 正文里不挂尾随图标：一段 README 里链接可能比字还多
+              <ExternalLink href={href} withIcon={false}>
                 {children}
-              </a>
+              </ExternalLink>
             ) : (
               // 不可点的普通文字：文字还在，只是不再假装能点
               <span>{children}</span>
