@@ -82,7 +82,7 @@ export function CommandsSection() {
             <Stat label="失败" value={last.failed} bad={last.failed > 0} />
           </div>
         ) : (
-          <p className="text-[12.5px] text-ink-3">还没跑过。等下一轮，或者上面手动跑一次。</p>
+          <p className="text-[12.5px] text-hint">还没跑过，等下一轮，或在上面手动跑一次</p>
         )}
       </SettingRow>
     </section>

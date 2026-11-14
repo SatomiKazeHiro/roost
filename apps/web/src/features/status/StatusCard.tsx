@@ -331,7 +331,7 @@ export function StatusCard({
       role="status"
       aria-atomic="true"
       data-testid="status-summary"
-      className={`w-full min-w-0 rounded-[4px] border border-current bg-[color-mix(in_srgb,currentColor_20%,transparent)] px-3 py-2.5 ${tone}`}
+      className={`w-full min-w-0 rounded-[4px] border border-current bg-[color-mix(in_srgb,currentColor_10%,transparent)] px-3 py-2.5 ${tone}`}
     >
       {/*
         顶栏：状态（图标 + 一个词）+ 你能对它做的事（更新 / 联网同步 / 重读本地状态）。

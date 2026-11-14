@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { groupBy, orderBy } from 'es-toolkit'
-import { ArrowDown, ArrowUp } from 'lucide-react'
+import { ArrowDown, ArrowUp, LoaderCircle } from 'lucide-react'
 import {
   DEFAULT_SORT_DIR,
   type ProjectListItem,
@@ -83,7 +83,14 @@ export function ProjectTable({
   }, [projects, sort, allCategories])
 
   if (isPending) {
-    return <p className="py-10 font-mono text-[13px] text-ink-3">正在读清单…</p>
+    return (<p className="px-4 py-8 font-mono text-[13px] text-ink-3 flex gap-1 items-center">
+      <LoaderCircle 
+        size={16} 
+        strokeWidth={2} 
+        className="animate-spin text-muted-foreground" 
+      />
+      正在读清单…
+    </p>)
   }
   if (!projects || projects.length === 0) {
     return <EmptyList />

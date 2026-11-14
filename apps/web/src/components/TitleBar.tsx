@@ -82,7 +82,7 @@ function Control({
       // 图标按钮必须有可访问名——这里没有可见文字
       aria-label={label}
       title={label}
-      className={`flex w-11 cursor-pointer items-center justify-center text-ink-2 hover:bg-paper hover:text-ink ${
+      className={`flex w-11 cursor-pointer items-center justify-center text-ink-2 hover:bg-gray-100 hover:text-ink ${
         danger ? 'hover:bg-signal-bad hover:text-white' : ''
       }`}
     >
