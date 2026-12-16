@@ -95,16 +95,34 @@ export async function pullRepo(path: string, options: PullOptions = {}): Promise
     const result = await runGit(['pull', '--ff-only'], cwd)
 
     if (result.code !== 0) {
-      // pull 失败时它已经 fetch 过了，refs 是新的——这时候再判分叉才准
-      const blocked = await explainBlocked(cwd)
-      if (blocked) return blocked
+      /*
+        **先认真正的原因，再判断「是不是本来就不该硬来」。**
 
+        原来这里先跑 `explainBlocked()`，而它只要看到本地 refs 是
+        `behind > 0 && ahead = 0` 就返回 `skipped / diverged`，文案写
+        「本地有提交会挡路，无法快进到远程的 N 个提交」——可那种情况下本地
+        根本没有领先提交。真实原因往往是断网 / 认证过期 / 超时；它们被包装成
+        「跳过」之后不落失败、不计 failed，用户看到的是一句不成立的话。
+
+        现在的顺序：
+        1. 先对失败结果做真实归因（`toGitError`：网络 / 认证 / 超时 / 锁 / 路径…）；
+        2. 「当前分支没有上游」是常态，不是失败，单独走 `skipped / no_upstream`；
+        3. 其余只要归因得出来就一律 `failed` —— 真实原因不许被改写成「跳过」；
+        4. 只有归因不出（`unknown`）时，才让 `explainBlocked` 判断是不是本地
+           确有提交让快进不可能（已分叉 / 本地领先）。
+      */
+      const error = toGitError(result, 'pull 失败')
       const combined = `${result.stderr}\n${result.stdout}`
       if (/no upstream|no tracking information|does not have a branch/i.test(combined)) {
         return SKIP('当前分支没有上游', 'no_upstream')
       }
 
-      const error = toGitError(result, 'pull 失败')
+      if (error.kind === 'unknown') {
+        // pull 失败时它已经 fetch 过了，refs 是新的——这时候再判分叉才准
+        const blocked = await explainBlocked(cwd)
+        if (blocked) return blocked
+      }
+
       return {
         outcome: 'failed',
         newCommits: 0,
@@ -233,8 +251,15 @@ async function preflight(cwd: RunOptions): Promise<PullResult | null> {
 }
 
 /**
- * pull 失败后判断「是不是本来就不该硬来」。
+ * pull 失败后判断「是不是本地提交确实让快进不可能」。
+ *
+ * **只在真实归因是 `unknown` 时才调用**（见 `pullRepo` 里那段顺序说明）：
+ * 网络 / 认证 / 超时这些能归因出来的失败不该被这里改写成「跳过」。
  * 此刻 refs 已被 pull 刷新过，所以 ahead/behind 是准的。
+ *
+ * 只认两种本地确有提交的情形：已分叉（领先且落后）与本地领先。
+ * 这里**没有**「behind > 0 且 ahead = 0 ⇒ 本地有提交挡路」那条分支了：
+ * 本地没有领先提交，`pull --ff-only` 失败就不可能是「本地提交挡路」。
  */
 async function explainBlocked(cwd: RunOptions): Promise<PullResult | null> {
   const counts = await probe(['rev-list', '--left-right', '--count', 'HEAD...@{u}'], cwd)
@@ -249,9 +274,6 @@ async function explainBlocked(cwd: RunOptions): Promise<PullResult | null> {
   }
   if (ahead > 0) {
     return SKIP(`本地有 ${ahead} 个提交没推，远程没有新东西可拉`, 'ahead')
-  }
-  if (behind > 0) {
-    return SKIP(`本地有提交会挡路，无法快进到远程的 ${behind} 个提交`, 'diverged')
   }
   return null
 }

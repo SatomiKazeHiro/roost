@@ -10,6 +10,7 @@ import {
 import { Button, EmptyState } from '@/components/ui'
 import { categoryLabelOf } from '@/features/categories/label'
 import { useCategories } from '@/features/categories/queries'
+import type { UpdateState } from '@/lib/updateState'
 import { hasFilter, UNCATEGORIZED, useUiStore } from '@/store/ui'
 import { ProjectRow } from './ProjectRow'
 
@@ -49,8 +50,8 @@ export function ProjectTable({
   onRemove: (project: ProjectListItem) => void
   /** 行内「更新」（单个仓库，ff-only）。不传 = 这一行不给更新入口 */
   onUpdate?: (id: number) => void
-  /** 这一行当前的更新状态（一个列表只持有一份任务状态） */
-  updateOf?: (id: number) => { busy: boolean; text?: string; failed?: boolean } | null
+  /** 这一行当前的更新结果（一个列表只持有一份任务状态；只描述 apply，见 lib/updateState） */
+  updateOf?: (id: number) => UpdateState | null
   /** 已勾选的仓库（批量更新用） */
   selectedIds?: Set<number>
   onToggleSelect?: (id: number) => void

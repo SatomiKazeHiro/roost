@@ -46,7 +46,8 @@ describe('命令日志', () => {
     expect(entry).toMatchObject({ label: 'test-one', cwd: dir, code: 0 })
     // 实参记的是**去掉固定配置项之后**的（那些每条都一样，是噪音）
     expect(entry.args).toEqual(['rev-parse', 'HEAD'])
-    expect(entry.args).not.toContain('credential.helper=')
+    expect(entry.args).not.toContain('credential.interactive=false')
+    expect(entry.args).not.toContain('core.longpaths=true')
     expect(entry.ms).toBeGreaterThanOrEqual(0)
     expect(entry.at).toMatch(/^\d{4}-\d{2}-\d{2}T/)
   })

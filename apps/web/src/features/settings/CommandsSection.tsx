@@ -1,9 +1,11 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
 import { Button, ErrorNote } from '@/components/ui'
 import { SettingRow } from './SettingRow'
 import { ApiError, api } from '@/lib/api'
+import { queryKeys } from '@/lib/queryKeys'
+import { useRunAutoFetch } from '@/features/updates/autoFetch'
 import type { CommandsResponse } from '@/features/diagnostics/types'
 
 /**
@@ -13,15 +15,10 @@ import type { CommandsResponse } from '@/features/diagnostics/types'
  * 日志在服务端内存里（最近 1000 条，重启清空）。它是排查工具，不是审计系统。
  */
 
-const commandKeys = {
-  all: ['commands'] as const,
-}
-
 export function CommandsSection() {
-  const qc = useQueryClient()
   const [banner, setBanner] = useState<string | null>(null)
   const { data, error } = useQuery({
-    queryKey: commandKeys.all,
+    queryKey: queryKeys.commands,
     queryFn: () => api.get<CommandsResponse>(`/commands`),
     /*
       这里只要 `lastAutoFetch` 那一格摘要，进页面取一次就够（本地服务，
@@ -29,11 +26,13 @@ export function CommandsSection() {
     */
   })
 
-  const runNow = useMutation({
-    mutationFn: () => api.post<{ summary: unknown }>('/auto-fetch', {}),
-    onSuccess: () => qc.invalidateQueries({ queryKey: commandKeys.all }),
-    onError: (e) => setBanner(e instanceof ApiError ? e.message : '跑不起来'),
-  })
+  /*
+    「现在跑一轮」与工具条「刷新」共用同一个动作（`useRunAutoFetch`）：
+    以前这里只失效命令日志，于是点完「现在跑一轮」清单里的数字还是旧的
+    ——后台明明刚跑完，界面却要等下一次自动刷新。现在成功后清单/详情/状态、
+    自动状态与命令日志一起失效。
+  */
+  const runNow = useRunAutoFetch()
 
   const last = data?.lastAutoFetch
   // 读不到日志时**不能**显示成「还没有命令记录」——那是在说一件假事：
@@ -48,7 +47,15 @@ export function CommandsSection() {
         note="让「落后多少 / 推不推荐更新」的数字保持新鲜；跑过什么命令在左侧导航条的日志里查"
       >
         <div className="flex items-center gap-2">
-          <Button onClick={() => runNow.mutate()} disabled={runNow.isPending}>
+          <Button
+            onClick={() => {
+              setBanner(null)
+              runNow.mutate(undefined, {
+                onError: (e) => setBanner(e instanceof ApiError ? e.message : '跑不起来'),
+              })
+            }}
+            disabled={runNow.isPending}
+          >
             <RefreshCw size={14} aria-hidden className={runNow.isPending ? 'animate-spin' : ''} />
             {runNow.isPending ? '正在跑…' : '现在跑一轮'}
           </Button>

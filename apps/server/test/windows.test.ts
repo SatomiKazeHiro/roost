@@ -57,8 +57,9 @@ function makeRepo(dir: string, opts: { remote?: boolean; readme?: string } = {})
 beforeAll(async () => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-m5-')))
 
-  // 一个只会回 401 的假远程：git 会因此要求输入用户名，
-  // 我们禁掉了交互，于是它应该快速失败并被归因成 auth
+  // 一个只会回 401 的假远程：git 会因此要求输入用户名。
+  // 我们保留系统凭据 helper（如本机装的 GCM）但禁掉交互，于是它应该快速失败并被归因成
+  // auth——既不能弹登录框，也不能因为 helper 链卡住。
   authServer = http.createServer((_req, res) => {
     res.writeHead(401, { 'www-authenticate': 'Basic realm="git"', 'content-type': 'text/plain' })
     res.end('Unauthorized')
@@ -167,8 +168,14 @@ describe('凭证与网络', () => {
     const result = task.items[0].result
     expect(result.status).toBe('error')
     expect(result.error.kind).toBe('auth')
-    // 提示要用户自己去终端认证，而不是让 git-nest 收密码
+    // 提示要与真实能力一致：会用已配置的凭据助手，但不会弹交互式输入；
+    // 保留 gh auth login 子串以兼容既有断言
     expect(result.error.message).toContain('gh auth login')
+    expect(result.error.message).toContain('凭据助手')
+    expect(result.error.message).toContain('GCM')
+    expect(result.error.message).toContain('gh auth setup-git')
+    expect(result.error.message).toContain('SSH')
+    expect(result.error.message).toContain('不会弹交互式输入')
   })
 
   it('远程仓库不存在时说的是「找不到」，不是「要认证」', async () => {

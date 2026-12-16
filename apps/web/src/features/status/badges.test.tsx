@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { render } from '@testing-library/react'
-import { Diff } from './badges'
+import { AttentionBadge, Diff } from './badges'
 
 /**
  * 差异那一列在**没有依据**时的说法。
@@ -71,5 +71,22 @@ describe('Diff · 没有依据时不许给数字，而且要说清是哪一种',
     const { container } = render(<Diff ahead={1} behind={3} hasCheck comparable="ready" />)
     expect(container.textContent).toContain('↓3')
     expect(container.textContent).toContain('↑1')
+  })
+})
+
+describe('AttentionBadge · 工作区有改动时不再说「可更新」', () => {
+  it('ready 被工作区挡住 → 显示「有改动，会跳过」，不说可更新', () => {
+    const { container } = render(
+      <AttentionBadge attention="ready" checkedAt={null} worktreeBlocked />,
+    )
+    expect(container.textContent).toContain('有改动，会跳过')
+    expect(container.textContent).not.toContain('可更新')
+  })
+
+  it('没有被挡住时保持原样（延迟过期仍会降级措辞）', () => {
+    const { container } = render(
+      <AttentionBadge attention="ready" checkedAt="2026-01-01T00:00:00.000Z" />,
+    )
+    expect(container.textContent).toContain('上次看是可更新')
   })
 })

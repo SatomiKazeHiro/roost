@@ -1,9 +1,13 @@
 import { useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
 import { Eraser, FolderPlus, FolderSearch, RefreshCw } from 'lucide-react'
-import { ApiError, api } from '@/lib/api'
-import { useInvalidate } from '@/lib/invalidate'
+import { ApiError } from '@/lib/api'
+import { formatRelative } from '@/lib/format'
 import { Button, Input } from '@/components/ui'
+import {
+  useAutoFetchStatus,
+  useRunAutoFetch,
+  type AutoFetchStatus,
+} from '@/features/updates/autoFetch'
 import { hasFilter, useUiStore } from '@/store/ui'
 import { FilterToggle } from './FilterToggle'
 
@@ -61,6 +65,7 @@ export function Toolbar({
         <FolderSearch size={14} aria-hidden />
       </Button>
       <RefreshButton />
+      <AutoCheckStatus />
 
       {/*
         **勾选之后的动作组，放在这一行最左边**：勾选发生在表格里，动完就在上面，
@@ -76,15 +81,7 @@ export function Toolbar({
               更新中 {selection.done}/{selection.total}…
             </span>
           ) : selection.summary ? (
-            <span
-              className={`shrink-0 text-[12px] ${
-                (selection.summary.failed ?? 0) > 0 ? 'text-signal-bad' : 'text-ink-3'
-              }`}
-            >
-              已更新 {selection.summary.updated ?? 0} 个
-              {selection.summary.commits ? `，共 ${selection.summary.commits} 个提交` : ''}
-              {selection.summary.failed ? `，失败 ${selection.summary.failed} 个` : ''}
-            </span>
+            <SelectionSummary summary={selection.summary} />
           ) : null}
           <Button className="shrink-0" onClick={selection.onClear}>
             清空勾选
@@ -123,6 +120,130 @@ export function Toolbar({
 }
 
 /**
+ * 批量更新的汇总：**四种结局都要说出来**，不能只报「已更新」。
+ *
+ * 旧实现只渲染 `updated / commits / failed`，而且一有失败就把整句涂红：
+ * `already_up_to_date` 与 `skipped`（脏工作区、判决拦截、没上游…）在汇总里
+ * 完全消失——用户勾了 5 个、看到「已更新 1 个」，剩下 4 个去哪了没人知道。
+ *
+ * 颜色按「要不要人管」分：失败红；跳过琥珀（不是错，但这几个没更新，值得看
+ * 一眼原因）；已更新/已是最新中性。每个桶用 `<span>` 分开，一个桶的颜色不会
+ * 染到另一个桶上。
+ */
+function SelectionSummary({ summary }: { summary: Record<string, number> }) {
+  const updated = summary.updated ?? 0
+  const commits = summary.commits ?? 0
+  const upToDate = summary.upToDate ?? 0
+  const skipped = summary.skipped ?? 0
+  const failed = summary.failed ?? 0
+
+  return (
+    <span
+      className="inline-flex min-w-0 shrink-0 flex-wrap items-center gap-x-1.5 text-[12px] text-ink-3"
+      data-testid="batch-summary"
+    >
+      <span>
+        已更新 {updated} 个{commits > 0 ? `，共 ${commits} 个提交` : ''}
+      </span>
+      {upToDate > 0 ? <span>已是最新 {upToDate} 个</span> : null}
+      {skipped > 0 ? <span className="text-signal-ahead">跳过 {skipped} 个</span> : null}
+      {failed > 0 ? <span className="text-signal-bad">失败 {failed} 个</span> : null}
+    </span>
+  )
+}
+
+/**
+ * 常驻的自动检查状态：`正在检查` / `上次自动检查（相对时间）` / `等待首轮`。
+ *
+ * 它回答的是「后台那个每 30 分钟一轮的东西到底有没有在干活、上一次是什么时候」。
+ * 之前这个信息只在设置页的「上一轮」里，清单页完全看不见——于是「自动检查是不是
+ * 坏了」只能靠猜。这里做成一行紧凑的灰字（与工具条其他计数同一字号），
+ * `title` 里放完整计数与下一轮时间（HH:mm）——常驻内容要短，明细放悬浮。
+ *
+ * 失败数用告警色（`text-signal-bad`）：0 个失败不该被涂红，有失败也不能藏在灰字里。
+ */
+function AutoCheckStatus() {
+  const { data, error } = useAutoFetchStatus()
+
+  if (!data) {
+    if (!error) return null
+    const message = error instanceof ApiError ? error.message : '服务端没应答'
+    return (
+      <span
+        className="shrink-0 whitespace-nowrap text-[12px] text-signal-bad"
+        title={`读不到自动检查状态：${message}`}
+      >
+        自动检查状态读不到
+      </span>
+    )
+  }
+
+  const title = autoStatusTitle(data)
+
+  if (data.running) {
+    return (
+      <span
+        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[12px] text-ink-3"
+        title={title}
+        aria-live="polite"
+      >
+        <RefreshCw size={12} aria-hidden className="animate-spin" />
+        正在检查…
+      </span>
+    )
+  }
+
+  const last = data.last
+  if (!last) {
+    return (
+      <span
+        className="shrink-0 whitespace-nowrap text-[12px] text-ink-3"
+        title={title}
+        aria-live="polite"
+      >
+        等待首轮自动检查
+      </span>
+    )
+  }
+
+  return (
+    <span
+      className="shrink-0 whitespace-nowrap text-[12px] text-ink-3"
+      title={title}
+      aria-live="polite"
+    >
+      上次自动检查 {formatRelative(last.at)}
+      {last.failed > 0 ? <span className="text-signal-bad"> · 失败 {last.failed} 个</span> : null}
+    </span>
+  )
+}
+
+/** `title` 里的明细：上次的四个计数 + 下次时间（本地 HH:mm）。 */
+function autoStatusTitle(status: AutoFetchStatus): string {
+  const lines: string[] = []
+  if (status.running) lines.push('正在跑一轮自动检查（只 fetch 远程引用，不碰工作区）')
+  if (status.last) {
+    const { projects, checked, skipped, failed } = status.last
+    lines.push(
+      `上次自动检查：${projects} 个参与，${checked} 个有结论，${skipped} 个跳过，${failed} 个失败`,
+    )
+  } else if (!status.running) {
+    lines.push('自动检查还没跑过：启动约 30 秒后跑首轮，之后每 30 分钟一轮')
+  }
+  const next = hhmm(status.nextAt)
+  lines.push(next ? `下次自动检查：${next}` : '下次自动检查：未排程')
+  return lines.join('\n')
+}
+
+/** ISO → 本地 HH:mm；非法/空值给 null。 */
+function hhmm(iso: string | null): string | null {
+  if (!iso) return null
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return null
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+/**
  * 「刷新」：联网同步一遍状态，**不开弹窗**。
  *
  * 它调的是 `POST /api/auto-fetch` —— 和后台每 :00/:30 那一轮**同一个入口**，
@@ -135,36 +256,30 @@ export function Toolbar({
  *   是最坏的一种反馈——排查时什么都看不到（这条在平台模块那边也写着）。
  */
 function RefreshButton() {
-  const invalidate = useInvalidate()
   const [done, setDone] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-
-  const refresh = useMutation({
-    mutationFn: () =>
-      api.post<{ summary: { checked: number; failed: number; skipped: number } }>(
-        '/auto-fetch',
-        {},
-      ),
-    onSuccess: ({ summary }) => {
-      setError(null)
-      const parts = [`已刷新 ${summary.checked} 个`]
-      if (summary.skipped > 0) parts.push(`跳过 ${summary.skipped} 个（自己的项目）`)
-      if (summary.failed > 0) parts.push(`${summary.failed} 个失败`)
-      setDone(parts.join('，'))
-      // 状态列、检查时间、详情都跟着变
-      invalidate()
-    },
-    onError: (e) => {
-      setDone(null)
-      setError(e instanceof ApiError ? e.message : '刷新失败')
-    },
-  })
+  // 「刷新」与设置页的「现在跑一轮」是同一个动作（共享 POST + 失效政策）
+  const refresh = useRunAutoFetch()
 
   return (
     <>
       <Button
         className="shrink-0"
-        onClick={() => refresh.mutate()}
+        onClick={() =>
+          refresh.mutate(undefined, {
+            onSuccess: ({ summary }) => {
+              setError(null)
+              const parts = [`已刷新 ${summary.checked} 个`]
+              if (summary.skipped > 0) parts.push(`跳过 ${summary.skipped} 个（自己的项目）`)
+              if (summary.failed > 0) parts.push(`${summary.failed} 个失败`)
+              setDone(parts.join('，'))
+            },
+            onError: (e) => {
+              setDone(null)
+              setError(e instanceof ApiError ? e.message : '刷新失败')
+            },
+          })
+        }
         disabled={refresh.isPending}
         aria-label="刷新"
         title="联网 fetch 远程引用，重算每个仓库的状态。只动 refs/remotes/*，不碰工作区，也不会打开弹窗"

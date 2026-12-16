@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router'
 import { builtinCategoryList, type ProjectListItem } from '@git-nest/core'
 import { server } from '@/test/mocks/server'
 import { useUiStore } from '@/store/ui'
+import type { UpdateState } from '@/lib/updateState'
 import { ProjectTable } from './ProjectTable'
 
 /**
@@ -57,7 +58,14 @@ const UNSORTED = [
   project(3, 'bbb', 'web'),
 ]
 
-function renderTable(rows: ProjectListItem[]) {
+interface TableExtras {
+  onUpdate?: (id: number) => void
+  updateOf?: (id: number) => UpdateState | null
+  selectedIds?: Set<number>
+  onToggleSelect?: (id: number) => void
+}
+
+function renderTable(rows: ProjectListItem[], extras: TableExtras = {}) {
   // 表格要读分类名单（按**显示名**分组排序），所以得有 query client；
   // 名单本身走 `test/mocks/server.ts` 的默认 handler（内置四个）
   const client = new QueryClient({
@@ -73,6 +81,10 @@ function renderTable(rows: ProjectListItem[]) {
           isPending={false}
           onOpen={() => {}}
           onRemove={() => {}}
+          {...(extras.onUpdate ? { onUpdate: extras.onUpdate } : {})}
+          {...(extras.updateOf ? { updateOf: extras.updateOf } : {})}
+          {...(extras.selectedIds ? { selectedIds: extras.selectedIds } : {})}
+          {...(extras.onToggleSelect ? { onToggleSelect: extras.onToggleSelect } : {})}
         />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -284,5 +296,46 @@ describe('ProjectTable · 空清单状态', () => {
 
     expect(useUiStore.getState().formOpen).toBe(true)
     expect(useUiStore.getState().scanOpen).toBe(false)
+  })
+})
+
+/**
+ * 表格只是把行内更新 / 勾选往 `ProjectRow` 透传；这里钉住接线不丢：
+ * - `updateOf` 的 phase（含 skipped 可见原因）能到行上，按钮回调带对 id；
+ * - 勾选逻辑保持原样（ready 行才有框、checked 来自 selectedIds、点击回调）。
+ */
+describe('ProjectTable · 行内更新与勾选透传', () => {
+  it('updateOf / onUpdate 透传到行：显示 phase 文案与可见原因', () => {
+    const onUpdate = vi.fn()
+    const { container } = renderTable(
+      [{ ...project(9, 'ready-one', 'tools'), attention: 'ready' }],
+      {
+        onUpdate,
+        updateOf: () => ({ phase: 'skipped', failed: false, text: '工作区有改动' }),
+      },
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '已跳过' }))
+    expect(onUpdate).toHaveBeenCalledWith(9)
+    expect(container.querySelector('tr.row-detail[data-update-result="skipped"]')?.textContent).toContain(
+      '已跳过：工作区有改动',
+    )
+  })
+
+  it('勾选逻辑不变：只有 ready 行有复选框，选中态来自 selectedIds，点击回调', () => {
+    const onToggleSelect = vi.fn()
+    renderTable(
+      [
+        { ...project(9, 'ready-one', 'tools'), attention: 'ready' },
+        { ...project(10, 'synced-one', 'tools'), attention: 'synced' },
+      ],
+      { selectedIds: new Set([9]), onToggleSelect },
+    )
+
+    const boxes = screen.getAllByRole('checkbox')
+    expect(boxes).toHaveLength(1)
+    expect((boxes[0] as HTMLInputElement).checked).toBe(true)
+    fireEvent.click(boxes[0]!)
+    expect(onToggleSelect).toHaveBeenCalledWith(9)
   })
 })

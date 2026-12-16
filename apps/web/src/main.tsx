@@ -9,8 +9,19 @@ import './index.css'
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      // 本地单机应用：不做窗口聚焦重取，状态由用户操作驱动
-      refetchOnWindowFocus: false,
+      /*
+        窗口聚焦时重取：自动检查（auto-fetch）在后台每 30 分钟跑一轮，用户切走
+        再切回来时，清单/详情的「上次检查 / 落后数」可能已经变了。
+
+        与 `staleTime: 10_000` 的关系：聚焦重取**只对已经过期的查询**生效
+        ——10 秒内刚取过的数据不会因为切一下窗口就再打一遍；超过 10 秒没取的
+        才会在聚焦时刷新。短时间来回切窗口不会把本机接口打爆。
+
+        自动检查完成后的**精确失效**不靠聚焦：`useAutoFetchWatch` 只盯自动检查状态接口
+        返回的 `last.at` 变化，12 秒轮询一次；两者互补——
+        窗口一直开着靠轮询，切回前台靠聚焦 + 轮询立刻补上。
+      */
+      refetchOnWindowFocus: true,
       retry: 1,
       staleTime: 10_000,
     },

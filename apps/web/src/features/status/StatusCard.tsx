@@ -63,11 +63,12 @@
  * | 接口 | `POST /updates/apply`（只这一个 id） | `POST /updates/check`（只这一个 id） | `GET /projects/:id/status?fresh=true` |
  * | 联网 | **会**（pull 自己先 fetch） | **会** fetch（只动 `refs/remotes/*`） | **绝不** |
  * | 改什么 | **写工作区**（`pull --ff-only`） | 写 `repo_state`：落后数 / 判决 / 要拉的提交 | 只重读本机 git（分支 / 脏 / 本地 refs） |
- * | 什么时候有 | 只有 `canPull`（能干净快进）时**才出现** | 一直有 | 一直有 |
+ * | 什么时候有 | 只有 `canPull`（能干净快进）时**才可点**；本次会话有更新结果时按钮留下显示结果态 | 一直有 | 一直有 |
  *
  * 前两枚的区别不是"联网的强度"，而是**动不动你的文件**：联网同步只问远程、只写库，
- * 你随时点都安全；更新会改工作区，所以它只在算得出「不破坏本地仓库」时出现
- * （判据 `canPull`：判决 safe 且确实落后）。三枚都做成一枚的话，用户永远不知道
+ * 你随时点都安全；更新会改工作区，所以它只在算得出「不破坏本地仓库」时可点
+ * （判据 `canPull`：判决 safe 且确实落后）；跑出结果后按钮留下报结果（不可再拉时禁用），
+ * 否则「已更新 / 已是最新」只闪一下就没了。三枚都做成一枚的话，用户永远不知道
  * "更新"指的是问远程、重读磁盘，还是把代码拉下来。图标也分开
  * （`ArrowDownToLine` / `Globe` / `RefreshCw`）。
  *
@@ -75,20 +76,35 @@
  * 说明原因（`refuseReason` + `pull` 的 preflight），不会产生 merge commit。
  * 清单行内那颗「更新」是同一条路。
  *
+ * **更新结果与检查失败也要在卡里看得见**：`updateState` 按 phase 渲染按钮文案，并把
+ * 完整结果（成功 / 已是最新 / 跳过 / 失败 + 原因）写成一行可见文字——失败用告警红、
+ * 跳过用琥珀，不能只藏在 `title` 里。`lastAttempt` 是「最近一次检查尝试」：失败时
+ * 在卡里显示归因，但卡片显示的检查时间仍来自 `latestCheck`（不拿失败刷新它）。
+ *
  * **依赖方向**：只往下依赖 `@git-nest/core`、`@/components/ui`、`@/components/icons`、
- * `@/lib/format` 与同目录的 `text` / `badges`；不许反向依赖 `features/projects` 或 `pages`。
+ * `@/lib/format`、`@/lib/updateState` 与同目录的 `text` / `badges`；不许反向依赖
+ * `features/projects` 或 `pages`。
  */
-import { ArrowDownToLine, Globe, RefreshCw } from 'lucide-react'
+import { AlertTriangle, ArrowDownToLine, Globe, RefreshCw } from 'lucide-react'
 import {
   deriveStatus,
   isRemoteCheckStatus,
   type Attention,
+  type LastUpdateAttempt,
   type RepoStatus,
   type UpdateStatus,
 } from '@git-nest/core'
 import { Button } from '@/components/ui'
 import { Icon, STATUS_ICON_TONE, type IconName } from '@/components/icons'
 import { formatRelative } from '@/lib/format'
+import {
+  UPDATE_PHASE_TONE,
+  checkFailureNote,
+  checkFailureOf,
+  updatePhaseLabel,
+  updateStateSentence,
+  type UpdateState,
+} from '@/lib/updateState'
 import { freshnessOf, reasonFor, statusTitle, textFor, worktreeNote } from './text'
 import { ATTENTION_TEXT, Delta } from './badges'
 
@@ -174,6 +190,7 @@ export function StatusCard({
   updateState,
   lastCheckAt,
   lastCheckStatus,
+  lastAttempt,
 }: {
   status: RepoStatus | undefined
   isFetching: boolean
@@ -189,10 +206,18 @@ export function StatusCard({
    * `attention === 'ready'`，这里读现场现算的 recommendation。
    */
   onUpdate?: () => void
-  /** 这一次更新跑到哪了（按仓库取，不是全局）；没跑过 = null */
-  updateState?: { busy: boolean; failed: boolean; text?: string } | null
+  /**
+   * 这一次更新跑到哪了（按仓库取，不是全局）；没跑过 / 不是 apply 任务 = null。
+   * 四类结果（已更新 / 已是最新 / 已跳过 / 更新失败）都要在卡里可见，见 `UpdateState`。
+   */
+  updateState?: UpdateState | null
   lastCheckAt: string | null
   lastCheckStatus: UpdateStatus | null
+  /**
+   * 最近一次检查尝试（不管成败）。失败时显示归因；**不拿它刷新 `lastCheckAt`**
+   * （那个时间只来自更早一次成功检查，否则断网后界面会显示刚确认过的绿色结论）。
+   */
+  lastAttempt?: LastUpdateAttempt | null
 }) {
   /*
     **读状态的时候要先占住位置。**
@@ -234,6 +259,11 @@ export function StatusCard({
   // 拿不到合格状态就按「从没查过」处理——宁可说不知道，也不说没依据的肯定。
   const hasRemoteCheck = Boolean(lastCheckStatus && isRemoteCheckStatus(lastCheckStatus))
   const freshness = hasRemoteCheck ? freshnessOf({ checkedAt: lastCheckAt }) : 'never'
+  /*
+    最近一次检查失败了吗？只认 `error.message`（与清单「上次检查」格同一份判据）；
+    归因句与时间来源说明也共用 `checkFailureNote`，两处不会各说各的。
+  */
+  const checkFailure = checkFailureOf(lastAttempt, lastCheckAt ? { checkedAt: lastCheckAt } : null)
 
   /*
     **不是仓库时不要重算状态。**
@@ -266,22 +296,55 @@ export function StatusCard({
   /** 状态词（落后远程 / 已是最新 / 目录不在了…）。**没有判决时它就是主行** */
   const statusWord = textFor(verdict, freshness)
   const provenance = detailTitle === statusWord ? '' : detailTitle
-  const bucket = bucketOf(status)
+  /*
+    **脏工作区门禁**：远端判决确实能快进（canPull），但工作区有改动时，pull 的
+    preflight 必然跳过。这里不能继续显示「可更新」+ 可点的更新按钮——否则用户点下去
+    只会得到一次跳过。改用琥珀色提醒「有改动，更新会跳过」，并把更新按钮收起；
+    改动说明仍保留在下面条件行里（已跟踪/未跟踪分开说）。
+  */
+  const worktreeBlocked = Boolean(status.recommendation?.canPull && status.dirty)
+  const bucket = worktreeBlocked ? 'needs-decision' : bucketOf(status)
   const tone = STATUS_ICON_TONE[bucket]
   /*
     没有判决时（目录不在了 / 读不出来 / 还没查过）没东西可分类，卡顶就直说那句
     状态词：`目录不在了` 比一个笼统的「待检查」有用得多。
   */
-  const primary = status.recommendation
-    ? ATTENTION_TEXT[BUCKET_ATTENTION[bucket]]
-    : statusWord
+  const primary = worktreeBlocked
+    ? '有改动，更新会跳过'
+    : status.recommendation
+      ? ATTENTION_TEXT[BUCKET_ATTENTION[bucket]]
+      : statusWord
   /*
     「能不能动手」的判据是 `canPull`——判决 safe **且**真的落后。不是「落后 > 0」：
     本地领先、已是最新、上游被删这些都不该给更新按钮；也不能只看判决 safe，
     因为「已是最新」也是 safe。清单行内那颗按钮用的是同一件事的另一份读数
     （`attention === 'ready'`，读库），这里读现场。
   */
-  const canUpdate = Boolean(status.recommendation?.canPull)
+  const canUpdate = Boolean(status.recommendation?.canPull) && !worktreeBlocked
+  /*
+    更新按钮与结果的展示口径：
+    - `canUpdate` 仍是「现在可点更新」的唯一判据（没有死控件）；
+    - 但本次会话已经有更新结果时（例如刚更新完 canPull 已变 false），按钮要留下来
+      显示 phase 文案，否则「已更新 / 已是最新」只闪一下就没了；
+    - 失败用红色 danger、跳过用中性 ghost（原因行用琥珀），已更新 / 已是最新在不可再拉时
+      禁用（它此时是结果，不是动作）。
+  */
+  const updateBusy = updateState?.phase === 'updating'
+  const updateCanRetry =
+    canUpdate ||
+    (!worktreeBlocked &&
+      (updateState?.phase === 'failed' || updateState?.phase === 'skipped'))
+  const showUpdate = onUpdate !== undefined && (canUpdate || updateState != null)
+  const updateVariant = updateState?.failed
+    ? 'danger'
+    : updateState?.phase === 'skipped'
+      ? 'ghost'
+      : updateCanRetry
+        ? 'primary'
+        : 'ghost'
+  const updateTitle = updateState
+    ? updateStateSentence(updateState)
+    : '把这一个仓库快进到远程（只做 fast-forward，不产生 merge commit；工作区有改动时会被跳过）'
 
   /*
     下面三行**按需出现，空行不出空位**。
@@ -306,7 +369,11 @@ export function StatusCard({
     - 没判决（目录不在了 / 读不出来 / 没上游…）：写 `provenance`，也就是这类状态
       唯一能说的那句解释。它不能借用判决的理由，因为压根没有判决。
   */
-  const reasonText = status.recommendation ? reasonFor(status.recommendation) : provenance
+  const reasonText = worktreeBlocked
+    ? '远端可以干净快进，但工作区有改动；现在点更新会被跳过。先提交或清理改动后再更新。'
+    : status.recommendation
+      ? reasonFor(status.recommendation)
+      : provenance
   /*
     两个数字**任何时候都不许被省掉**（它们是这一块最该被扫到的东西），所以
     `hasFacts` 除了状态词和 ref，也把 ahead/behind 算进来——万一哪天判决的短标签
@@ -318,8 +385,20 @@ export function StatusCard({
     Boolean(status.ahead) ||
     status.upstream !== null
   const hasReason = reasonText !== ''
-  const worktree = worktreeNote(status)
+  const worktreeBase = worktreeNote(status)
+  /*
+    有改动 + 远端可快进时，把「更新会被跳过」写进可见的条件行——不只靠按钮 title。
+    即使不显示更新按钮，用户也能从这一句知道为什么没有更新入口。
+  */
+  const worktree = worktreeBase && worktreeBlocked
+    ? {
+        text: `${worktreeBase.text}，更新会跳过`,
+        title: `${worktreeBase.title}；因此现在更新会被跳过（先提交或清理改动）`,
+      }
+    : worktreeBase
   const hasConditions = checkNote !== null || status.lastCommit !== null || worktree !== null
+  // 失败行独立于依据 / 理由 / 条件：只有它是空的（目录不在了 / 读不出来）时也要显示
+  const hasContent = hasFacts || hasReason || hasConditions || checkFailure !== null
 
   return (
     /*
@@ -351,21 +430,18 @@ export function StatusCard({
             所以用主按钮的蓝（这个应用里蓝 = 你能点的），另外两枚保持灰。
             顺序：动手的（更新）→ 先问远程的（联网同步）→ 只重读的（重读本地状态）。
           */}
-          {onUpdate && canUpdate ? (
+          {showUpdate ? (
             <Button
               size="sm"
               /* 失败那一下要看得出来：蓝底白字说「更新失败」等于没说。红边（danger
-                 那档就是鬼影红）和清单行内那颗按钮的做法一致。 */
-              variant={updateState?.failed ? 'danger' : 'primary'}
-              disabled={updateState?.busy}
+                 那档就是鬼影红）和清单行内那颗按钮的做法一致；跳过用中性 ghost。 */
+              variant={updateVariant}
+              disabled={updateBusy || !updateCanRetry}
               onClick={onUpdate}
-              title={
-                updateState?.text ??
-                '把这一个仓库快进到远程（只做 fast-forward，不产生 merge commit；工作区有改动时会被跳过）'
-              }
+              title={updateTitle}
             >
               <ArrowDownToLine size={12} aria-hidden />
-              {updateState?.busy ? '更新中…' : updateState?.failed ? '更新失败' : '更新'}
+              {updateState ? updatePhaseLabel(updateState.phase) : '更新'}
             </Button>
           ) : null}
           {onSync ? (
@@ -391,9 +467,39 @@ export function StatusCard({
         </span>
       </div>
 
+      {/*
+        **更新结果可见**（不只 title）：成功 / 已是最新 / 跳过 / 失败都写一行；
+        跳过用琥珀、失败用告警红，与清单行内那颗按钮 / 原因行同一套颜色。
+        更新中不重复这一行（按钮上已经是「更新中…」）。
+      */}
+      {updateState && updateState.phase !== 'updating' ? (
+        <p
+          data-testid="update-result"
+          data-update-phase={updateState.phase}
+          className={`mt-1.5 text-[12px] leading-5 ${UPDATE_PHASE_TONE[updateState.phase]}`}
+        >
+          {updateStateSentence(updateState)}
+        </p>
+      ) : null}
+
       {/* 内容：依据 → 理由 → 条件（三个字号，见文件头那张表） */}
-      {hasFacts || hasReason || hasConditions ? (
+      {hasContent ? (
         <div className="mt-2.5 flex flex-col gap-y-1">
+          {/*
+            最近一次检查失败：**可见地**写在这里，不只放在 title。
+            它说的是「哪一次尝试失败、为什么」以及「上面的结论来自更早一次成功」，
+            所以显示的时间仍由 `lastCheckAt` 决定——失败不刷新它。
+          */}
+          {checkFailure ? (
+            <p
+              data-testid="check-failure"
+              className="flex items-start gap-1.5 text-[12.5px] leading-5 font-medium text-signal-bad"
+            >
+              <AlertTriangle size={13} aria-hidden className="mt-1 shrink-0" />
+              <span>{checkFailureNote(checkFailure, formatRelative(checkFailure.at))}</span>
+            </p>
+          ) : null}
+
           {/*
             依据。**两组、两种间距**：「落后远程 ↓22」是标签与值，`origin/main` 是
             「跟谁比」——另一件事。原来五样东西等距（gap-x-3）排成一串，读起来像

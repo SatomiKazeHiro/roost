@@ -1,5 +1,33 @@
-import { useQueryClient } from '@tanstack/react-query'
+import { useCallback } from 'react'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { queryKeys } from './queryKeys'
+
+/**
+ * 只失效 **repo_state 影响到的三族**：清单 / 详情 / 状态。
+ *
+ * 自动检查（auto-fetch）写的就是 repo_state：它不碰分类、标签、设置与 README，
+ * 所以不能拿 `useInvalidate()` 一把梭——那个会把设置/标签/README 也标脏，
+ * 30 分钟一轮的自动检查不该顺带让 README 重新读盘。反过来，清单/详情/状态
+ * 必须一起失效：状态列读的是 repo_state，清单里的上次检查/落后数也是它，
+ * 详情页同时读这两处。
+ *
+ * 状态那一族包含 `statusBatch` / `statusOne` / `statusWorktree`（都在
+ * `queryKeys.statusRoot` 之下），所以失效 `statusRoot` 一个根就够。
+ *
+ * 写成**纯函数**（而不是只给 hook）：失效政策只在这里一份，hook 只是给组件用的
+ * 一层薄包装；将来非组件路径（事件处理、测试）要手动失效也不用另抄一遍 key。
+ */
+export function invalidateRepoState(qc: QueryClient): void {
+  void qc.invalidateQueries({ queryKey: queryKeys.projectsRoot })
+  void qc.invalidateQueries({ queryKey: queryKeys.projectAll })
+  void qc.invalidateQueries({ queryKey: queryKeys.statusRoot })
+}
+
+/** `invalidateRepoState` 的 hook 形态。 */
+export function useInvalidateRepoState() {
+  const qc = useQueryClient()
+  return useCallback(() => invalidateRepoState(qc), [qc])
+}
 
 /**
  * 任何写操作后都让清单与标签重新对齐。
@@ -22,16 +50,15 @@ import { queryKeys } from './queryKeys'
  */
 export function useInvalidate() {
   const qc = useQueryClient()
-  return () => {
-    void qc.invalidateQueries({ queryKey: queryKeys.projects({}) })
-    void qc.invalidateQueries({ queryKey: queryKeys.projectAll })
+  return useCallback(() => {
+    // 清单 / 详情 / 状态这三族是任何写入都可能碰到的（见 `invalidateRepoState`）
+    invalidateRepoState(qc)
     void qc.invalidateQueries({ queryKey: queryKeys.tags })
     void qc.invalidateQueries({ queryKey: queryKeys.categories })
-    void qc.invalidateQueries({ queryKey: queryKeys.statusRoot })
     void qc.invalidateQueries({ queryKey: queryKeys.settings })
     // README 是**磁盘上的文件**，而键里只有 id：改了路径（或换了目录）之后不失效，
     // 就会一直渲染旧仓库的文档（见 `queryKeys.readmeAll` 的注释）。
     // 它比别的根贵（要读盘），但只在写操作之后发生，写操作本来就少。
     void qc.invalidateQueries({ queryKey: queryKeys.readmeAll })
-  }
+  }, [qc])
 }

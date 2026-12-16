@@ -5,13 +5,20 @@ import { deriveStatus } from '../../src/git/status.ts'
 const base = { code: 1, stdout: '', timedOut: false, message: 'git 失败了' }
 
 describe('classifyError', () => {
-  it('认证失败 → auth，并提示用户自己去认证', () => {
+  it('认证失败 → auth，并提示用凭据助手 / SSH（不弹交互输入）', () => {
     const err = classifyError({
       ...base,
       stderr: 'fatal: could not read Username for \'https://github.com\': terminal prompts disabled',
     })
     expect(err.kind).toBe('auth')
+    // 保留 gh auth login 子串以兼容既有断言；但文案必须说清真正生效的路径：
+    // 已配置的 Git 凭据助手（GCM / gh auth setup-git）会被使用，且不会弹交互输入。
     expect(err.message).toContain('gh auth login')
+    expect(err.message).toContain('凭据助手')
+    expect(err.message).toContain('GCM')
+    expect(err.message).toContain('gh auth setup-git')
+    expect(err.message).toContain('SSH')
+    expect(err.message).toContain('不会弹交互式输入')
   })
 
   it('网络问题 → network', () => {

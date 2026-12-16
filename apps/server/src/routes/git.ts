@@ -1,7 +1,16 @@
 import type { FastifyPluginAsync } from 'fastify'
 import { MAX_STATUS_IDS, idParamSchema, type RepoStatus } from '@git-nest/core'
 import type { DB } from '../db/index.ts'
-import { repoFacts, repoLog, repoStatus, repoStatusesLean, readReadme, README_MAX_BYTES, README_FULL_MAX_BYTES } from '../lib/git.ts'
+import {
+  repoFacts,
+  repoLog,
+  repoStatus,
+  repoStatusesLean,
+  repoWorktreeFlags,
+  readReadme,
+  README_MAX_BYTES,
+  README_FULL_MAX_BYTES,
+} from '../lib/git.ts'
 import { badRequest, notFound } from '../lib/errors.ts'
 
 /**
@@ -19,13 +28,7 @@ export const gitRoutes = (db: DB): FastifyPluginAsync => async (fastify) => {
    */
   fastify.get('/status', async (req) => {
     const query = (req.query ?? {}) as { ids?: string }
-    const ids = (query.ids ?? '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .map((s) => idParamSchema.safeParse(s))
-      .map((r) => (r.success ? r.data : null))
-      .filter((n): n is number => n !== null)
+    const ids = parseIds(query.ids)
 
     if (ids.length === 0) return { statuses: [] }
     /*
@@ -40,6 +43,31 @@ export const gitRoutes = (db: DB): FastifyPluginAsync => async (fastify) => {
     const paths = loadPaths(db, ids)
     const statuses = await repoStatusesLean(paths)
     return { statuses: byId(ids, paths, statuses) }
+  })
+
+  /**
+   * 批量「工作区脏不脏」：只给列表里 `attention=ready` 的行用。
+   *
+   * 列表的状态主查询故意走 lean 档（不读工作区）；但 `ready` 的行如果工作区有改动，
+   * 点更新一定会在 `pull` 的 preflight 被跳过。与其让用户点一次才发现，不如在行上
+   * 提前说「有改动，会跳过」并收起更新/勾选入口。
+   *
+   * 只对这些 ready 行发；每仓库 1 条 `git status --porcelain`，不改变 `/status` 的
+   * lean 契约。读不出来的（null）表示未知，前端不据此拦截，安全闸仍在 pull。
+   */
+  fastify.get('/status/worktree', async (req) => {
+    const query = (req.query ?? {}) as { ids?: string }
+    const ids = parseIds(query.ids)
+    if (ids.length === 0) return { worktrees: [] }
+    if (ids.length > MAX_STATUS_IDS) {
+      throw badRequest(`一次最多查 ${MAX_STATUS_IDS} 个仓库`)
+    }
+
+    const paths = loadPaths(db, ids)
+    const flags = await repoWorktreeFlags(paths)
+    return {
+      worktrees: ids.map((id, index) => ({ projectId: id, worktree: flags[index] ?? null })),
+    }
   })
 
   fastify.get('/projects/:id/status', async (req) => {
@@ -175,4 +203,15 @@ function requirePath(db: DB, id: number): string {
     | undefined
   if (!row) throw notFound('项目')
   return row.path
+}
+
+/** `/status` 与 `/status/worktree` 共用的 id 解析：坏人给的垃圾值静默跳过，上限另判。 */
+function parseIds(raw: string | undefined): number[] {
+  return (raw ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((s) => idParamSchema.safeParse(s))
+    .map((r) => (r.success ? r.data : null))
+    .filter((n): n is number => n !== null)
 }

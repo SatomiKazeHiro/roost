@@ -23,6 +23,13 @@ import { cleanup, commit, git, initClone, initRepo } from '../helpers/repo.ts'
 const dirs: string[] = []
 const track = <T>(dir: T): T => (dirs.push(dir as unknown as string), dir)
 
+/**
+ * 假执行器里的 auth 夹具文案：与 `errors.ts` 当前的消息保持一致
+ * （这里只验证「换路提示会不会拼上去」，归因语义由 `errors.test.ts` 钉）。
+ */
+const AUTH_MESSAGE =
+  '需要认证。git-nest 不会弹交互式输入，但会使用已配置的 Git 凭据助手：请先在终端里完成认证（推荐 Git Credential Manager（GCM），或 gh auth login 后执行 gh auth setup-git），也可以改用 SSH 地址'
+
 afterAll(() => cleanup(...dirs))
 
 /*
@@ -193,7 +200,7 @@ describe('fallbackTimeoutMs', () => {
 describe('withOtherRouteHint', () => {
   const auth = {
     kind: 'auth' as const,
-    message: '需要认证。私有仓库请先在终端里认证（推荐 gh auth login）',
+    message: AUTH_MESSAGE,
   }
 
   it('认证失败 + HTTPS → 建议 SSH，并给出可直接复制的地址', () => {
@@ -477,7 +484,7 @@ describe('fetchWithFallback：按项目自动换传输方式', () => {
         timedOut: false,
         error: {
           kind: 'auth',
-          message: '需要认证。私有仓库请先在终端里认证（推荐 gh auth login）',
+          message: AUTH_MESSAGE,
         },
       }
     }

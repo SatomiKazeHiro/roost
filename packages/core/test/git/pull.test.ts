@@ -106,6 +106,10 @@ describe('pullRepo', () => {
 
     expect(result.outcome).toBe('skipped')
     expect(result.status).toBe('diverged')
+    // 分叉仍是「跳过/diverged」：真实错误归因是 unknown（Not possible to
+    // fast-forward），`explainBlocked` 确认本地确实领先，才归到这一档
+    expect(result.reason).toContain('已分叉')
+    expect(result.error).toBeNull()
     expect(git(clone, 'rev-parse', 'HEAD').trim()).toBe(head)
     expect(git(clone, 'rev-list', '--count', '--merges', 'HEAD').trim()).toBe('0')
   })
@@ -125,6 +129,38 @@ describe('pullRepo', () => {
     expect(result.outcome).toBe('failed')
     expect(result.error?.kind).toBe('network')
     expect(result.summary).toContain('失败')
+  })
+
+  /*
+    **回归：本地已经 fetch 到「落后 1」，随后远端不可达。**
+
+    这条曾经被 `explainBlocked` 误判成 `skipped / diverged`，理由是
+    「behind > 0 且 ahead = 0 ⇒ 本地有提交会挡路」——可本地根本没有领先提交，
+    真实原因是网络断了。结果 `runApply` 把它算成「跳过」、不落失败、不记错误，
+    用户看到的是「已跳过：本地有提交会挡路」。失败必须先按真实错误归因。
+  */
+  it('已 fetch 落后 1、随后远端不可达 → failed + network（不得 skipped/diverged）', async () => {
+    const { origin, clone } = track(initClone(0))
+    commit(origin, '远程新提交')
+    git(clone, 'fetch', 'origin')
+    // 先确认本地 refs 确实「落后 1」——旧实现正是因为看到这个数字才误判的
+    expect(git(clone, 'rev-list', '--left-right', '--count', 'HEAD...@{u}').trim()).toBe('0\t1')
+
+    // 随后远端不可达（断网 / VPN 掉线 / DNS 挂了的等价场景）
+    git(clone, 'remote', 'set-url', 'origin', 'https://no-such-host.invalid/x.git')
+    const before = git(clone, 'rev-parse', 'HEAD').trim()
+
+    const result = await pullRepo(clone)
+
+    expect(result.outcome).toBe('failed')
+    expect(result.outcome).not.toBe('skipped')
+    expect(result.status).toBe('error')
+    expect(result.error?.kind).toBe('network')
+    expect(result.reason).toBeNull()
+    expect(result.summary).toContain('失败')
+    // 失败没有动工作区，也没有产生 merge commit
+    expect(git(clone, 'rev-parse', 'HEAD').trim()).toBe(before)
+    expect(git(clone, 'rev-list', '--count', '--merges', 'HEAD').trim()).toBe('0')
   })
 
   it('新开的本地分支：交给 pull 报真实原因，而不是被前置检查拦下', async () => {

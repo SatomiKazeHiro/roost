@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import type { ProjectListItem, RepoStatus } from '@git-nest/core'
 import { formatRelative } from '@/lib/format'
+import type { UpdateState } from '@/lib/updateState'
 import { ProjectRow } from './ProjectRow'
 
 /*
@@ -82,7 +83,18 @@ function status(overrides: Partial<RepoStatus> = {}): RepoStatus {
   }
 }
 
-function renderRow(s?: RepoStatus, overrides: Partial<ProjectListItem> = {}) {
+interface RowExtras {
+  onUpdate?: (id: number) => void
+  updateOf?: (id: number) => UpdateState | null
+  onToggleSelect?: (id: number) => void
+  selected?: boolean
+}
+
+function renderRow(
+  s?: RepoStatus,
+  overrides: Partial<ProjectListItem> = {},
+  extras: RowExtras = {},
+) {
   return render(
     <MemoryRouter>
       <table>
@@ -93,6 +105,10 @@ function renderRow(s?: RepoStatus, overrides: Partial<ProjectListItem> = {}) {
             current={false}
             onOpen={() => {}}
             onRemove={() => {}}
+            selected={extras.selected ?? false}
+            {...(extras.onUpdate ? { onUpdate: extras.onUpdate } : {})}
+            {...(extras.updateOf ? { updateOf: extras.updateOf } : {})}
+            {...(extras.onToggleSelect ? { onToggleSelect: extras.onToggleSelect } : {})}
           />
         </tbody>
       </table>
@@ -338,5 +354,196 @@ describe('ProjectRow · 行内展开「要拉进来的是哪几条」', () => {
   it('没有要拉的提交就不给展开钮（不让人点开一个空抽屉）', () => {
     renderRow(status(), { latestCheck: { ...project.latestCheck!, incoming: [] } })
     expect(screen.queryByRole('button', { name: /要拉进来的提交/ })).toBeNull()
+  })
+})
+
+/**
+ * 「更新结果」不能再说假话。
+ *
+ * 原来的接线是：只要 `updateOf` 给了 text 且不是 failed，按钮一律显示「已更新」——
+ * 于是脏工作区跳过、断网失败都变身成功；原因只塞在 `title` 里，屏幕上只有一枚假绿的
+ * 「已更新」。这一组逐个 phase 钉住：
+ * - 五句文案（更新中… / 已更新 / 已是最新 / 已跳过 / 更新失败）与 outcome 一一对应；
+ * - skipped / failed 的原因**在行内可见**（紧随主行的 row-detail），不只放 title；
+ * - 失败用告警红、跳过用琥珀，且两者都不显示「已更新」；
+ * - 更新完成后 attention 变成 synced 时，结果仍保留可见（不变成死按钮）。
+ */
+describe('ProjectRow · 更新结果按 phase 显示，跳过/失败原因可见', () => {
+  const ready: Partial<ProjectListItem> = { attention: 'ready' }
+  const noop = () => {}
+
+  const state = (over: Partial<UpdateState> & Pick<UpdateState, 'phase'>): UpdateState => ({
+    failed: over.phase === 'failed',
+    text: '已更新',
+    ...over,
+  })
+
+  /** 主行后面那行「可见原因」（不是提交展开行） */
+  function reasonRow(container: HTMLElement, phase: string): HTMLElement | null {
+    return container.querySelector(`tr.row-detail[data-update-result="${phase}"]`)
+  }
+
+  it('updated：按钮显示「已更新」，标题带完整结果（提交数）', () => {
+    renderRow(status({ behind: 2 }), ready, {
+      onUpdate: noop,
+      updateOf: () => state({ phase: 'updated', text: '已更新 2 个提交' }),
+    })
+
+    const button = screen.getByRole('button', { name: '已更新' })
+    expect(button.getAttribute('title')).toBe('已更新 2 个提交')
+    expect(button.getAttribute('data-update-phase')).toBe('updated')
+    expect(button.className).toContain('text-signal-ok')
+    expect(button.className).not.toContain('signal-bad')
+  })
+
+  it('already_up_to_date：按钮显示「已是最新」，不显示「已更新」', () => {
+    const { container } = renderRow(status(), ready, {
+      onUpdate: noop,
+      updateOf: () => state({ phase: 'already_up_to_date', text: '已是最新' }),
+    })
+
+    const button = screen.getByRole('button', { name: '已是最新' })
+    expect(button.getAttribute('title')).toBe('已是最新')
+    expect(container.textContent).not.toContain('已更新')
+    // 已是最新没有要说明的原因，不额外占一行
+    expect(reasonRow(container, 'already_up_to_date')).toBeNull()
+  })
+
+  it('skipped：显示「已跳过」+ 琥珀色，原因在行内 row-detail 可见（不只 title）', () => {
+    const reason = '有 1 个已跟踪文件被改过，更新可能覆盖它们'
+    const { container } = renderRow(status(), ready, {
+      onUpdate: noop,
+      updateOf: () => state({ phase: 'skipped', text: reason }),
+    })
+
+    const button = screen.getByRole('button', { name: '已跳过' })
+    expect(button.getAttribute('title')).toBe(`已跳过：${reason}`)
+    expect(button.className).toContain('text-amber')
+    expect(button.className).not.toContain('signal-bad')
+    // 关键：原因不是只躺在 title 里——紧随主行的 row-detail 里能读到
+    const detail = reasonRow(container, 'skipped')
+    expect(detail).not.toBeNull()
+    expect(detail!.textContent).toContain(`已跳过：${reason}`)
+    // 跳过不是失败：没有告警 role；也绝不显示「已更新」
+    expect(detail!.querySelector('[role="alert"]')).toBeNull()
+    expect(container.textContent).not.toContain('已更新')
+  })
+
+  it('failed：显示「更新失败」+ 告警红，原因在行内 row-detail 可见（不只 title）', () => {
+    const reason = '连不上远程。检查网络、代理或 DNS'
+    const { container } = renderRow(status(), ready, {
+      onUpdate: noop,
+      updateOf: () => state({ phase: 'failed', text: reason }),
+    })
+
+    const button = screen.getByRole('button', { name: '更新失败' })
+    expect(button.getAttribute('title')).toBe(`更新失败：${reason}`)
+    expect(button.className).toContain('text-signal-bad')
+    const detail = reasonRow(container, 'failed')
+    expect(detail).not.toBeNull()
+    expect(detail!.textContent).toContain(`更新失败：${reason}`)
+    expect(detail!.querySelector('[role="alert"]')).not.toBeNull()
+    expect(container.textContent).not.toContain('已更新')
+  })
+
+  it('updating：按钮显示「更新中…」并禁用；不额外占一行', () => {
+    const { container } = renderRow(status(), ready, {
+      onUpdate: noop,
+      updateOf: () => state({ phase: 'updating', text: '更新中…' }),
+    })
+
+    const button = screen.getByRole('button', { name: '更新中…' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(button.getAttribute('data-update-phase')).toBe('updating')
+    expect(reasonRow(container, 'updating')).toBeNull()
+  })
+
+  it('更新成功后 attention 变成 synced：结果保留可见，但不再给「死按钮」', () => {
+    const { container } = renderRow(
+      status(),
+      { attention: 'synced' },
+      {
+        onUpdate: noop,
+        updateOf: () => state({ phase: 'updated', text: '已更新 2 个提交' }),
+      },
+    )
+
+    // 已经不可更新了：不要再给一枚按下去只会被跳过的按钮
+    expect(screen.queryByRole('button', { name: '已更新' })).toBeNull()
+    // 但结果本身还在（role=status 的结果标签 + title 里的完整结果）
+    const label = screen.getByRole('status')
+    expect(label.textContent).toBe('已更新')
+    expect(label.getAttribute('title')).toBe('已更新 2 个提交')
+    expect(container.querySelector('[data-update-phase="updated"]')).not.toBeNull()
+  })
+
+  it('点按钮仍回调 onUpdate(id)；跳过/失败后按钮可重试', () => {
+    const onUpdate = vi.fn()
+    renderRow(status(), ready, {
+      onUpdate,
+      updateOf: () => state({ phase: 'failed', text: '连不上远程' }),
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '更新失败' }))
+    expect(onUpdate).toHaveBeenCalledWith(project.id)
+  })
+
+  it('与提交展开行共存：失败原因行与提交列表都在，互不吞掉', () => {
+    const behindWithCommits: Partial<ProjectListItem> = {
+      attention: 'ready',
+      latestCheck: {
+        checkedAt: '2026-10-05T00:00:00Z',
+        status: 'behind',
+        aheadCount: 0,
+        behindCount: 2,
+        recommendation: null,
+        incoming: [
+          { shortHash: 'aaaaaaa', subject: '第一条' },
+          { shortHash: 'bbbbbbb', subject: '第二条' },
+        ],
+      },
+    }
+    const { container } = renderRow(status({ behind: 2 }), behindWithCommits, {
+      onUpdate: noop,
+      updateOf: () => state({ phase: 'failed', text: '连不上远程' }),
+    })
+
+    // 失败原因已经在行内可见
+    expect(reasonRow(container, 'failed')?.textContent).toContain('更新失败：连不上远程')
+    // 原有的提交展开照常工作
+    fireEvent.click(screen.getByRole('button', { name: /展开.*要拉进来的提交/ }))
+    expect(screen.getByText('第一条')).toBeTruthy()
+    expect(screen.getByText('bbbbbbb')).toBeTruthy()
+    expect(container.querySelectorAll('tr.row-detail')).toHaveLength(2)
+  })
+})
+
+describe('ProjectRow · 脏工作区门禁（ready 但工作区有改动）', () => {
+  const ready = { attention: 'ready' as const }
+  const noop = () => {}
+
+  it('不给更新/勾选，状态药丸说「有改动，会跳过」，不再说「可更新」', () => {
+    renderRow(
+      status({ dirty: true, dirtyCount: 1, dirtyTracked: 1, behind: 2 }),
+      ready,
+      { onUpdate: noop, onToggleSelect: noop },
+    )
+
+    expect(screen.getByText('有改动，会跳过')).toBeTruthy()
+    expect(screen.queryByText('可更新')).toBeNull()
+    expect(screen.queryByRole('button', { name: '更新' })).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+
+  it('干净 ready 仍然保留更新与勾选（门禁只拦真的脏）', () => {
+    renderRow(status({ dirty: false, behind: 2 }), ready, {
+      onUpdate: noop,
+      onToggleSelect: noop,
+    })
+
+    // 夹具的 checkedAt 很旧，徽章会降级成「上次看是可更新」；语义仍是可更新
+    expect(screen.getByText(/可更新/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: '更新' })).toBeTruthy()
+    expect(screen.getByRole('checkbox')).toBeTruthy()
   })
 })

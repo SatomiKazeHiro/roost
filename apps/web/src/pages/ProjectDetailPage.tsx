@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { AlertTriangle, Clock, Folder, Pencil, X } from 'lucide-react'
+import { AlertTriangle, Pencil, X } from 'lucide-react'
 import type { ProjectDetail } from '@git-nest/core'
 import { categoryLabelOf } from '@/features/categories/label'
 import { useCategories } from '@/features/categories/queries'
@@ -39,6 +39,8 @@ export function ProjectDetailPage() {
     联网同步**这一个**仓库：syncOne(id)。用户点名要查它，所以显式带上「我自己的」，
     不被批量默认挡掉。结果不进任何报告面板——状态卡与推荐本身就读 repo_state，
     跑完失效一次就都新了。**与清单的行内按钮共用同一个 hook**（eatures/updates/sync.ts）。
+    检查与更新是两种任务：`syncing` 只认 `sync.checking`（apply 不显示「同步中」），
+    `updateState` 只描述本仓库的 apply 结果（check 任务返回 null）。
   */
   const sync = useSync()
   /*
@@ -130,7 +132,6 @@ export function ProjectDetailPage() {
             className="min-w-0 font-mono text-[12px] leading-5 text-ink-2 [overflow-wrap:anywhere]"
             title={project.path}
           >
-            <Folder size={12} className="inline-block mr-1" />
             {project.path}
             <OpenDirectoryButton
               key={project.path}
@@ -139,7 +140,6 @@ export function ProjectDetailPage() {
             />
           </p>
           <p className="text-[11px] leading-4 text-ink-3">
-            <Clock size={12} className="inline-block mr-1" />
             加入清单于 {formatRelative(project.addedAt)}
           </p>
           <RemoteRow url={project.remoteUrl} />
@@ -155,11 +155,12 @@ export function ProjectDetailPage() {
           isFetching={refresh.isPending}
           onRefresh={() => refresh.mutate()}
           onSync={() => sync.syncOne(projectId)}
-          syncing={sync.busy}
+          syncing={sync.checking}
           onUpdate={() => sync.updateOne(projectId)}
           updateState={sync.stateOf(projectId)}
           lastCheckAt={project.latestCheck?.checkedAt ?? null}
           lastCheckStatus={project.latestCheck?.status ?? null}
+          lastAttempt={project.lastAttempt}
         />
       </header>
 

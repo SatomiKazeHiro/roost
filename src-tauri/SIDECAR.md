@@ -216,7 +216,7 @@ EBWebView
 ```
 
 也就是说 **`currentUser` 本来就是默认值**（我仍然显式写出来：默认值会随版本变，
-写出来才是一份「我们要求它可写」的声明），装到 `%LOCALAPPDATA%\Programs\git-nest\`，
+写出来才是一份「我们要求它可写」的声明），本机构建脚本实际装到 `%LOCALAPPDATA%\git-nest\`，
 不需要管理员、不需要 UAC。
 
 **MSI（`git-nest_0.1.0_x64_en-US.msi`）—— 这一支没法做成每用户** ✗。
@@ -390,7 +390,7 @@ EBWebView   logs   git-nest.db   git-nest.db-shm   git-nest.db-wal
 
 ## 怎么验证「人能看见」那一步
 
-`src-tauri/README.md` 有确切的命令与预期现象。要点：dev 形态要**两个终端**
-（`pnpm dev` 提供界面与 API，`pnpm desktop:dev` 提供窗口），
-而 `pnpm desktop:dev` 里已经串了 `desktop:gen` 与 `desktop:sidecar`
-（少了 sidecar，`tauri dev` 的构建阶段会直接因为 externalBin 不存在而失败）。
+`src-tauri/README.md` 有确切的命令与预期现象。要点（2026-12-16 起）：桌面开发是**一条命令**
+`pnpm desktop:dev`——`tauri.conf.json` 的 `beforeDevCommand` 会拉起 `pnpm dev`（界面与 API），
+窗口再连到 Vite；`desktop:dev` 仍会先串 `desktop:sidecar`，因为 `tauri dev` 的构建阶段要求
+externalBin 存在（debug 运行时并不拉 sidecar）。只做浏览器/API 调试时仍可单独 `pnpm dev`。

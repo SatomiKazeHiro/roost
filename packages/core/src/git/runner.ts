@@ -2,10 +2,14 @@ import { execFile } from 'node:child_process'
 import { classifyError } from './errors.ts'
 
 /**
- * 所有 git 调用都从这里走。硬规则照抄 github-kb（实测有效）：
+ * 所有 git 调用都从这里走。硬规则：
  *
- * 1. 关掉一切凭证交互（GIT_TERMINAL_PROMPT=0 + credential.interactive=false + GIT_ASKPASS），
- *    私有仓库弹凭证框会把整个进程挂死
+ * 1. **不弹凭证交互，但保留已配置的 credential helper**（系统 GCM / `gh auth setup-git`
+ *    / 用户自己的 helper）：私有 HTTPS 仓库靠 helper 里已存好的凭据才能工作。
+ *    只关交互（`credential.interactive=false` + `GIT_TERMINAL_PROMPT=0` + `GIT_ASKPASS`
+ *    + `GCM_INTERACTIVE=never`），不再用 `-c credential.helper=` 把 helper 链清空——
+ *    那会把已存凭据一并排除，私有 HTTPS 仓库就永远拿不到凭据。
+ *    没有可用凭据时 helper 链返回空，git 立刻报错（归因 auth），同样不会挂死。
  * 2. 单命令硬超时，默认 120s
  * 3. 用 execFile + argv 数组传参，不走 shell：路径与 ref 一律不用手动加引号，
  *    也就不存在引号被绕过导致的命令注入
@@ -36,23 +40,59 @@ export interface GitResult {
 /**
  * 每次调用都要带的配置。
  *
- * `credential.helper=` 是实测出来的关键：只设 GIT_TERMINAL_PROMPT=0 是不够的，
- * 遇到要密码的远程时 git 仍会卡在凭证链上直到超时（实测挂住 8 秒以上无任何输出），
- * 把 helper 清空之后它会立即报「unable to get password from user」。
- * 这一条决定了「批量检查更新」不会因为一个私有仓库整体卡死。
+ * **故意不包含 `-c credential.helper=`**：以前那条是为了「不挂死」加上的，但它会让
+ * 系统凭据管理器（Git Credential Manager）与 `gh auth setup-git` 配的 host 级 helper
+ * 一起失效——已登录的用户也会在私有 HTTPS 仓库上永远认证失败。实际上关交互不需要
+ * 清 helper：`credential.interactive=false` 就足以让 git 与遵守约定的 helper 不提问，
+ * 再配合 `GIT_TERMINAL_PROMPT=0`/`GCM_INTERACTIVE=never`（见 `GIT_ENV_GATES`）即可。
+ * 没有已存凭据时 helper 返回空，git 会立即失败，不会卡住。
  */
-const CONFIG_ARGS = [
+export const GIT_CONFIG_ARGS: readonly string[] = [
   '-c',
   'credential.interactive=false',
-  '-c',
-  'credential.helper=',
-  // core.askPass= 只是双保险，真正起作用的是上面那条 + GIT_ASKPASS
+  // core.askPass= 与 GIT_ASKPASS=echo 是「git 自己不要弹框」的双保险
   '-c',
   'core.askPass=',
   // Windows 上 MAX_PATH 约 260 字符，深目录仓库会超；临时打开长路径支持
   '-c',
   'core.longpaths=true',
 ]
+
+/**
+ * 不弹交互的闸门。**故意在 `options.env` 之后合并**（见 `buildGitEnv`），
+ * 调用方（或将来某个 `options.env`）不能把它们覆盖掉——否则
+ * `{ GIT_TERMINAL_PROMPT: '1' }` 一个参数就能把整个批量检查拖到超时。
+ *
+ * - `GIT_TERMINAL_PROMPT=0`：git 不读终端
+ * - `GIT_ASKPASS=echo` + `-c core.askPass=`：不弹 askpass 窗口
+ * - `GCM_INTERACTIVE=never`：Git Credential Manager 明确禁止任何 GUI/TTY 交互
+ *   （老版本 GCM 认 `never`，新版本把它映射为「不提示」；即使它还没读到
+ *   `credential.interactive=false`，这一条也能兜住）
+ * - `LC_ALL=C`：归因逻辑是按英文文案写的
+ */
+export const GIT_ENV_GATES = {
+  GIT_TERMINAL_PROMPT: '0',
+  GIT_ASKPASS: 'echo',
+  GCM_INTERACTIVE: 'never',
+  LC_ALL: 'C',
+} as const
+
+/** 把固定配置项 + `-C <cwd>` + 业务参数拼成最终 argv（纯函数，测试可直接断言）。 */
+export function buildGitArgs(cwd: string, args: readonly string[]): string[] {
+  return [...GIT_CONFIG_ARGS, '-C', cwd, ...args]
+}
+
+/**
+ * 最终子进程环境：`process.env` → 调用方 `options.env` → 闸门（最后，不可覆盖）。
+ * 纯函数，方便测试直接验证闸门的优先级。
+ */
+export function buildGitEnv(extra?: Record<string, string>): Record<string, string | undefined> {
+  return {
+    ...process.env,
+    ...extra,
+    ...GIT_ENV_GATES,
+  }
+}
 
 /**
  * 起了多少次 git 子进程。
@@ -130,7 +170,7 @@ export function runGit(args: string[], options: RunOptions): Promise<GitResult> 
   // 用 -C 而不是 spawn 的 cwd：cwd 走的是 OS 的 SetCurrentDirectory，
   // 路径超过 MAX_PATH 时会直接 spawn 失败（ENOENT），而 -C 是把路径交给 git 自己处理。
   // 跨平台通用，也和 github-kb 的做法一致。
-  const finalArgs = [...CONFIG_ARGS, '-C', options.cwd, ...args]
+  const finalArgs = buildGitArgs(options.cwd, args)
 
   return new Promise<GitResult>((resolve) => {
     execFile(
@@ -141,19 +181,7 @@ export function runGit(args: string[], options: RunOptions): Promise<GitResult> 
         killSignal: 'SIGKILL',
         maxBuffer: 32 * 1024 * 1024,
         windowsHide: true,
-        env: {
-          ...process.env,
-          ...options.env,
-          /*
-            下面这几条**故意放在最后**：它们是「不让 git 挂死」的闸，
-            调用方（或将来某个 `options.env`）不能把它们覆盖掉——
-            否则 `{ GIT_TERMINAL_PROMPT: '1' }` 一个参数就能把整个批量检查拖到超时。
-            LC_ALL 一起钉住：归因逻辑是按英文文案写的。
-          */
-          GIT_TERMINAL_PROMPT: '0',
-          GIT_ASKPASS: 'echo',
-          LC_ALL: 'C',
-        },
+        env: buildGitEnv(options.env),
       },
       (error, stdout, stderr) => {
         const out = stdout.toString()

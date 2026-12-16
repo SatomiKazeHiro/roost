@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
 import { server } from '@/test/mocks/server'
 import { useUiStore } from '@/store/ui'
+import { queryKeys } from '@/lib/queryKeys'
 import { SettingsDialog } from './SettingsDialog'
 
 /**
@@ -56,9 +57,9 @@ beforeEach(() => {
   )
 })
 
-function renderDialog() {
+function renderDialog(client = makeClient()) {
   return render(
-    <QueryClientProvider client={makeClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <SettingsDialog />
       </MemoryRouter>
@@ -242,5 +243,54 @@ describe('上一轮的结果', () => {
     // 「有失败」这件事必须被说出来（数量在不在、用什么颜色标，是呈现层的事）
     await waitFor(() => expect(screen.getByText('失败')).toBeTruthy())
     expect(screen.getByText('2')).toBeTruthy()
+  })
+})
+
+/**
+ * 「现在跑一轮」不只是刷命令日志。
+ *
+ * 这轮 `POST /api/auto-fetch` 写的是 repo_state：清单的「上次检查 / 落后数」、
+ * 详情的状态与「上次检查」、状态查询全都会变。原先 `CommandsSection` 只失效
+ * `['commands']`——点完「现在跑一轮」，命令日志更新了、清单数字还是旧的，
+ * 用户只能再点一次工具条「刷新」。这条用例把「四类缓存都要标脏」钉住。
+ */
+describe('现在跑一轮', () => {
+  it('成功后清单/详情/状态/自动状态与命令日志一起失效', async () => {
+    // 这条用例要预置缓存并等它们被标脏，所以不能沿用 `gcTime: 0`（空闲查询会被立刻回收）
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 60_000, gcTime: 60_000 } },
+    })
+    client.setQueryData(queryKeys.projects({ q: '' }), [])
+    client.setQueryData(queryKeys.project(1), { id: 1 })
+    client.setQueryData(queryKeys.statusBatch([1]), new Map())
+    client.setQueryData(queryKeys.autoFetch, { last: null, running: false, nextAt: null })
+
+    let posts = 0
+    let commands = 0
+    server.use(
+      http.post('/api/auto-fetch', () => {
+        posts += 1
+        return HttpResponse.json({
+          summary: { at: new Date().toISOString(), projects: 2, checked: 2, skipped: 0, failed: 0 },
+        })
+      }),
+      http.get('/api/commands', () => {
+        commands += 1
+        return HttpResponse.json({ entries: [], total: 0, lastAutoFetch: null })
+      }),
+    )
+
+    renderDialog(client)
+    fireEvent.click(await screen.findByRole('button', { name: /现在跑一轮/ }))
+
+    await waitFor(() => expect(posts).toBe(1))
+    // 原有行为：命令日志在 POST 之后重新取
+    await waitFor(() => expect(commands).toBeGreaterThan(1))
+
+    // 新增行为：repo_state 影响到的三族 + 自动状态全部标脏
+    expect(client.getQueryState(queryKeys.projects({ q: '' }))?.isInvalidated).toBe(true)
+    expect(client.getQueryState(queryKeys.project(1))?.isInvalidated).toBe(true)
+    expect(client.getQueryState(queryKeys.statusBatch([1]))?.isInvalidated).toBe(true)
+    expect(client.getQueryState(queryKeys.autoFetch)?.isInvalidated).toBe(true)
   })
 })

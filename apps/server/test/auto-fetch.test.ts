@@ -1,11 +1,21 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { buildApp } from '../src/app.ts'
 import { openDatabase, type DB } from '../src/db/index.ts'
-import { nextAlignedDelay, runAutoFetch } from '../src/lib/auto-fetch.ts'
+import {
+  FIRST_DELAY_MS,
+  INTERVAL_MS,
+  autoFetchStatus,
+  nextAlignedDelay,
+  nextAutoFetchAt,
+  resetAutoFetchForTests,
+  runAutoFetch,
+  startAutoFetch,
+  stopAutoFetch,
+} from '../src/lib/auto-fetch.ts'
 import { clearCommandLog, recentCommands } from '@git-nest/core/git'
 
 /** 与其它 server 测试同一种做法：真的建 git 仓库，不 mock git。 */
@@ -73,6 +83,8 @@ beforeAll(async () => {
 })
 
 afterAll(() => {
+  // 测试里启动过定时器（排程用例）也必须在收尾时停掉，别把句柄留给下一个文件
+  stopAutoFetch()
   db.close()
   fs.rmSync(root, { recursive: true, force: true })
 })
@@ -187,6 +199,98 @@ describe('GET /api/commands', () => {
   })
 })
 
+/**
+ * `GET /api/auto-fetch` 是界面「不点按钮也能看见自动检查结果」的入口。
+ *
+ * 它的三个字段各有用处：
+ * - `last`：上一轮摘要（与 `/api/commands` 的 `lastAutoFetch` 同一份）；
+ * - `running`：正在跑的那一轮，工具栏显示「正在检查」；
+ * - `nextAt`：定时器排的下一轮，工具栏 title 里显示 HH:mm。
+ *
+ * 测试里**不启动** `buildApp` 之外的东西，所以默认 `nextAt` 必须是 null——
+ * 那也证明了「注入 app 的测试/构建过程不会偷偷起定时器」。
+ */
+describe('GET /api/auto-fetch', () => {
+  it('初始：没跑过、没在跑、没排程时是 { last: null, running: false, nextAt: null }', async () => {
+    resetAutoFetchForTests()
+    const res = await app.inject({ method: 'GET', url: '/api/auto-fetch' })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ last: null, running: false, nextAt: null })
+  })
+
+  it(
+    '跑完一轮后：last 就是这一轮的摘要，running=false，没启定时器所以 nextAt=null',
+    { timeout: 30_000 },
+    async () => {
+      const summary = await runAutoFetch(db)
+      const res = await app.inject({ method: 'GET', url: '/api/auto-fetch' })
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toEqual({ last: summary, running: false, nextAt: null })
+
+      // 与 /api/commands 的 lastAutoFetch 是同一份摘要——两个接口不会各说各话
+      const commands = await app.inject({ method: 'GET', url: '/api/commands?limit=1' })
+      expect(commands.json().lastAutoFetch).toEqual(summary)
+    },
+  )
+
+  it(
+    'running 反映正在进行的那一轮（定时器与手动触发共用的 inFlight）',
+    { timeout: 30_000 },
+    async () => {
+      const pending = runAutoFetch(db)
+      // runAutoFetch 一返回，inFlight 就已经登记，不必等 fetch 回来
+      expect(autoFetchStatus().running).toBe(true)
+      const res = await app.inject({ method: 'GET', url: '/api/auto-fetch' })
+      expect(res.json().running).toBe(true)
+
+      await pending
+      expect(autoFetchStatus().running).toBe(false)
+      const after = await app.inject({ method: 'GET', url: '/api/auto-fetch' })
+      expect(after.json().running).toBe(false)
+    },
+  )
+
+  it('排程：startAutoFetch 后 nextAt 指向首轮（启动 + 30s），stopAutoFetch 后清空', async () => {
+    const before = Date.now()
+    startAutoFetch(db)
+    try {
+      const res = await app.inject({ method: 'GET', url: '/api/auto-fetch' })
+      const nextAt = res.json().nextAt as string
+      expect(typeof nextAt).toBe('string')
+      const ms = new Date(nextAt).getTime()
+      expect(ms).toBeGreaterThanOrEqual(before + FIRST_DELAY_MS)
+      expect(ms).toBeLessThanOrEqual(Date.now() + FIRST_DELAY_MS)
+    } finally {
+      stopAutoFetch()
+    }
+
+    const stopped = await app.inject({ method: 'GET', url: '/api/auto-fetch' })
+    expect(stopped.json().nextAt).toBeNull()
+  })
+
+  it('首轮跑完后按 :00 / :30 对齐下一轮（nextAt 是下一次定时器真的会响的时刻）', async () => {
+    // 空库 = 没有仓库要 fetch：首轮瞬间完成，不会碰真实 git，也不会拖住用例
+    const emptyDb = openDatabase(':memory:')
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-12-16T10:00:10.000Z'))
+      startAutoFetch(emptyDb)
+      expect(autoFetchStatus().nextAt).toBe(new Date('2026-12-16T10:00:40.000Z').toISOString())
+
+      await vi.advanceTimersByTimeAsync(FIRST_DELAY_MS)
+      expect(autoFetchStatus().last).toMatchObject({ projects: 0, checked: 0, skipped: 0, failed: 0 })
+      // 10:00:40 开跑首轮 → 下一档 10:30:00
+      expect(autoFetchStatus().nextAt).toBe(new Date('2026-12-16T10:30:00.000Z').toISOString())
+    } finally {
+      stopAutoFetch()
+      vi.useRealTimers()
+      emptyDb.close()
+    }
+    // 收尾之后不留排程（GET 也回到 null）
+    expect(autoFetchStatus().nextAt).toBeNull()
+  })
+})
+
 describe('定时节奏（对齐 :00 / :30）', () => {
   const T = 30 * 60_000
 
@@ -212,5 +316,23 @@ describe('定时节奏（对齐 :00 / :30）', () => {
     const localMinutes = next / 60_000 - offsetMinutes
     expect(localMinutes % 30).toBe(0)
     expect((next / 1000) % 60).toBe(0)
+  })
+
+  it('nextAutoFetchAt：首轮 = 现在 + 30 秒；之后 = 现在 + 到下一档的延迟', () => {
+    const now = Date.UTC(2026, 11, 16, 10, 5, 0)
+    expect(nextAutoFetchAt(now, { first: true })).toBe(now + FIRST_DELAY_MS)
+    expect(nextAutoFetchAt(now)).toBe(now + nextAlignedDelay(now))
+    expect(nextAutoFetchAt(now)).toBe(now + (INTERVAL_MS - 5 * 60_000))
+
+    // 恰好站在 :00 边界上：下一轮是整整一个间隔之后（不会立刻再跑一轮）
+    const boundary = Date.UTC(2026, 11, 16, 10, 0, 0)
+    expect(nextAutoFetchAt(boundary)).toBe(boundary + INTERVAL_MS)
+  })
+
+  it('nextAutoFetchAt 的结果落在 :00 / :30（换算成 ISO 后秒与毫秒都为 0）', () => {
+    const now = Date.now()
+    const at = nextAutoFetchAt(now)
+    expect(at % INTERVAL_MS).toBe(0)
+    expect(new Date(at).toISOString()).toMatch(/T\d{2}:(?:00|30):00\.000Z$/)
   })
 })

@@ -10,57 +10,58 @@
 | `pnpm desktop:icons` | 生成占位图标（已存在则跳过，`--force` 覆盖） | 无 |
 | `pnpm desktop:sidecar` | 把 `apps/server` 打成可分发的 sidecar 产物 | 无 |
 | `pnpm desktop:check` | `cargo check`（壳能不能编译） | Rust 工具链 |
-| `pnpm desktop:dev` | 起窗口，指向本机 vite 上的界面 | **先起 `pnpm dev`** |
-| `pnpm desktop:release` | 编 release + 铺资源，**不打安装包**；产物直接可跑 | 无 |
-| `pnpm desktop:build` | 同上，**并出 MSI/NSIS 安装包**（交付时才需要） | 无 |
+| `pnpm desktop:dev` | **一条命令**：Tauri 通过 `beforeDevCommand` 拉起 API + Vite，再开窗口 | Rust 工具链 |
+| `pnpm desktop:release` | 编 release（不装配便携目录，不作为交付物） | 无 |
+| `pnpm desktop:portable` | 编 release + 装配便携目录 → `dist/git-nest-portable/`（**当前发布形态**） | 无 |
+| `pnpm desktop:build` | Tauri 安装器（MSI/NSIS）；**当前不启用**，留给未来安装版 | 无 |
 
 ### 人能看见的那一步
 
 ```bash
-# 终端 1：起后端与界面（沿用现有的 dev 流程，没有改动）
-pnpm dev
-
-# 终端 2：把桌面窗口挂上去
 pnpm desktop:dev
 ```
 
 应该看到：一个标题为 `git-nest` 的窗口（1280×840，居中）打开，里面是**真实界面**
 （左栏分类、项目列表、顶部标题栏），和你在浏览器里看到的一样。
-两条命令都别关：终端 1 提供界面与 API，终端 2 提供窗口。
+这一条命令会由 Tauri 自动拉起 `pnpm dev`（API 36379 + Vite 36378），debug 壳不拉 sidecar；
+Ctrl+C 或关窗退出时，Tauri 负责收掉 dev 子进程。
 
-### 不安装也能测 release（日常就用这层）
+只想在浏览器/API 层调试时，仍可单独 `pnpm dev`（打开 http://localhost:36378），但这不是主要开发方式。
+不要在 `desktop:dev` 运行时另开一个 `pnpm dev`（会抢 36378/36379，`strictPort` 直接报错）。
+
+### 便携版（当前发布形态，直接双击就运行）
 
 ```bash
-pnpm desktop:release
-# 然后直接跑（双击也行）：
-src-tauri\target\release\git-nest.exe
+pnpm desktop:portable
+# 然后直接跑（或把整个目录拷走）：
+dist\git-nest-portable\git-nest.exe
 ```
 
-**为什么这样跑就等于「装完跑」**：`target/release/` 的布局**就是安装后的布局** ——
-`git-nest.exe` + `git-nest-server.exe`（随包的 Node 运行时）+ `binaries/node-resources/**`
-（服务本体与原生模块）。安装器做的事只是把这份布局复制到目标目录，所以差别只剩
-「装到哪、按什么权限落位」。
+**这一份目录就是当前交付物**：`git-nest.exe` + `git-nest-server.exe`（随包 Node 运行时）+
+`binaries/node-resources/**`（服务本体与原生模块）。布局由 `scripts/lib/runtime-layout.mjs`
+描述、`scripts/build-portable.mjs` 装配；它与 Tauri 安装器使用的运行时布局一致，**未来安装版
+不需要另写一套运行时**，差别只在安装位置与数据根策略。当前不默认发 MSI/NSIS。
 
-`--no-bundle` 是关键：它只编 release + 铺资源，**不跑 NSIS/WiX** ——
-打包慢，而且与「应用能不能用」无关，属于交付那一步的事。
+重新构建便携目录时，`dist/git-nest-portable/git-nest-data/`（如果你已经拿它跑过）会被保留；
+构建脚本只替换自己负责的运行时文件。
 
 release 档与 dev 档的**关键区别**（这也是必须单独测它的原因）：
 
-| | dev（`desktop:dev`） | release（`desktop:release`） |
+| | dev（`desktop:dev`） | release（`desktop:portable` 产物） |
 |---|---|---|
 | 界面从哪来 | vite（36378，有 HMR） | **编译期内嵌**进二进制（不需要 `pnpm dev`） |
 | 服务谁提供 | `pnpm dev`（壳**不拉** sidecar） | **壳自己拉 sidecar** |
-| 数据放哪 | `target/debug/git-nest-data/` | `target/release/git-nest-data/` |
-| 日志 | `target/debug/…/logs/git-nest.log` | `target/release/…/logs/git-nest.log` |
+| 数据放哪 | API 的 `data/git-nest.db`；壳的 WebView 数据在 `target/debug/git-nest-data/` | `dist/git-nest-portable/git-nest-data/` |
+| 日志 | `target/debug/…/logs/git-nest.log` | `dist/git-nest-portable/…/logs/git-nest.log` |
 
-**注意界面是编译期内嵌的**，所以 `desktop:release` 里 `pnpm -C apps/web build` 必须在
-`tauri build` **之前**跑完。顺序错了会把**旧的 `apps/web/dist`** 嵌进去，
-表现成「改了界面却没生效」——很难往「构建顺序」上想。
+**注意界面是编译期内嵌的**：`tauri.conf.json` 的 `beforeBuildCommand` 会在构建前执行
+`pnpm -C apps/web build`；不要绕过 Tauri 构建、也不要拿旧的 `apps/web/dist` 当界面。
+如果改了界面却在 release 里没生效，先查 `beforeBuildCommand` 是否还在。
 
 **最快判据（不用盯屏幕）**：
 
 ```powershell
-Get-Content src-tauri\target\release\git-nest-data\logs\git-nest.log -Tail 30
+Get-Content dist\git-nest-portable\git-nest-data\logs\git-nest.log -Tail 30
 ```
 
 有 `incoming request`（跟着一条 `request completed` + `statusCode:200`）= **前端真的
@@ -72,19 +73,24 @@ Get-Content src-tauri\target\release\git-nest-data\logs\git-nest.log -Tail 30
 | 改什么 | 用哪条 | 代价 | 测不到什么 |
 |---|---|---|---|
 | 界面 | `pnpm desktop:dev` | 快，有 HMR | **不走 sidecar** ✗ —— 服务是 `pnpm dev` 提供的 |
-| 壳 / sidecar / 注入 / CSP / 数据目录 | `pnpm desktop:release` + 跑那个 exe | 一轮几十秒 | 打包器本身、安装位置与权限 |
-| 安装包 | `pnpm desktop:build` 后真的装一次 | 最慢 | —— |
+| 壳 / sidecar / 注入 / CSP / 数据目录 | `pnpm desktop:portable` + 跑 `dist/git-nest-portable/git-nest.exe` | 一轮几十秒 | 打包器本身、安装位置与权限 |
+| 安装包（未来） | `pnpm desktop:build` 后真的装一次 | 最慢 | 当前不启用；数据根方案需先定 |
 
-**安装只留到最后一步**：它额外验的只有「打包器本身」和「文件有没有按
-per-machine / per-user 规则落对位置」，与「应用能不能用」无关。
+**当前不启用安装版**：便携版已经把「运行时能不能用」验完；未来做安装器时再验
+「打包器本身」「安装位置/权限」与数据根策略。
 
-### 为什么 dev 要两条命令
+### 为什么 dev 现在是一条命令
 
-`tauri dev` 需要一个「前端开发服务器地址」（`build.devUrl`），而**界面不在 Tauri 的
-目录里**——它在 `apps/web`，由 vite 提供。这个仓库刻意不把 vite 塞进
-`beforeDevCommand`：`pnpm dev` 已经在别处被广泛使用（README、测试、别人写的脚本
-都会调它），把它的启动方式藏进 `tauri.conf.json` 会让「界面怎么起来的」多一个隐蔽入口。
-代价是 dev 要开两个终端——写在上面那张表里，比藏起来好。
+`tauri.conf.json` 的 `beforeDevCommand` 是 `pnpm dev`：`tauri dev` 自己拉起 API + Vite，
+等 `devUrl` 就绪后再开窗口；debug 壳仍然不拉 sidecar（API 由 `pnpm dev` 提供）。
+这样开发只有一条命令，退出时也由 Tauri 收掉子进程；`pnpm dev` 仍可直接运行，用于浏览器/API 调试。
+
+debug 壳运行时不拉 sidecar，但 Tauri 构建阶段的 externalBin 校验要求 `binaries/git-nest-server-<triple>.exe`
+存在（`src-tauri/binaries/` 是 gitignored 的生成物，新克隆必缺）。所以 `desktop:dev` 仍会先跑
+`pnpm desktop:sidecar`——这是**构建前置**，不是 debug 运行时使用；产物可复用于 `desktop:portable`。
+
+这次“合并开发入口 + 显式装配便携版”的方案与踩坑记录见
+[`docs/TAURI-PITFALLS.md`](../docs/TAURI-PITFALLS.md) §五（含一次未复现的 Vite 启动观察）。
 
 ### 为什么要有 `gen/app.config.json`
 
@@ -93,7 +99,7 @@ per-machine / per-user 规则落对位置」，与「应用能不能用」无关
 忘了改它」的洞：窗口会打开**另一个**服务，或者干脆白屏。
 `src-tauri/build.rs` 因此在编译期从 core 读出端口，生成
 `gen/app.config.json`（`tauri.conf.json` 里刻意**不写** `devUrl`），
-`desktop:gen` / `desktop:dev` / `desktop:build` 都会先跑它。
+`desktop:gen` / `desktop:dev` / `desktop:release` / `desktop:portable` / `desktop:build` 都会先跑它。
 
 `gen/` 是生成物，进 `.gitignore`；`tauri.conf.json` 是手写的、进版本库。
 
@@ -221,8 +227,12 @@ open scope 放宽到本地路径——放宽等于把「打开任意文件」的
 
 | 安装包 | 默认装到哪 | 可写？ |
 |---|---|---|
-| NSIS（`*-setup.exe`） | `%LOCALAPPDATA%\Programs\git-nest\`（`installMode: currentUser`） | ✓ 不需要管理员/UAC |
+| NSIS（`*-setup.exe`） | `%LOCALAPPDATA%\git-nest\`（`installMode: currentUser`；本机构建脚本落点） | ✓ 不需要管理员/UAC |
 | MSI（`*.msi`） | `Program Files`（WiX 不支持每用户，我核过内嵌 schema） | ✗ → 安装向导里**改目录**，或设 `GIT_NEST_DATA_DIR` |
+
+**当前产品定位是个人工具、便携优先**：数据永远在 exe 旁；**当前发布只正式支持便携版**（`dist/git-nest-portable/`，见上文）。
+上表的 NSIS `currentUser` 安装形态与 MSI 问题描述保留给未来安装版：NSIS `currentUser` 装到可写的 `%LOCALAPPDATA%` 才满足 exe 旁数据；
+MSI 只能 per-machine、默认装 Program Files（普通用户只读），未来若启用必须先单独解决安装目录/数据根问题。
 
 **另一条必须知道的原因**：`WEBVIEW2_USER_DATA_FOLDER` 被设成 `<数据根>\EBWebView`，
 而它**必须在建窗之前**设好（WebView2 在建 environment 的那一刻读它）。

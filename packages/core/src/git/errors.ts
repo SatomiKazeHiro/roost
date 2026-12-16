@@ -103,13 +103,19 @@ function detectKind(raw: Raw, text: string): GitErrorKind {
 function messageFor(kind: GitErrorKind, text: string, fallback: string): string {
   // 远程仓库不存在单独说：把它当成「要认证」会让人往错的方向修
   if (/repository .* not found|does not appear to be a git repository/i.test(text)) {
-    return '远程仓库找不到。确认地址没写错；如果它是私有仓库，先在终端里认证（gh auth login）'
+    return '远程仓库找不到。确认地址没写错；如果它是私有仓库，先在终端里配置 Git 凭据助手（GCM，或 gh auth login 后执行 gh auth setup-git），或者改用 SSH 地址'
   }
   switch (kind) {
     case 'timeout':
       return 'git 命令超时被杀掉了（不是 git 自己报错，是我们按超时上限掐的）。多半是网络卡住或远程很大；私有仓库 / 大仓库可以在设置页把「git 超时」调大'
     case 'auth':
-      return '需要认证。私有仓库请先在终端里认证（推荐 gh auth login），git-nest 不会替你输入凭据'
+      /*
+        git-nest 不再清空 credential helper：已配置好的 GCM / gh host 级 helper 会被
+        git 正常调用，用户不需要把密码交给 git-nest，也不会有交互弹窗。
+        文案必须与这个能力一致——旧版说「先在终端里认证（gh auth login）」却不使用
+        认证结果，照做也没有用。
+      */
+      return '需要认证。git-nest 不会弹交互式输入，但会使用已配置的 Git 凭据助手：请先在终端里完成认证（推荐 Git Credential Manager（GCM），或 gh auth login 后执行 gh auth setup-git），也可以改用 SSH 地址'
     case 'network':
       return '连不上远程。检查网络、代理或 DNS'
     case 'locked':

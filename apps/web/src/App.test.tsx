@@ -29,9 +29,22 @@ vi.mock('@/pages/ProjectDetailPage', () => ({
  * 让用例变红**（查询失败被 react-query 吞掉，测试可能已经结束了）。
  * 也就是说过日子它会变成一条「测试通过但压根没打到接口」的假绿，
  * 而这里恰恰要证明的是外壳的接线。加一条空的标签列表把这条路堵上。
- */
+ *
+ * App 渲染清单工作区（`Workspace` → `ProjectsPage`），所以它还会打：
+ * - `GET /api/projects`：清单（空清单，避免再触发 `/api/status`）；
+ * - `GET /api/auto-fetch`：`ProjectsPage` 挂载的自动检查 watcher 与工具条常驻状态
+ *   都会订阅它（同一条缓存）。
+ *
+ * 同一条道理：新增请求也必须在这里显式兜住，否则就是假绿。
+*/
 beforeEach(() => {
-  server.use(http.get('/api/tags', () => HttpResponse.json({ tags: [] })))
+  server.use(
+    http.get('/api/tags', () => HttpResponse.json({ tags: [] })),
+    http.get('/api/projects', () => HttpResponse.json({ projects: [] })),
+    http.get('/api/auto-fetch', () =>
+      HttpResponse.json({ last: null, running: false, nextAt: null }),
+    ),
+  )
 })
 
 afterEach(() => {

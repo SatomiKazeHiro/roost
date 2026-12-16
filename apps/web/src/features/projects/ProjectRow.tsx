@@ -3,8 +3,18 @@ import { Link } from 'react-router'
 import { AlertTriangle, ChevronDown, Pencil, Trash2 } from 'lucide-react'
 import type { ProjectListItem, RepoStatus } from '@git-nest/core'
 import { formatRelative } from '@/lib/format'
+import {
+  UPDATE_PHASE_TONE,
+  checkFailureNote,
+  checkFailureOf,
+  updatePhaseLabel,
+  updatePhaseReason,
+  updateStateSentence,
+  type UpdateState,
+} from '@/lib/updateState'
 import { useUiStore } from '@/store/ui'
 import { AttentionBadge, Diff, type Comparability } from '@/features/status/badges'
+import { worktreeNote } from '@/features/status/text'
 import { ProjectLogo } from './ProjectLogo'
 import { ProjectTypeBadge } from './ProjectTypeBadge'
 import folderUrl from '@/assets/folder.svg'
@@ -22,27 +32,11 @@ import folderUrl from '@/assets/folder.svg'
  * 或者「没有数据」，而它其实是**上一次成功的结论仍然有效**。
  */
 function checkedCellTitle(p: ProjectListItem): string {
-  const reason = failureReason(p)
-  if (reason === null) return p.latestCheck ? `上次检查结果：${p.latestCheck.status}` : '还没检查过'
-  const at = formatRelative(p.lastAttempt?.at ?? null)
-  // 「没有一次成功」和「有更早一次成功」是两种事实，指错方向比不说更坏
-  return p.latestCheck
-    ? `最近一次检查失败（${at}）：${reason}；上面显示的时间来自更早一次成功的检查`
-    : `最近一次检查失败（${at}）：${reason}；还没有过一次成功的检查`
-}
-
-/**
- * 最近一次尝试的失败归因——**有原因就显示**（`missing` / `not_a_repo` 这类状态
- * 本来也带着 error，见 `classifyError`，所以它们一起照顾到了）。
- *
- * 只认 `message`：它是给人看的那一句。旧记录、或者只有 `{ kind: 'network' }`
- * 那种半条记录会在服务端被守卫读成 `error: null`，这里也就跟着没有原因——
- * 那时**不加标记**，一枚说不出原因的警示只会让人更慌，而它旁边那个时间一点也不假。
- *
- * 标题与那枚警示图标**读同一个函数**，所以不会出现「有警示却没写原因」。
- */
-function failureReason(p: ProjectListItem): string | null {
-  return p.lastAttempt?.error?.message ?? null
+  const failure = checkFailureOf(p.lastAttempt, p.latestCheck)
+  if (!failure) return p.latestCheck ? `上次检查结果：${p.latestCheck.status}` : '还没检查过'
+  // 「没有一次成功」和「有更早一次成功」是两种事实，指错方向比不说更坏；
+  // 措辞与详情卡共用 `checkFailureNote`，两处不会各说各的。
+  return checkFailureNote(failure, formatRelative(failure.at))
 }
 
 /**
@@ -84,7 +78,7 @@ export function ProjectRow({
   /** 行内「更新」：只更这一个仓库（ff-only）。不传 = 不给更新入口 */
   onUpdate?: (id: number) => void
   /** 这一行当前的更新状态；没有就是「没跑过」 */
-  updateOf?: (id: number) => { busy: boolean; text?: string; failed?: boolean } | null
+  updateOf?: (id: number) => UpdateState | null
   /** 勾选（批量更新的入口）。只有能拉的行才会出现勾选框 */
   selected?: boolean
   onToggleSelect?: (id: number) => void
@@ -101,6 +95,37 @@ export function ProjectRow({
   const moreCommits = Math.max(0, (p.latestCheck?.behindCount ?? commits.length) - commits.length)
   // 目录没了：置灰但保留入口，让用户能改路径或移除——不自动消失
   const gone = status?.status === 'missing'
+  /*
+    最近一次检查失败了吗？**有原因才显示警示**（`missing` / `not_a_repo` 这类状态
+    也带着 error，见 `classifyError`，一起照顾到）。标题与警示图标读同一个结果，
+    所以不会出现「有警示却没写原因」。
+  */
+  const checkFailure = checkFailureOf(p.lastAttempt, p.latestCheck)
+  /*
+    本次会话里这一行的更新结果（只认 apply 任务；check 任务返回 null，见 sync.ts）。
+    **跳过/失败的原因要在行内可见**：除了按钮与 title，再渲染紧随其后的 row-detail 行。
+  */
+  const updateState = updateOf?.(p.id) ?? null
+  const updateNotice = updateState && updatePhaseReason(updateState) !== null ? updateState : null
+  /*
+    **脏工作区门禁**：远端判决 ready，但工作区有改动时，pull 的 preflight 必然跳过；
+    所以不能给「更新」按钮/勾选框，状态药丸也不能再说「可更新」。
+
+    列表主状态是 lean 档（不含 dirty）；这里读的是 ProjectsPage 对 ready 行额外查回来的
+    `/status/worktree` 结果（已合进 status）。读不出来（未知）时不动手拦——真正的
+    安全闸仍在服务端 pull。未知不等于干净，也不等于脏。
+  */
+  const worktreeBlocked = p.attention === 'ready' && status?.dirty === true
+  const blockedHint = worktreeBlocked && status ? worktreeNote(status) : null
+  const blockedTitle = worktreeBlocked
+    ? `${blockedHint?.title ?? '工作区有改动'}；因此更新会被跳过——先提交或清理改动后再更新。`
+    : undefined
+  /*
+    行内「更新」入口：只有 **attention === ready 且工作区没有改动** 才可点。
+    本次会话已经有结果时（例如刚更新完 attention 已变 synced），结果本身要保住可见——
+    否则「已更新 2 个提交 / 已是最新」只闪一下就消失。此时不再给按钮，只报结果。
+  */
+  const canUpdate = p.attention === 'ready' && !worktreeBlocked
 
   return (
     <>
@@ -127,7 +152,7 @@ export function ProjectRow({
           批量更新的入口：**只有能拉的行才有勾选框**（attention = ready）。
           给「别拉」「要你决定」的行一个勾选框，等于让人挑一堆点下去必然失败的东西。
         */}
-        {onToggleSelect && p.attention === 'ready' ? (
+        {onToggleSelect && p.attention === 'ready' && !worktreeBlocked ? (
           <input
             type="checkbox"
             className="list-check cursor-pointer"
@@ -203,6 +228,8 @@ export function ProjectRow({
         <AttentionBadge
           attention={p.attention}
           checkedAt={p.latestCheck?.checkedAt ?? null}
+          worktreeBlocked={worktreeBlocked}
+          {...(blockedTitle ? { worktreeTitle: blockedTitle } : {})}
         />
       </td>
 
@@ -257,7 +284,7 @@ export function ProjectRow({
         title={checkedCellTitle(p)}
       >
         <span className="inline-flex items-center justify-end gap-1">
-          {failureReason(p) !== null ? (
+          {checkFailure !== null ? (
             <AlertTriangle
               size={12}
               role="img"
@@ -271,18 +298,18 @@ export function ProjectRow({
       <td className="col-actions">
         <span className="row-actions flex items-center justify-end gap-1">
           {/*
-            行内「更新」：**只有真的能拉的行才给**（attention = ready，即判决 safe 且落后）。
+            行内「更新」：**只有真的能拉的行才给按钮**（attention = ready，即判决 safe 且落后）。
             「别拉」「要你决定」那些行了给了按钮也只会失败——那正是弹窗时代那道闸在
             防止的事，现在它挪到了这里。
             单仓库更新没有「批量确认」那一步：它只动一个仓库，而且只 ff-only。
           */}
-          {onUpdate && p.attention === 'ready' ? (
+          {onUpdate && canUpdate ? (
             <UpdateButton
-              busy={updateOf?.(p.id)?.busy ?? false}
-              text={updateOf?.(p.id)?.text}
-              failed={updateOf?.(p.id)?.failed ?? false}
+              state={updateState}
               onClick={() => onUpdate(p.id)}
             />
+          ) : onUpdate && updateState ? (
+            <UpdateResultLabel state={updateState} />
           ) : null}
           <button
             onClick={() => openEdit(p.id)}
@@ -303,6 +330,27 @@ export function ProjectRow({
         </span>
       </td>
     </tr>
+
+    {/*
+      更新结果的可见原因行：**跳过与失败不许只躲在 title 里**。
+      紧随主行之后（在提交展开行之前），因为它是这一行刚刚发生的结果，不是预览。
+      成功 / 已是最新不需要这一行（按钮 / 结果标签 + title 已带完整结果）。
+    */}
+    {updateNotice ? (
+      <tr className="row-detail" data-update-result={updateNotice.phase}>
+        <td colSpan={7}>
+          <p
+            className={`flex items-start gap-1.5 text-[12px] leading-5 ${UPDATE_PHASE_TONE[updateNotice.phase]}`}
+            {...(updateNotice.phase === 'failed' ? { role: 'alert' as const } : {})}
+          >
+            {updateNotice.phase === 'failed' ? (
+              <AlertTriangle size={12} aria-hidden className="mt-1 shrink-0" />
+            ) : null}
+            <span>{updateStateSentence(updateNotice)}</span>
+          </p>
+        </td>
+      </tr>
+    ) : null}
 
     {/*
       展开的那一行：**上次同步时要拉进来的前几条**。
@@ -342,33 +390,50 @@ export function ProjectRow({
 /**
  * 行内那枚「更新」。
  *
- * 三态就用同一个按钮表达（不再开弹窗）：`更新` → `更新中…` → `已更新 / 失败`。
- * 失败时把原因放进 `title`：行内放不下整句，但悬停能看到，而且不会再"静默"。
+ * 文案**只看 phase**（更新 / 更新中… / 已更新 / 已是最新 / 已跳过 / 更新失败），
+ * 不再出现「有 text 就算已更新」。完整结果（含原因）放 `title`；跳过与失败的原因
+ * 还会在紧随其后的 row-detail 行里可见（见上面 `updateNotice`）。
+ * 失败用告警红、跳过用琥珀；两者都不显示「已更新」。
  */
 function UpdateButton({
-  busy,
-  text,
-  failed,
+  state,
   onClick,
 }: {
-  busy: boolean
-  text?: string
-  failed: boolean
+  state: UpdateState | null
   onClick: () => void
 }) {
+  const phase = state?.phase
+  const label = phase ? updatePhaseLabel(phase) : '更新'
+  const tone = phase ? UPDATE_PHASE_TONE[phase] : 'text-accent'
   return (
     <button
       type="button"
-      disabled={busy}
+      disabled={phase === 'updating'}
       onClick={onClick}
-      title={text ?? '把这个仓库快进到远程（只做 fast-forward）'}
-      className={`shrink-0 cursor-pointer rounded-[3px] px-1.5 py-0.5 text-[11.5px] ${
-        failed
-          ? 'text-signal-bad hover:bg-paper'
-          : 'text-accent hover:bg-paper disabled:cursor-not-allowed disabled:text-ink-3'
+      title={state ? updateStateSentence(state) : '把这个仓库快进到远程（只做 fast-forward）'}
+      data-update-phase={phase ?? 'idle'}
+      className={`shrink-0 rounded-[3px] px-1.5 py-0.5 text-[11.5px] ${tone} ${
+        phase === 'updating' ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-paper'
       }`}
     >
-      {busy ? '更新中…' : failed ? '更新失败' : text ? '已更新' : '更新'}
+      {label}
     </button>
+  )
+}
+
+/**
+ * 行本身已经不可更新（attention 不再是 ready），但本次会话还留着它的更新结果。
+ * **不给按钮**：按下去没有意义（死控件）；只把结果报出来，原因仍由 row-detail 行承担。
+ */
+function UpdateResultLabel({ state }: { state: UpdateState }) {
+  return (
+    <span
+      role="status"
+      title={updateStateSentence(state)}
+      data-update-phase={state.phase}
+      className={`shrink-0 rounded-[3px] px-1.5 py-0.5 text-[11.5px] ${UPDATE_PHASE_TONE[state.phase]}`}
+    >
+      {updatePhaseLabel(state.phase)}
+    </span>
   )
 }

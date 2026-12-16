@@ -256,15 +256,26 @@ async function runCheck(db: DB, task: Task, targets: Target[]) {
   )
 
   const all = reports
-  // 桶要互斥，不然面板上「N 个没法检查」会和其它桶重复计数
+  /*
+    桶要互斥，不然面板上「N 个没法检查」会和其它桶重复计数。
+
+    四个 COUNTED 桶只收「真正问到了远程结论」的状态。其余项分成两类：
+    - 带 `report.error` 的：fetch 断网 / 认证过期 / 超时 / 路径不对……这些是
+      **检查失败**，必须进 failed。以前它们被 `!COUNTED` 一把算进 skipped，
+      于是 failed 只数「抛异常」的项，一次断网检查在汇总里看起来像被跳过；
+    - 没有 error 的：no_remote / no_upstream / not_a_repo 这类常态，才是 skipped。
+    抛异常（连 report 都没产出来）的同样进 failed；它不在 reports 里，不会重复计数。
+  */
   const COUNTED = new Set(['behind', 'diverged', 'up_to_date', 'ahead'])
+  const failedReports = all.filter((r) => r.error !== null).length
+  const thrown = task.items.filter((i) => i.state === 'failed').length
   finish(task, {
     behind: all.filter((r) => r.status === 'behind').length,
     upToDate: all.filter((r) => r.status === 'up_to_date').length,
     ahead: all.filter((r) => r.status === 'ahead').length,
     diverged: all.filter((r) => r.status === 'diverged').length,
-    skipped: all.filter((r) => !COUNTED.has(r.status)).length,
-    failed: task.items.filter((i) => i.state === 'failed').length,
+    skipped: all.filter((r) => !COUNTED.has(r.status) && r.error === null).length,
+    failed: failedReports + thrown,
   })
   clearStatusCache()
   // 历史只被用来「读最近一个事实」，给表加个上限（否则它会一直长）
@@ -344,12 +355,32 @@ async function runApply(db: DB, task: Task, targets: Target[]) {
       }
       markDone(task, target.id, result)
 
-      if (result.outcome === 'updated') {
-        summary.updated += 1
-        summary.commits += result.newCommits
-      } else if (result.outcome === 'already_up_to_date') summary.upToDate += 1
-      else if (result.outcome === 'skipped') summary.skipped += 1
-      else summary.failed += 1
+      /*
+        **四种 outcome 各有一个明确的桶**，不用「不是成功就算失败」那种兜底：
+        skipped 既不是成功也不是失败，混进任何一边都会让汇总说假话。
+        类型上已经穷尽；default 只防运行期漏进来的未知值——宁可算失败，
+        也不能让一条没归类的更新结果悄悄变成成功。
+      */
+      switch (result.outcome) {
+        case 'updated':
+          summary.updated += 1
+          summary.commits += result.newCommits
+          break
+        case 'already_up_to_date':
+          summary.upToDate += 1
+          break
+        case 'skipped':
+          summary.skipped += 1
+          break
+        case 'failed':
+          summary.failed += 1
+          break
+        default: {
+          const unexpected: never = result.outcome
+          void unexpected
+          summary.failed += 1
+        }
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : '更新失败'
       markFailed(task, target.id, message)

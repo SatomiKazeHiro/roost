@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { useDebounce } from 'ahooks'
 import type { ProjectListItem } from '@git-nest/core'
@@ -6,9 +6,14 @@ import { Button, ErrorNote } from '@/components/ui'
 import { ApiError } from '@/lib/api'
 import { useUiStore } from '@/store/ui'
 import { useProjects } from './queries'
-import { useStatuses } from '@/features/status/queries'
+import {
+  mergeWorktreeIntoStatuses,
+  useReadyWorktrees,
+  useStatuses,
+} from '@/features/status/queries'
 import { detailPath } from './detailPath'
 import { useSync } from '@/features/updates/sync'
+import { useAutoFetchWatch } from '@/features/updates/autoFetch'
 import { Toolbar } from './ListToolbar'
 import { ProjectTable } from './ProjectTable'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
@@ -46,6 +51,14 @@ export function ProjectsPage({ detail }: { detail?: ReactNode }) {
   const filters = useUiStore((s) => s.filters)
   const openScan = useUiStore((s) => s.openScan)
   const [pendingRemoval, setPendingRemoval] = useState<ProjectListItem | null>(null)
+
+  /*
+    自动检查结果到达界面：后台每 :00/:30 跑完一轮后，这里失效清单/详情/状态。
+    挂在**清单页**而不是详情页：`/` 与 `/projects/:id` 都渲染这一页，
+    所以列表可见或详情打开期间都生效；离开工作区（如预览页）就自动停。
+    轮询与失效政策都在 `features/updates/autoFetch.ts`，这里只负责挂载。
+  */
+  useAutoFetchWatch()
 
   const debouncedQuery = useDebounce(filters.q, { wait: 200 })
   /*
@@ -93,6 +106,23 @@ export function ProjectsPage({ detail }: { detail?: ReactNode }) {
     isFetching: statusesLoading,
     refetch: refetchStatuses,
   } = useStatuses((projects ?? []).map((p) => p.id))
+
+  /*
+    ready 行还要再问一次「工作区脏不脏」：列表主状态故意走 lean 档（不读工作区），
+    但 ready 行如果有未提交改动，点更新必然被 pull 的 preflight 跳过。这里只对
+    `attention=ready` 的行单独查 `/status/worktree`（每仓库 1 条 git status），
+    把 dirty 字段合进发给表格的状态里——行上就能提前说「有改动，会跳过」，
+    收起勾选与更新按钮；读不出来的（未知）不硬拦，安全闸仍在 pull。
+  */
+  const readyIds = useMemo(
+    () => [...new Set((projects ?? []).filter((p) => p.attention === 'ready').map((p) => p.id))],
+    [projects],
+  )
+  const { data: worktrees } = useReadyWorktrees(readyIds)
+  const tableStatuses = useMemo(
+    () => mergeWorktreeIntoStatuses(statuses, worktrees),
+    [statuses, worktrees],
+  )
 
   if (error) {
     return (
@@ -172,7 +202,7 @@ export function ProjectsPage({ detail }: { detail?: ReactNode }) {
 
           <ProjectTable
             projects={projects}
-            statuses={statuses}
+            statuses={tableStatuses}
             currentId={currentId}
             isPending={isPending}
             onOpen={(projectId) => navigate(detailPath(currentId, projectId))}

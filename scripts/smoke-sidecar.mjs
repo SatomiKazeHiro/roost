@@ -10,7 +10,8 @@
  * 最近的祖先里只剩随包那份，才是有鉴别力的测试。
  *
  * 它还复刻了**打包后的落点**（externalBin 在可执行文件目录、resources 解到
- * `git-nest-server/` 子目录），而不是照抄仓库里的目录形状——壳在真机上看到的就是那个形状。
+ * `binaries/node-resources/git-nest-server/`），且直接复用 `scripts/lib/runtime-layout.mjs`
+ * 的描述——便携版、未来安装版和这个冒烟测试看到的是同一份相对布局。
  *
  * 用法：
  *   node scripts/smoke-sidecar.mjs bin              # externalBin 那支 exe + run.cjs（壳的走法）
@@ -20,13 +21,20 @@
  * 前置：先跑 `pnpm desktop:sidecar`。
  */
 import { spawn } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import {
+  repoRoot,
+  sidecarResourcesRel,
+  sidecarResourcesSource,
+  sidecarRuntimeName,
+  sidecarRuntimeSource,
+  hostTriple,
+} from './lib/runtime-layout.mjs'
 
-const repoRoot = 'D:\\Git\\personal\\git-nest'
-const binDir = path.join(repoRoot, 'src-tauri', 'binaries')
-const resources = path.join(binDir, 'node-resources', 'git-nest-server')
+const resources = sidecarResourcesSource()
+const triple = hostTriple()
 
 // 端口从 core 读，别写死
 const typesSource = readFileSync(path.join(repoRoot, 'packages', 'core', 'src', 'types.ts'), 'utf8')
@@ -35,15 +43,14 @@ const apiPort = Number(/api\s*:\s*(\d+)/.exec(typesSource.slice(at, typesSource.
 
 const root = mkdtempSync(path.join(tmpdir(), 'git-nest-isolated-'))
 /*
-  复刻**打包后的落点**，而不是照抄仓库里的目录形状：
-
-  - externalBin（Node 运行时）被 Tauri 放进可执行文件所在目录 → root/git-nest-server.exe
-  - resources 被解到资源目录 → root/git-nest-server/
+  这里按**真实发布布局**摆（与 scripts/lib/runtime-layout.mjs 一致）：
+    <root>/git-nest-server.exe
+    <root>/binaries/node-resources/git-nest-server/**
+  与便携版/安装版运行时的相对位置一致，避免测试摆出来的形状与真机不同。
 */
-const exeName = 'git-nest-server-x86_64-pc-windows-msvc.exe'
-const copied = path.join(root, 'git-nest-server')
+const copied = path.join(root, sidecarResourcesRel)
 cpSync(resources, copied, { recursive: true })
-cpSync(path.join(binDir, exeName), path.join(root, exeName))
+cpSync(sidecarRuntimeSource(triple), path.join(root, sidecarRuntimeName))
 // 反向对照：`--no-native` 故意抽掉随包的原生模块，用来证明上面那次绿**真的是**
 // 靠随包那份跑起来的（红了才说明这个测试有鉴别力），而不是靠临时目录外面的什么东西。
 if (process.argv.includes('--no-native')) {
@@ -53,7 +60,7 @@ if (process.argv.includes('--no-native')) {
 const dbFile = path.join(root, 'smoke.db')
 
 const variant = process.argv[2] // 'bin' | 'node'
-const command = variant === 'bin' ? path.join(root, exeName) : process.execPath
+const command = variant === 'bin' ? path.join(root, sidecarRuntimeName) : process.execPath
 // 脚本路径一律给**绝对**路径：壳那边也是这么传的（Tauri 的 sidecar API 用 exe 所在目录
 // 当工作目录，所以相对路径在真机上也许能碰巧 work，但这里必须按真实契约来测）。
 const args = variant === 'bin' ? [path.join(copied, 'run.cjs')] : [path.join(copied, 'index.mjs')]

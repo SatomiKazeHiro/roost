@@ -46,6 +46,12 @@ export interface ListParams {
 }
 
 export const queryKeys = {
+  /**
+   * 所有项目清单查询的**前缀**。失效时用它，不要拿某个具体筛选参数当根：
+   * `queryKeys.projects({})` 虽然靠对象部分匹配也能命中，但读的人得先知道
+   * 「空对象会匹配任意参数」这条 TanStack 内部规则；一个显式的前缀把意图写明白。
+   */
+  projectsRoot: ['projects'] as const,
   projects: (params: ListParams) => ['projects', params] as const,
   project: (id: number) => ['project', id] as const,
   /** 所有项目详情的**前缀**：失效时用它，不要用 `project(0)`（见 `lib/invalidate.ts`） */
@@ -69,6 +75,14 @@ export const queryKeys = {
    */
   statusBatch: (ids: number[]) => ['status', sortedIds(ids)] as const,
   /**
+   * 列表里 ready 行的工作区脏标记（`GET /status/worktree`）。
+   *
+   * 放在 `statusRoot` 之下，所以任何失效状态的地方都会连它一起失效；
+   * 键里同样用排序去重后的 id（与 `statusBatch` 同一套归一），否则
+   * `[1,2]` 与 `[2,1]` 会各缓存一份。
+   */
+  statusWorktree: (ids: number[]) => ['status', 'worktree', sortedIds(ids)] as const,
+  /**
    * 单个项目的状态。**key 里不带「这次要不要绕缓存」**：
    * 那是一次请求的参数，不是数据身份；放进 key 会（a）每点一次「重读本地状态」
    * 多一条永不复用的缓存条目，（b）让 `fresh` 粘在后续所有自动重取上
@@ -76,6 +90,18 @@ export const queryKeys = {
    */
   statusOne: (id: number) => ['status', 'one', id] as const,
   settings: ['settings'] as const,
+  /**
+   * 命令日志（`GET /api/commands`）的前缀。设置页的「上一轮」与命令日志弹窗
+   * 共用同一份缓存——弹窗里仍是字面量 `['commands']`，与这里的前缀一致。
+   */
+  commands: ['commands'] as const,
+  /**
+   * 自动检查（auto-fetch）的轻量状态（`GET /api/auto-fetch`）。
+   *
+   * 它只承载 `{ last, running, nextAt }`：界面轮询这个便宜的状态接口，
+   * 发现 `last.at` 变了才去失效清单/详情/状态，而不是让重查询自己轮询。
+   */
+  autoFetch: ['autoFetch'] as const,
   /** README 全文。`full` 进 key，所以「加载完整文档」就是换一条查询 */
   readme: (id: number, full: boolean) => ['readme', id, full] as const,
   /**

@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import type { RepoStatus } from '@git-nest/core'
 import { server } from '@/test/mocks/server'
+import { FakeEventSource } from '@/test/setup'
+import { formatRelative } from '@/lib/format'
 import { ProjectDetailPage } from '@/pages/ProjectDetailPage'
 import { ProjectFormDialog } from '@/features/projects/ProjectFormDialog'
 import { useUiStore } from '@/store/ui'
@@ -85,6 +87,16 @@ function renderDetail(client = makeClient()) {
 
 beforeEach(() => {
   useUiStore.setState({ formOpen: false, editingId: null })
+  /*
+    详情页两个标签页都挂载（README 只是 hidden），所以即使切在概览也会读一次 readme。
+    不给这条兜底，每个用例都会在 stderr 打一条 msw「未处理的请求」错误——测试仍过，
+    但真正漏 mock 的错误会被淹没在这堆噪音里。
+  */
+  server.use(
+    http.get('/api/projects/5/readme', () =>
+      HttpResponse.json({ file: null, content: null, truncated: false, bytes: 0 }),
+    ),
+  )
 })
 
 describe('编辑资料保存后，详情页要跟着更新', () => {
@@ -346,5 +358,178 @@ describe('目录不在了 / 读不出来，不许说成「不是 git 仓库」',
     const line = await screen.findByTestId('status-summary')
     expect(line.textContent).toContain('目录不在了')
     expect(line.textContent).not.toContain('联网查的')
+  })
+})
+
+/**
+ * 「更新 / 检查结果」在详情页的接线：`project.lastAttempt` 要真的传进状态卡；
+ * 检查和更新是两种任务（`sync.checking` vs apply 结果），互不冒充。
+ */
+describe('详情页 · 更新结果与检查失败可见', () => {
+  const recommendation = {
+    verdict: 'safe' as const,
+    ahead: 0,
+    behind: 22,
+    canPull: true,
+    reason: '可以直接快进到远程的 22 个提交。',
+  }
+
+  const behindStatus: RepoStatus = {
+    ...okStatus,
+    behind: 22,
+    status: 'behind',
+    recommendation,
+  }
+
+  const runningTask = (kind: 'check' | 'apply') => ({
+    id: `task-${kind}`,
+    kind,
+    status: 'running',
+    total: 1,
+    done: 0,
+    items: [{ projectId: 5, name: 'canvas-editor', state: 'pending' }],
+  })
+
+  function mockDetail(
+    project: Record<string, unknown> = baseProject,
+    status: RepoStatus = behindStatus,
+  ) {
+    server.use(
+      http.get('/api/projects/5', () => HttpResponse.json({ project })),
+      http.get('/api/projects/5/status', () => HttpResponse.json({ status })),
+      http.get('/api/tags', () => HttpResponse.json({ tags: [] })),
+    )
+  }
+
+  it('检查失败（lastAttempt）在详情卡可见，显示的检查时间仍是更早那次成功', async () => {
+    const lastSuccess = new Date(Date.now() - 2 * 86_400_000).toISOString()
+    const failedAt = new Date(Date.now() - 5 * 60_000).toISOString()
+    mockDetail(
+      {
+        ...baseProject,
+        latestCheck: { checkedAt: lastSuccess, status: 'behind' },
+        lastAttempt: {
+          at: failedAt,
+          status: 'error',
+          error: { kind: 'network', message: '连不上远程。检查网络、代理或 DNS' },
+        },
+      },
+      behindStatus,
+    )
+
+    renderDetail()
+    const card = await screen.findByTestId('status-summary')
+    const failure = screen.getByTestId('check-failure')
+    expect(failure.textContent).toContain('最近一次检查失败')
+    expect(failure.textContent).toContain('连不上远程。检查网络、代理或 DNS')
+    expect(failure.textContent).toContain('更早一次成功')
+
+    // 检查时间来自更早那次成功，不是失败时间——不能拿失败刷新 latestCheck
+    const successRel = formatRelative(lastSuccess)
+    const failedRel = formatRelative(failedAt)
+    expect(successRel).not.toBe(failedRel)
+    expect(card.textContent).toContain(`${successRel}联网查的`)
+    expect(card.textContent).not.toContain(`${failedRel}联网查的`)
+  })
+
+  it('联网同步（check）只让同步按钮忙，更新按钮不显示更新中；check 任务不产出更新结果', async () => {
+    mockDetail()
+    server.use(
+      http.post('/api/updates/check', () =>
+        HttpResponse.json(runningTask('check'), { status: 202 }),
+      ),
+    )
+
+    renderDetail()
+    await screen.findByRole('button', { name: '更新' })
+    fireEvent.click(screen.getByRole('button', { name: /联网同步/ }))
+
+    const syncButton = (await screen.findByRole('button', { name: '同步中…' })) as HTMLButtonElement
+    expect(syncButton.disabled).toBe(true)
+    // 检查中：更新按钮仍是「更新」，不能误显示「更新中…」，也没有更新结果行
+    expect(screen.getByRole('button', { name: '更新' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '更新中…' })).toBeNull()
+    expect(screen.queryByTestId('update-result')).toBeNull()
+
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+    const source = FakeEventSource.instances[0]!
+    source.emit({
+      type: 'item',
+      item: {
+        projectId: 5,
+        name: 'canvas-editor',
+        state: 'done',
+        result: {
+          status: 'behind',
+          ahead: 0,
+          behind: 22,
+          incoming: [],
+          outgoing: [],
+          tags: [],
+          recommendation,
+          upstreamSha: null,
+          error: null,
+        },
+      },
+      done: 1,
+      total: 1,
+    })
+    source.emit({ type: 'finished', summary: { behind: 1 }, total: 1 })
+    source.emit({ type: 'closed' })
+
+    // 检查收尾后：同步按钮复位；check 结果不会被当成更新结果显示（stateOf 只认 apply）
+    await waitFor(() => expect(screen.getByRole('button', { name: /联网同步/ })).toBeTruthy())
+    expect(screen.queryByTestId('update-result')).toBeNull()
+    expect(screen.getByRole('button', { name: '更新' })).toBeTruthy()
+  })
+
+  it('更新失败：按钮按 phase 显示「更新失败」，原因在卡内可见（不只 title）', async () => {
+    const message = '连不上远程。检查网络、代理或 DNS'
+    mockDetail()
+    server.use(
+      http.post('/api/updates/apply', () =>
+        HttpResponse.json(runningTask('apply'), { status: 202 }),
+      ),
+    )
+
+    renderDetail()
+    fireEvent.click(await screen.findByRole('button', { name: '更新' }))
+
+    const busy = (await screen.findByRole('button', { name: '更新中…' })) as HTMLButtonElement
+    expect(busy.disabled).toBe(true)
+    expect(screen.queryByTestId('update-result')).toBeNull()
+
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+    const source = FakeEventSource.instances[0]!
+    source.emit({
+      type: 'item',
+      item: {
+        projectId: 5,
+        name: 'canvas-editor',
+        state: 'done',
+        result: {
+          outcome: 'failed',
+          newCommits: 0,
+          status: 'error',
+          reason: null,
+          error: { kind: 'network', message },
+          summary: `失败：${message}`,
+        },
+      },
+      done: 1,
+      total: 1,
+    })
+    source.emit({ type: 'finished', summary: { failed: 1 }, total: 1 })
+    source.emit({ type: 'closed' })
+
+    // 按钮按 phase 显示「更新失败」（告警红），不是「已更新」
+    const failedButton = await screen.findByRole('button', { name: '更新失败' })
+    expect(failedButton.getAttribute('title')).toBe(`更新失败：${message}`)
+    expect(failedButton.className).toContain('text-signal-bad')
+    // 结果行可见，不只 title
+    const result = screen.getByTestId('update-result')
+    expect(result.textContent).toBe(`更新失败：${message}`)
+    expect(result.className).toContain('text-signal-bad')
+    expect(screen.getByTestId('status-summary').textContent).not.toContain('已更新')
   })
 })

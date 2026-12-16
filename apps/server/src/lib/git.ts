@@ -8,6 +8,7 @@ import {
   readReadme,
   readRemoteUrl,
   readRepoFacts,
+  readWorktree,
   scanDirectory,
   type FetchExecutor,
   type RemoteTransport,
@@ -162,6 +163,42 @@ export async function repoStatusesLean(paths: string[]): Promise<RepoStatus[]> {
   }
 
   return paths.map((p) => leanCache.get(p)?.value ?? unreadableStatus(p))
+}
+
+/**
+ * 只读工作区的「脏不脏」——**给列表里 attention=ready 的行做更新前提醒**。
+ *
+ * 为什么单开一条路，而不是让列表整体走 full：
+ * - 列表的 lean 档故意不读工作区（每仓库省 1 条命令，100 个仓库省 100 条）；
+ * - 只有 `ready` 的行才需要知道「点更新会不会被脏工作区跳过」；
+ * - 这里每仓库只跑 1 条 `git status --porcelain`，与 lean 的 2 条相比仍便宜。
+ *
+ * 读不出来的仓库返回 null（未知），前端按「不知道」处理，不硬拦——
+ * 未知不等于干净，也不等于脏；真正的安全闸仍在 `pullRepo` 的 preflight。
+ */
+export interface WorktreeFlag {
+  dirty: boolean
+  dirtyCount: number
+  dirtyTracked: number
+  dirtyUntracked: number
+}
+
+export async function repoWorktreeFlags(paths: string[]): Promise<(WorktreeFlag | null)[]> {
+  const { gitTimeoutMs } = current()
+  return Promise.all(
+    paths.map((p) =>
+      readScheduler.schedule(p, async () => {
+        const facts = await readWorktree(p, { timeoutMs: gitTimeoutMs, label: 'status' })
+        if (!facts) return null
+        return {
+          dirty: facts.dirty,
+          dirtyCount: facts.changeCount,
+          dirtyTracked: facts.trackedChanges,
+          dirtyUntracked: facts.untrackedFiles,
+        }
+      }),
+    ),
+  )
 }
 
 /** 缓存被清掉、又来不及重查时的兜底状态：说清「没读出来」，而不是崩掉。 */

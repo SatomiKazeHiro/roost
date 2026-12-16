@@ -22,15 +22,20 @@ import { pruneUpdateChecks } from '../repos/updates.ts'
  */
 
 /** 首次等一会儿再跑：刚启动时先让页面加载、索引之类的事情做完 */
-const FIRST_DELAY_MS = 30_000
+export const FIRST_DELAY_MS = 30_000
 /** 之后每隔这么久跑一轮 */
-const INTERVAL_MS = 30 * 60_000
+export const INTERVAL_MS = 30 * 60_000
 
 let timer: NodeJS.Timeout | null = null
 /** 正在进行的那一轮。定时器与手动触发共用它，避免同一时间跑两遍。 */
 let inFlight: Promise<AutoFetchSummary> | null = null
+/**
+ * 下一轮排定的触发时刻（ms）。只由 `startAutoFetch` / `stopAutoFetch` 管：
+ * 没启动定时器（测试、构建、`buildApp` 注入 app 时）它就是 `null`。
+ */
+let nextRunAt: number | null = null
 
- interface AutoFetchSummary {
+export interface AutoFetchSummary {
   at: string
   /** 参与本轮的项目数 */
   projects: number
@@ -40,11 +45,41 @@ let inFlight: Promise<AutoFetchSummary> | null = null
   failed: number
 }
 
+/**
+ * `GET /api/auto-fetch` 的形状：界面轮询它来判断「后台那一轮跑完了没有」。
+ *
+ * **为什么单独给一个轻量状态接口**：清单/详情的查询各有自己的参数与缓存，
+ * 每 10 秒去重取它们既贵又会把整个页面刷一遍；而这里只有一个 `last.at`
+ * 需要在变化时触发失效（见 `apps/web/src/features/updates/autoFetch.ts`）。
+ */
+export interface AutoFetchStatus {
+  /** 最近完成的一轮；还没跑过为 null */
+  last: AutoFetchSummary | null
+  /** 现在是否有某一轮正在跑（定时器或手动触发共用） */
+  running: boolean
+  /** 下一轮排定的时刻（ISO）；没启动定时器 / 已停止时为 null */
+  nextAt: string | null
+}
+
 let lastRun: AutoFetchSummary | null = null
 
 /** 上一轮的结果，给接口显示用。 */
 export function lastAutoFetch(): AutoFetchSummary | null {
   return lastRun
+}
+
+/**
+ * 给 `GET /api/auto-fetch` 的完整状态。
+ *
+ * `last` 与 `/api/commands` 的 `lastAutoFetch` 是同一份摘要（`lastRun` 单例），
+ * 所以两个接口不会各说各话。
+ */
+export function autoFetchStatus(): AutoFetchStatus {
+  return {
+    last: lastRun,
+    running: inFlight !== null,
+    nextAt: nextRunAt === null ? null : new Date(nextRunAt).toISOString(),
+  }
 }
 
 /**
@@ -134,6 +169,21 @@ export function nextAlignedDelay(nowMs: number, intervalMs: number = INTERVAL_MS
 }
 
 /**
+ * 下一轮自动 fetch 的**触发时刻**（ms）。
+ *
+ * 纯函数：`first` 为首轮（启动后固定等 30 秒），否则对齐到下一个本地 :00 / :30。
+ * 把「算哪一刻」从定时器里单独拆出来，`GET /api/auto-fetch` 的 `nextAt` 才能
+ * 被逐条钉住，而不必真的等 30 分钟。
+ */
+export function nextAutoFetchAt(
+  nowMs: number,
+  options: { first?: boolean; intervalMs?: number } = {},
+): number {
+  const { first = false, intervalMs = INTERVAL_MS } = options
+  return nowMs + (first ? FIRST_DELAY_MS : nextAlignedDelay(nowMs, intervalMs))
+}
+
+/**
  * 启动定时同步。**重复调用只生效一次**（测试里会反复 bindSettings）。
  *
  * 节奏：启动 30 秒后跑一轮，之后每 :00 / :30 一轮。
@@ -157,24 +207,40 @@ export function startAutoFetch(db: DB): void {
     })
   }
 
-  const scheduleNext = () => {
+  /**
+   * 定到 `atMs` 这一时刻；`nextRunAt` 与定时器是同时登记的，
+   * 所以 `nextAt` 永远等于「这个定时器真的会响的那一刻」。
+   */
+  const arm = (atMs: number) => {
+    nextRunAt = atMs
     timer = setTimeout(() => {
       tick()
-      scheduleNext()
-    }, nextAlignedDelay(Date.now()))
+      // 这一轮刚开始（不等它跑完），先把下一轮按此刻重新对齐到下一个 :00/:30；
+      // 这样相位不会随着每轮耗时而漂
+      arm(nextAutoFetchAt(Date.now()))
+    }, Math.max(0, atMs - Date.now()))
     // 定时器不该拖住进程退出
     timer.unref?.()
   }
 
   // 首轮：启动 30 秒后
-  timer = setTimeout(() => {
-    tick()
-    scheduleNext()
-  }, FIRST_DELAY_MS)
-  timer.unref?.()
+  arm(nextAutoFetchAt(Date.now(), { first: true }))
 }
 
 export function stopAutoFetch(): void {
   if (timer) clearTimeout(timer)
   timer = null
+  nextRunAt = null
+}
+
+/**
+ * 仅测试用：把模块级状态（定时器 / 正在跑的那一轮 / 上一轮结果）全部复位。
+ *
+ * 它们都是**模块级单例**：同一文件里的用例若共用上一轮结果，就无法断言
+ * 「初始：还没跑过」。生产代码不调用它；`stopAutoFetch` 已经负责清掉定时器。
+ */
+export function resetAutoFetchForTests(): void {
+  stopAutoFetch()
+  inFlight = null
+  lastRun = null
 }

@@ -1,4 +1,3 @@
-import { Link } from 'lucide-react'
 import { ExternalLink } from '@/components/ExternalLink'
 
 /**
@@ -19,7 +18,7 @@ export function RemoteRow({ url }: { url: string | null }) {
   if (!url || !isWebUrl(url)) return null
   return (
     <div className="flex items-baseline gap-2">
-      <span className="shrink-0 text-[11px] text-ink-3"><Link size={12} className="inline-block mr-1" />远程</span>
+      <span className="shrink-0 text-[11px] text-ink-3">远程</span>
       <ExternalLink
         href={url}
         className="min-w-0 font-mono text-[12px] text-accent hover:underline [overflow-wrap:anywhere]"

@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify'
 import { clearCommandLog, recentCommands } from '@git-nest/core/git'
 import type { DB } from '../db/index.ts'
-import { lastAutoFetch, runAutoFetch } from '../lib/auto-fetch.ts'
+import { autoFetchStatus, lastAutoFetch, runAutoFetch } from '../lib/auto-fetch.ts'
 
 /**
  * 可观测性接口：**这个软件自己跑了哪些 git 命令**。
@@ -31,6 +31,20 @@ export const diagnosticsRoutes = (db: DB): FastifyPluginAsync => async (fastify)
   fastify.delete('/commands', async () => {
     clearCommandLog()
     return { ok: true }
+  })
+
+  /**
+   * 自动检查的**轻量状态**：`{ last, running, nextAt }`。
+   *
+   * 界面每隔十来秒轮询它，只在 `last.at` 变了的时候才去失效清单/详情/状态
+   * ——这样后台那一轮跑完后，用户不点任何按钮也能在 ≤60 秒内看到新结果；
+   * 又不必让清单/状态这些重查询一直轮询。
+   *
+   * `nextAt` 只反映**定时器**排的那一轮：没启动定时器（测试 / 构建 / 注入 app）
+   * 或 `stopAutoFetch()` 之后是 null；手动 `POST /api/auto-fetch` 不改变排程。
+   */
+  fastify.get('/auto-fetch', async () => {
+    return autoFetchStatus()
   })
 
   /**

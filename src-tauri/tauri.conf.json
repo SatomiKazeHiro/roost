@@ -5,6 +5,7 @@
   "identifier": "dev.git-nest.desktop",
   "build": {
     "frontendDist": "../apps/web/dist",
+    "beforeDevCommand": "pnpm dev",
     "beforeBuildCommand": "pnpm -C apps/web build"
   },
   "app": {

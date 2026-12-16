@@ -106,10 +106,30 @@ const ATTENTION_CLASS: Record<Attention, string> = {
 export function AttentionBadge({
   attention,
   checkedAt,
+  worktreeBlocked = false,
+  worktreeTitle,
 }: {
   attention: Attention
   checkedAt: string | null
+  /**
+   * 远端确实能拉，但工作区有改动会挡住更新（`attention=ready` 时才会为 true）。
+   *
+   * 这时**不能再显示「可更新」**——点下去只会被 pull 的 preflight 跳过。
+   * 行动分类仍是 ready（远端事实没变），但这一格要说出真正会发生的动作。
+   */
+  worktreeBlocked?: boolean
+  worktreeTitle?: string
 }) {
+  if (worktreeBlocked) {
+    return (
+      <span
+        className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-[3px] text-[11.5px] font-medium ${ATTENTION_CLASS.unchecked}`}
+        title={worktreeTitle ?? '工作区有改动，更新会被跳过；先提交或清理后再更新'}
+      >
+        有改动，会跳过
+      </span>
+    )
+  }
   const stale =
     checkedAt !== null && Date.now() - new Date(checkedAt).getTime() > STALE_AFTER_MS
   const base = ATTENTION_TEXT[attention]
