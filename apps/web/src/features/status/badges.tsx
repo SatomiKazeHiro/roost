@@ -108,6 +108,7 @@ export function AttentionBadge({
   checkedAt,
   worktreeBlocked = false,
   worktreeTitle,
+  rewritePending = false,
 }: {
   attention: Attention
   checkedAt: string | null
@@ -119,7 +120,29 @@ export function AttentionBadge({
    */
   worktreeBlocked?: boolean
   worktreeTitle?: string
+  /**
+   * 存在**待确认改写告警**（作者 force push / 仓库被替换）。
+   *
+   * 这时更新入口是关着的，解除入口只有详情里的「我已确认，继续」——
+   * 所以这一格不能沿用 `attention=blocked` 的「不推荐」：那个词没说清
+   * 「现在只是等你确认，不是要你永远别拉」。告警优先于脏工作区门禁：
+   * 同一行不能同时给出两个行动。
+   *
+   * **不随 `checkedAt` 降级措辞**：告警是持久事实，不会因为时间久了变成
+   * 「上次看是……」——它只由用户确认解除（见 `docs/BUSINESS-REVIEW.md` §10）。
+   */
+  rewritePending?: boolean
 }) {
+  if (rewritePending) {
+    return (
+      <span
+        className={`inline-flex items-center whitespace-nowrap rounded-full px-2 py-[3px] text-[11.5px] font-medium ${ATTENTION_CLASS.blocked}`}
+        title="上游历史被改写或仓库被替换，更新已暂停；打开详情点「我已确认，继续」"
+      >
+        待确认改写
+      </span>
+    )
+  }
   if (worktreeBlocked) {
     return (
       <span

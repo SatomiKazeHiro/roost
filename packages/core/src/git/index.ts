@@ -9,6 +9,11 @@ export type {
   UpdateReportEntry,
   PullOutcome,
   PullResult,
+  PullRewrite,
+  UpstreamScope,
+  UpstreamBaseline,
+  UpstreamTracking,
+  UpstreamAlertLike,
   ScannedRepo,
   ScanResult,
 } from './types.ts'
@@ -31,12 +36,19 @@ export {
 } from './runner.ts'
 export { classifyError } from './errors.ts'
 export {
+  resolveBaseline,
+  trackingFromFacts,
+  sameScope,
+  type BaselineSources,
+} from './upstream.ts'
+export {
   deriveAlternativeRemote,
   fetchRemote,
   fetchWithFallback,
   fallbackTimeoutMs,
   withOtherRouteHint,
   composeFetchFailure,
+  fetchRefspec,
   FETCH_REFSPEC,
   REMOTE_TRANSPORTS,
   type FetchAttempt,

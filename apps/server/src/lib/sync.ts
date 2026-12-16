@@ -1,7 +1,12 @@
 import type { DB } from '../db/index.ts'
 import { analyze, type UpdateReport } from './git.ts'
-import { upstreamBaseline, writeRepoState } from '../repos/repo-state.ts'
+import {
+  readBaseline,
+  readPendingAlert,
+  writeRepoState,
+} from '../repos/repo-state.ts'
 import { recordUpdateCheck } from '../repos/updates.ts'
+import type { UpstreamBaseline } from '@git-nest/core/git'
 
 /**
  * **取一个仓库此刻的远程状态：唯一的入口。**
@@ -33,17 +38,34 @@ export async function syncRepo(
     onStart?: () => void
     /** 进命令日志的标签：`check` / `auto-fetch` / `update` … */
     label?: string
+    /**
+     * 用户确认改写告警时的显式基线（告警观察到的上游）。
+     * 只在当前分支的上游作用域与它一致时生效；否则照常按当前分支选基线。
+     */
+    baselineOverride?: UpstreamBaseline | null
+    /** 这一次同步来自「我已确认，继续」：非 blocked 结果可以解除告警并推进基线 */
+    acknowledgeAlert?: boolean
   } = {},
 ): Promise<UpdateReport> {
   const report = await analyze(project.path, {
-    // 基线必须从库里读：core 不认识数据库，而「作者改写历史」只能靠上次见过的上游 SHA
-    lastUpstreamSha: upstreamBaseline(db, project.id),
+    /*
+      基线必须从库里读（按作用域），同时把待确认告警的旧基线交给 core：
+      - 有告警时用告警里的旧基线，下一轮 fetch 才不会把告警洗掉；
+      - 没有告警时优先 fetch 前本机 `@{u}`，数据库值只在作用域匹配时兜底。
+    */
+    storedBaseline: readBaseline(db, project.id),
+    pendingAlert: readPendingAlert(db, project.id),
+    ...(options.baselineOverride === undefined
+      ? {}
+      : { baselineOverride: options.baselineOverride }),
     projectId: project.id,
     ...(options.label === undefined ? {} : { label: options.label }),
     ...(options.onStart === undefined ? {} : { onStart: options.onStart }),
   })
 
-  writeRepoState(db, project.id, report)
+  writeRepoState(db, project.id, report, new Date().toISOString(), {
+    ...(options.acknowledgeAlert ? { acknowledgeAlert: true } : {}),
+  })
   recordUpdateCheck(db, project.id, report)
   return report
 }

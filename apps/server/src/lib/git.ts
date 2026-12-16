@@ -15,10 +15,15 @@ import {
   type RepoFacts,
   type RepoStatus,
   type ScanResult,
+  type UpstreamBaseline,
 } from '@git-nest/core/git'
+import type { RewriteAlert } from '@git-nest/core'
 import type { DB } from '../db/index.ts'
 import { readSettings } from './settings.ts'
-import { upstreamBaseline } from '../repos/repo-state.ts'
+import {
+  readBaseline,
+  readPendingAlert,
+} from '../repos/repo-state.ts'
 import { preferredTransport, rememberTransport } from '../repos/transports.ts'
 
 export { analyzeUpdates, getLog, getRepoStatus, pullRepo, readReadme }
@@ -112,14 +117,16 @@ export async function repoStatus(
 
   // 上次检查时上游指向哪 —— full 档算「推不推荐更新」要用它判「作者改写历史」。
   // 读不出来（没同步过、或那次读不到上游）就当没有：宁可判不出，不要瞎判。
-  const lastSha =
-    options.projectId !== undefined && db ? upstreamBaseline(db, options.projectId) : null
+  const hasProject = options.projectId !== undefined && db !== null
+  const storedBaseline = hasProject ? readBaseline(db!, options.projectId!) : null
+  const pendingAlert = hasProject ? readPendingAlert(db!, options.projectId!) : null
   const read = () =>
     getRepoStatus(path, {
       timeoutMs: gitTimeoutMs,
       scheduler: readScheduler,
       profile: 'full',
-      lastUpstreamSha: lastSha,
+      storedBaseline,
+      pendingAlert,
       label: 'status',
     })
 
@@ -228,9 +235,9 @@ function unreadableStatus(path: string): RepoStatus {
 /**
  * 读完状态想知道「刚才那条路要拉什么」时用这个。
  *
- * `lastUpstreamSha` 由调用方从 `update_checks` 历史里读出来传进来——
- * 那是判「作者有没有改写上游历史」的**唯一**依据（见 core 的 `inspect/recommend.ts`）。
- * core 不认识数据库，所以这个事实必须由 server 侧提供。
+ * 判改写的基线由 server 传进来：优先 `pendingAlert`（待确认告警里的旧基线）、
+ * 其次 `storedBaseline`（带 remote/upstreamRef 作用域）。core 不认识数据库，
+ * 作用域解析见 core 的 `upstream.ts`。`lastUpstreamSha` 只留给旧调用方兜底。
  *
  * `onStart` 在**真正拿到并发许可、开始跑**的那一刻回调：批量检查一次把几百个仓库
  * 交出去，界面上不该在那一刻就把几百行标成「检查中」。
@@ -239,6 +246,9 @@ export async function analyze(
   path: string,
   options: {
     lastUpstreamSha?: string | null
+    storedBaseline?: UpstreamBaseline | null
+    pendingAlert?: RewriteAlert | null
+    baselineOverride?: UpstreamBaseline | null
     label?: string
     onStart?: () => void
     /**
@@ -263,6 +273,9 @@ export async function analyze(
     timeoutMs: gitTimeoutMs,
     scheduler: netScheduler,
     lastUpstreamSha: options.lastUpstreamSha ?? null,
+    ...(options.storedBaseline !== undefined ? { storedBaseline: options.storedBaseline } : {}),
+    ...(options.pendingAlert !== undefined ? { pendingAlert: options.pendingAlert } : {}),
+    ...(options.baselineOverride !== undefined ? { baselineOverride: options.baselineOverride } : {}),
     preferredTransport: transports.preferred,
     label: options.label ?? 'check',
     ...(options.onStart ? { onStart: options.onStart } : {}),
@@ -311,21 +324,27 @@ function transportSession(projectId?: number): {
 /**
  * 唯一的更新入口（`--ff-only`）。
  *
- * `lastUpstreamSha` 传下去，pull 就会在动手前先 fetch + 比基线：调用方手上那道闸
- * 读的是**上次检查的结论**，而「检查」到「点更新」之间作者可能刚好 force push
- * ——那正是「本地看不出被改写、git 自己会安静快进」的场景。基线必须在 fetch 之前读，
- * 所以这一步得由 pull 自己（先 fetch、再比、最后才动工作区）做。
+ * 基线由 server 传进来（`pendingAlert` / `storedBaseline`），pull 会在动手前先
+ * fetch 当前上游 remote + 比基线：调用方手上那道闸读的是**上次检查的结论**，
+ * 而「检查」到「点更新」之间作者可能刚好 force push——那正是「本地看不出被改写、
+ * git 自己会安静快进」的场景。基线必须在 fetch 之前选，所以这一步得由 pull 自己
+ * （先 fetch、再比、最后才动工作区）做；发现改写时返回 `rewrite` 种子供落告警。
  *
  * `projectId` 只为传输方式：基线闸那一次 fetch 也取远程事实，同样该按项目换路；
  * 记结论的口径与 `analyze` 一致（同一个 `transportSession`）。
  */
 export async function pull(
   path: string,
-  lastUpstreamSha: string | null = null,
-  projectId?: number,
+  options: {
+    projectId?: number
+    lastUpstreamSha?: string | null
+    storedBaseline?: UpstreamBaseline | null
+    pendingAlert?: RewriteAlert | null
+  } = {},
 ) {
   const { gitTimeoutMs } = current()
   netScheduler.setLimit(current().concurrency)
+  const projectId = options.projectId
   const transports = transportSession(projectId)
 
   // 两条队列都登记（见文件头「同仓库串行」那节）：netScheduler 排队干活，
@@ -333,7 +352,9 @@ export async function pull(
   const run = pullRepo(path, {
     timeoutMs: gitTimeoutMs,
     scheduler: netScheduler,
-    lastUpstreamSha,
+    lastUpstreamSha: options.lastUpstreamSha ?? null,
+    ...(options.storedBaseline !== undefined ? { storedBaseline: options.storedBaseline } : {}),
+    ...(options.pendingAlert !== undefined ? { pendingAlert: options.pendingAlert } : {}),
     preferredTransport: transports.preferred,
     onFetchResolved: transports.resolved,
   })

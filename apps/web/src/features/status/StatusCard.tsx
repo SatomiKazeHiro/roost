@@ -63,7 +63,7 @@
  * | 接口 | `POST /updates/apply`（只这一个 id） | `POST /updates/check`（只这一个 id） | `GET /projects/:id/status?fresh=true` |
  * | 联网 | **会**（pull 自己先 fetch） | **会** fetch（只动 `refs/remotes/*`） | **绝不** |
  * | 改什么 | **写工作区**（`pull --ff-only`） | 写 `repo_state`：落后数 / 判决 / 要拉的提交 | 只重读本机 git（分支 / 脏 / 本地 refs） |
- * | 什么时候有 | 只有 `canPull`（能干净快进）时**才可点**；本次会话有更新结果时按钮留下显示结果态 | 一直有 | 一直有 |
+ * | 什么时候有 | 只有 `canPull`（能干净快进）且**没有待确认改写告警**时才出现；本次会话有更新结果时按钮留下显示结果态 | 一直有 | 一直有 |
  *
  * 前两枚的区别不是"联网的强度"，而是**动不动你的文件**：联网同步只问远程、只写库，
  * 你随时点都安全；更新会改工作区，所以它只在算得出「不破坏本地仓库」时可点
@@ -81,6 +81,12 @@
  * 跳过用琥珀，不能只藏在 `title` 里。`lastAttempt` 是「最近一次检查尝试」：失败时
  * 在卡里显示归因，但卡片显示的检查时间仍来自 `latestCheck`（不拿失败刷新它）。
  *
+ * **待确认改写告警是叠加的一层，不是另一张卡**：`rewriteAlert` 存在时，顶栏换成语气
+ * 最重的红色告警词（`待确认：上游历史被改写` / `待确认：上游仓库被替换`），下面多一块
+ * `rewrite-alert`：旧基线、当前上游、为什么暂停、确认后果，以及唯一解除入口
+ * 「我已确认，继续」。此时**更新按钮收起**（服务端闸关着），联网同步 / 重读仍在；
+ * 没有告警时（`null` / 不传）这张卡的每一处行为都与以前一样。
+ *
  * **依赖方向**：只往下依赖 `@git-nest/core`、`@/components/ui`、`@/components/icons`、
  * `@/lib/format`、`@/lib/updateState` 与同目录的 `text` / `badges`；不许反向依赖
  * `features/projects` 或 `pages`。
@@ -92,6 +98,7 @@ import {
   type Attention,
   type LastUpdateAttempt,
   type RepoStatus,
+  type RewriteAlert,
   type UpdateStatus,
 } from '@git-nest/core'
 import { Button } from '@/components/ui'
@@ -180,6 +187,159 @@ function UpstreamRef({ name }: { name: string }) {
   )
 }
 
+/**
+ * 待确认改写告警的顶栏主词。
+ *
+ * `rewritten` 与 `unrelated` **必须分开说**：作者 force push 与删库重建是两件
+ * 不同的事，下一步的判断也不同（前者通常还能核对提交，后者等于换了一个仓库）。
+ * 两个词都以「待确认：」开头——告诉用户这不是终审结论，而是**等他确认**的暂停态。
+ */
+function rewriteHeadline(alert: Pick<RewriteAlert, 'verdict'>): string {
+  return alert.verdict === 'unrelated' ? '待确认：上游仓库被替换' : '待确认：上游历史被改写'
+}
+
+/** 提交 SHA 的短形式（7 位）；完整值放 `title`。 */
+function shortSha(sha: string): string {
+  return sha.length > 7 ? sha.slice(0, 7) : sha
+}
+
+/**
+ * 告警所属的上游，写成 `origin/main` 这种一眼能认的形式。
+ *
+ * `upstreamRef` 是稳定分支身份（`refs/heads/main`，不含 remote），这里只为显示
+ * 拼上 remote 名——与 `UpstreamRef` 的 `origin/` 压灰思路一致，但这是告警范围
+ * 的说明，不需要拆色。
+ */
+function rewriteUpstreamLabel(alert: RewriteAlert): string {
+  const branch = alert.upstreamRef.replace(/^refs\/heads\//, '')
+  if (!alert.remote || alert.remote === '.') return branch
+  return branch.startsWith(`${alert.remote}/`) ? branch : `${alert.remote}/${branch}`
+}
+
+/**
+ * 「为什么暂停更新」——按判决分开说，不能合成一句「上游变了」。
+ *
+ * 这里的话只解释**为什么不能直接拉**；确认后的后果写在下面那行，两者分开，
+ * 因为用户要先知道风险，再决定要不要承担它。
+ */
+const REWRITE_WHY: Record<RewriteAlert['verdict'], string> = {
+  rewritten:
+    '上游历史被改写了：上次见过的旧基线提交已经不在远程分支上（作者可能 force push 或回退了）。直接拉会分叉或失败，所以更新已暂停。',
+  unrelated:
+    '上游仓库被替换了：本地和远程的历史没有共同祖先（作者可能删库重建或整段替换了历史）。直接拉等于换一个仓库，所以更新已暂停。',
+}
+
+/**
+ * 卡内那块可见的告警：旧基线 / 当前上游 / 为什么暂停 / 确认后会发生什么 /
+ * 唯一解除入口「我已确认，继续」。
+ *
+ * **为什么不是只把顶栏改成红字**：顶栏那个词只说了「待确认」，用户需要看到
+ * 「拿什么跟什么比」才敢确认；而确认的后果（基线推进到当前上游、再次改写要
+ * 重新确认）必须写在他点按钮之前，不能藏在 title 里。
+ *
+ * 按钮只在用户点它时调用 `onConfirmRewrite`——卡片渲染、切标签、联网同步都
+ * 不会顺带解除告警。
+ */
+function RewriteAlertBlock({
+  alert,
+  onConfirmRewrite,
+  confirmingRewrite,
+}: {
+  alert: RewriteAlert
+  onConfirmRewrite?: () => void
+  confirmingRewrite?: boolean
+}) {
+  const upstream = rewriteUpstreamLabel(alert)
+  return (
+    <div
+      data-testid="rewrite-alert"
+      className="mt-2.5 rounded-[3px] border border-signal-bad/30 bg-panel px-2.5 py-2"
+    >
+      <p className="flex items-start gap-1.5 text-[12.5px] leading-5 font-medium text-signal-bad">
+        <AlertTriangle size={13} aria-hidden className="mt-1 shrink-0" />
+        <span>{REWRITE_WHY[alert.verdict]}</span>
+      </p>
+
+      {/*
+        依据：旧基线（有才给）→ 当前上游 → 跟踪范围 → 首次检测时间。
+        提交号走等宽、完整值放 title；`baselineSha=null`（unrelated 且此前没有
+        旧基线）时不能编一个出来，直说「没有旧基线」。
+      */}
+      <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[11.5px] leading-4 text-ink-2">
+        {alert.baselineSha ? (
+          <span>
+            旧基线{' '}
+            <span className="font-mono text-ink" title={alert.baselineSha}>
+              {shortSha(alert.baselineSha)}
+            </span>
+          </span>
+        ) : (
+          <span title="这条告警没有记录到旧基线（例如上游仓库被整体替换）：本次直接拿本地历史与当前上游比对">
+            没有旧基线可比对
+          </span>
+        )}
+        <span>
+          当前上游{' '}
+          <span className="font-mono text-ink" title={alert.observedSha}>
+            {shortSha(alert.observedSha)}
+          </span>
+        </span>
+        <span title="告警只对这条上游成立；换 remote 或切到别的分支不会把它带过去">
+          跟踪 <span className="font-mono text-ink-2">{upstream}</span>
+        </span>
+        <span title={`第一次检测到这次改写的时间：${alert.detectedAt}`}>
+          检测于 {formatRelative(alert.detectedAt)}
+        </span>
+      </div>
+
+      {/*
+        确认的后果**写在按钮之前**，而且按判决分开说：
+        - rewritten：基线推进到当前上游，更新入口恢复（若确实落后才可按 ff-only）；
+        - unrelated：基线推进、告警解除，但两边历史仍没有共同祖先，git 无法
+          fast-forward——不能承诺「更新恢复」，否则又是一句做不到的话。
+        也点明自动检查与切分支不会解除它——用户不必反复点「联网同步」等它自己好。
+      */}
+      <p className="mt-1.5 text-[12px] leading-5 text-ink-2">
+        {alert.verdict === 'unrelated' ? (
+          <>
+            确认后：把当前上游{' '}
+            <span className="font-mono text-[11.5px] text-ink" title={alert.observedSha}>
+              {shortSha(alert.observedSha)}
+            </span>{' '}
+            记为新的基线、基线推进到它并解除告警；但本地与当前上游仍没有共同祖先，git 无法
+            fast-forward，所以更新仍不会执行（需要你手动处理这个仓库）。自动检查与切分支都不会解除这条告警。
+          </>
+        ) : (
+          <>
+            确认后：把当前上游{' '}
+            <span className="font-mono text-[11.5px] text-ink" title={alert.observedSha}>
+              {shortSha(alert.observedSha)}
+            </span>{' '}
+            记为新的基线，基线推进到它，更新入口恢复（若确实落后，可按 ff-only
+            更新）；如果上游再次被改写，会重新进入待确认。自动检查与切分支都不会解除这条告警。
+          </>
+        )}
+      </p>
+
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant="primary"
+          data-testid="confirm-rewrite"
+          disabled={confirmingRewrite === true}
+          onClick={onConfirmRewrite}
+          title="把告警观察到的当前上游视为新基线并重新检查；若上游又改写了 / 没有上游 / 网络失败，告警会保留并说明原因"
+        >
+          {confirmingRewrite ? '正在确认…' : '我已确认，继续'}
+        </Button>
+        <span className="text-[11px] leading-4 text-ink-3">
+          只有点这里才会解除告警；不确认的话，更新入口一直关着。
+        </span>
+      </div>
+    </div>
+  )
+}
+
 export function StatusCard({
   status,
   isFetching,
@@ -191,6 +351,9 @@ export function StatusCard({
   lastCheckAt,
   lastCheckStatus,
   lastAttempt,
+  rewriteAlert,
+  onConfirmRewrite,
+  confirmingRewrite,
 }: {
   status: RepoStatus | undefined
   isFetching: boolean
@@ -218,6 +381,19 @@ export function StatusCard({
    * （那个时间只来自更早一次成功检查，否则断网后界面会显示刚确认过的绿色结论）。
    */
   lastAttempt?: LastUpdateAttempt | null
+  /**
+   * 待确认的改写告警（`GET /projects/:id` 带回来的 `rewriteAlert`）。有它时：
+   * - 顶栏改走红色告警语义（`not-recommended` 桶）与「待确认：…」主词；
+   * - **隐藏更新按钮**（服务端更新闸已关，不给死按钮），联网同步 / 重读仍在；
+   * - 卡内渲染可见告警块与唯一解除入口「我已确认，继续」。
+   *
+   * `null` / 不传 = 没有告警，卡片行为与以前完全一致。
+   */
+  rewriteAlert?: RewriteAlert | null
+  /** 点「我已确认，继续」（唯一解除入口）。不传 = 按钮没有动作（调用方总会传）。 */
+  onConfirmRewrite?: () => void
+  /** 确认请求进行中：按钮禁用并显示「正在确认…」 */
+  confirmingRewrite?: boolean
 }) {
   /*
     **读状态的时候要先占住位置。**
@@ -297,44 +473,66 @@ export function StatusCard({
   const statusWord = textFor(verdict, freshness)
   const provenance = detailTitle === statusWord ? '' : detailTitle
   /*
+    **待确认改写告警的优先级最高**（DESIGN §13.1：「告警优先于『可更新』：同一仓库
+    不能同时展示两个行动；以『待确认』为准」）：
+
+    - 顶栏走红色告警语义（`not-recommended` 桶），主词直接说「待确认：…」；
+    - 脏工作区门禁让位：告警在时本来就不给更新入口，再挂一句「有改动，更新会跳过」
+      等于把两件不同的事混成同一个行动项；
+    - 更新按钮隐藏：服务端更新闸关着，给一个按下去必然被拒的按钮就是死控件。
+      联网同步与重读本地状态仍可用（它们不写工作区，也不会解除告警）。
+  */
+  const alert = rewriteAlert ?? null
+  /*
     **脏工作区门禁**：远端判决确实能快进（canPull），但工作区有改动时，pull 的
     preflight 必然跳过。这里不能继续显示「可更新」+ 可点的更新按钮——否则用户点下去
     只会得到一次跳过。改用琥珀色提醒「有改动，更新会跳过」，并把更新按钮收起；
     改动说明仍保留在下面条件行里（已跟踪/未跟踪分开说）。
   */
-  const worktreeBlocked = Boolean(status.recommendation?.canPull && status.dirty)
-  const bucket = worktreeBlocked ? 'needs-decision' : bucketOf(status)
+  const worktreeBlocked = !alert && Boolean(status.recommendation?.canPull && status.dirty)
+  const bucket = alert ? 'not-recommended' : worktreeBlocked ? 'needs-decision' : bucketOf(status)
   const tone = STATUS_ICON_TONE[bucket]
   /*
     没有判决时（目录不在了 / 读不出来 / 还没查过）没东西可分类，卡顶就直说那句
     状态词：`目录不在了` 比一个笼统的「待检查」有用得多。
+
+    有告警时卡顶说告警自己的主词（待确认：…），不再说「可更新 / 已同步」，
+    也不说「不推荐」——告警不是终审，它只等用户确认。
   */
-  const primary = worktreeBlocked
-    ? '有改动，更新会跳过'
-    : status.recommendation
-      ? ATTENTION_TEXT[BUCKET_ATTENTION[bucket]]
-      : statusWord
+  const primary = alert
+    ? rewriteHeadline(alert)
+    : worktreeBlocked
+      ? '有改动，更新会跳过'
+      : status.recommendation
+        ? ATTENTION_TEXT[BUCKET_ATTENTION[bucket]]
+        : statusWord
   /*
     「能不能动手」的判据是 `canPull`——判决 safe **且**真的落后。不是「落后 > 0」：
     本地领先、已是最新、上游被删这些都不该给更新按钮；也不能只看判决 safe，
     因为「已是最新」也是 safe。清单行内那颗按钮用的是同一件事的另一份读数
     （`attention === 'ready'`，读库），这里读现场。
+
+    有告警时一律 false：即使现场算出的 recommendation 仍是 safe+canPull（比如告警
+    来自库里、状态是旧的），服务端更新闸也会拒绝，界面不能先于服务端放行。
   */
-  const canUpdate = Boolean(status.recommendation?.canPull) && !worktreeBlocked
+  const canUpdate = !alert && Boolean(status.recommendation?.canPull) && !worktreeBlocked
   /*
     更新按钮与结果的展示口径：
     - `canUpdate` 仍是「现在可点更新」的唯一判据（没有死控件）；
     - 但本次会话已经有更新结果时（例如刚更新完 canPull 已变 false），按钮要留下来
       显示 phase 文案，否则「已更新 / 已是最新」只闪一下就没了；
     - 失败用红色 danger、跳过用中性 ghost（原因行用琥珀），已更新 / 已是最新在不可再拉时
-      禁用（它此时是结果，不是动作）。
+      禁用（它此时是结果，不是动作）；
+    - **有告警时不显示更新按钮**（连结果态按钮也不显示）：此刻唯一该点的按钮在告警块里。
+      结果行本身仍可见——例如刚才那次 pull 就是因改写被跳过的，那句原因有上下文价值。
   */
   const updateBusy = updateState?.phase === 'updating'
   const updateCanRetry =
-    canUpdate ||
-    (!worktreeBlocked &&
-      (updateState?.phase === 'failed' || updateState?.phase === 'skipped'))
-  const showUpdate = onUpdate !== undefined && (canUpdate || updateState != null)
+    !alert &&
+    (canUpdate ||
+      (!worktreeBlocked &&
+        (updateState?.phase === 'failed' || updateState?.phase === 'skipped')))
+  const showUpdate = !alert && onUpdate !== undefined && (canUpdate || updateState != null)
   const updateVariant = updateState?.failed
     ? 'danger'
     : updateState?.phase === 'skipped'
@@ -364,23 +562,35 @@ export function StatusCard({
     hasRemoteCheck && lastCheckAt && isRemoteCheckStatus(verdict) ? formatRelative(lastCheckAt) : null
   /*
     这一行到底写哪句话——**只有一处决定**：
+    - 有告警：不写。原因和后果已经在上面那块告警里说完了；而且现场的
+      `recommendation` 可能仍是旧结论（例如「可以直接快进」），写出来会跟
+      「更新已暂停」直接打架。
     - 有判决：问 `reasonFor()`。它决定「写不写、写 core 的哪一份」：不用动的那档
       不写，「可以快进」那档换成 core 不带数字的说法（数字上面已经印着了）；
     - 没判决（目录不在了 / 读不出来 / 没上游…）：写 `provenance`，也就是这类状态
       唯一能说的那句解释。它不能借用判决的理由，因为压根没有判决。
   */
-  const reasonText = worktreeBlocked
-    ? '远端可以干净快进，但工作区有改动；现在点更新会被跳过。先提交或清理改动后再更新。'
-    : status.recommendation
-      ? reasonFor(status.recommendation)
-      : provenance
+  const reasonText = alert
+    ? ''
+    : worktreeBlocked
+      ? '远端可以干净快进，但工作区有改动；现在点更新会被跳过。先提交或清理改动后再更新。'
+      : status.recommendation
+        ? reasonFor(status.recommendation)
+        : provenance
+  /*
+    **告警在时不说「已是最新」**：本地 HEAD 恰好等于被改写后的上游时，
+    `deriveStatus` 仍会算出 up_to_date；把绿色事实挂在「待确认：上游历史被改写」
+    旁边，读起来像「其实没事」——这正是告警要防的假绿。数字与上游 ref 照给
+    （它们是事实），只把那个「没事」的状态词压掉。
+  */
+  const hideStatusWord = alert !== null && verdict === 'up_to_date'
   /*
     两个数字**任何时候都不许被省掉**（它们是这一块最该被扫到的东西），所以
     `hasFacts` 除了状态词和 ref，也把 ahead/behind 算进来——万一哪天判决的短标签
     和状态词变成了同一个词，这一行也不至于整块消失。
   */
   const hasFacts =
-    statusWord !== primary ||
+    (!hideStatusWord && statusWord !== primary) ||
     Boolean(status.behind) ||
     Boolean(status.ahead) ||
     status.upstream !== null
@@ -468,9 +678,24 @@ export function StatusCard({
       </div>
 
       {/*
+        **待确认改写告警**：紧贴顶栏、在更新结果与依据之前——它是这张卡此刻
+        最该被读到、也唯一需要用户动手的一块。顶栏只说「待确认：…」，这里说清
+        拿什么跟什么比、为什么暂停、确认后的后果，以及唯一解除按钮
+        「我已确认，继续」。
+      */}
+      {alert ? (
+        <RewriteAlertBlock
+          alert={alert}
+          onConfirmRewrite={onConfirmRewrite}
+          confirmingRewrite={confirmingRewrite}
+        />
+      ) : null}
+
+      {/*
         **更新结果可见**（不只 title）：成功 / 已是最新 / 跳过 / 失败都写一行；
         跳过用琥珀、失败用告警红，与清单行内那颗按钮 / 原因行同一套颜色。
         更新中不重复这一行（按钮上已经是「更新中…」）。
+        有告警时按钮收起，但结果行保留：例如刚才那次 pull 正是因改写被跳过的。
       */}
       {updateState && updateState.phase !== 'updating' ? (
         <p
@@ -517,7 +742,7 @@ export function StatusCard({
                   已同步 / 不推荐 / 需要确认 / 待检查），这里是 git 的事实（落后远程 /
                   已是最新）。同一个词不写两遍。
                 */}
-                {statusWord !== primary ? (
+                {!hideStatusWord && statusWord !== primary ? (
                   <span className="text-[12px] text-ink-2">{statusWord}</span>
                 ) : null}
                 {status.behind ? <Delta n={status.behind} dir="behind" /> : null}

@@ -215,4 +215,54 @@ export const migrations = [
       );
     `,
   },
+  {
+    id: '008_rewrite_alerts_and_scoped_baselines',
+    /*
+      改写告警的持久化 + 带作用域的基线。
+
+      ## 为什么 `repo_state.upstream_sha` 不够
+
+      旧基线只是一个裸 SHA：在 main 上记的值拿去问 feature，答案必然是「不是祖先」，
+      于是切分支就假警报；fork 仓库里 origin 与 upstream 两个 remote 还会抓错对象。
+      新表把基线记成 `{remote, upstreamRef, sha}`——只对同一条上游分支生效
+      （解析见 core 的 `upstream.ts`）。
+
+      旧列保留只为了兼容既有读法与旧用例；新代码一律读 `upstream_baselines`。
+
+      ## 为什么告警要单独一张表
+
+      `rewritten` / `unrelated` 必须**只由用户点「我已确认，继续」解除**：
+      下一轮 auto-fetch、再次检查、切分支、换 remote 都不能把它清掉。
+      如果把它只存在 `repo_state` 的 verdict 里，下一次合格同步会按新基线重算、
+      把 rewritten 覆盖回 safe（实测过：第二轮就自清）。所以告警独立成行，
+      `acknowledged_at` 为空 = 仍待确认；`repo_state` 的 attention 与更新闸都看它。
+
+      作用域字段也存下来：告警解除时要按它把基线推进到当时观察到的上游；
+      用户换 remote 后旧告警仍保留（直到确认），但不会拿旧作用域去判新上游。
+    */
+    sql: `
+      CREATE TABLE upstream_baselines (
+        project_id   INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+        remote       TEXT NOT NULL,               -- 当前分支跟踪的 remote 名（fork 可能是 upstream）
+        upstream_ref TEXT NOT NULL,               -- 远程分支 ref，例如 refs/heads/main
+        sha          TEXT NOT NULL,               -- 上次见过的上游提交
+        updated_at   TEXT NOT NULL
+      );
+
+      CREATE TABLE rewrite_alerts (
+        project_id      INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+        remote          TEXT NOT NULL,
+        upstream_ref    TEXT NOT NULL,
+        baseline_sha    TEXT,                     -- 消失的旧基线；unrelated 且无基线时可为 NULL
+        observed_sha    TEXT NOT NULL,            -- 产生/更新告警时看到的新上游
+        verdict         TEXT NOT NULL,            -- 'rewritten' | 'unrelated'
+        detected_at     TEXT NOT NULL,            -- 第一次检测到这次改写的时间
+        acknowledged_at TEXT,                     -- NULL = 待确认；非空 = 已确认（只作记录）
+        acknowledged_sha TEXT                     -- 确认时推进到的上游提交
+      );
+
+      CREATE INDEX idx_rewrite_alerts_pending
+        ON rewrite_alerts(project_id) WHERE acknowledged_at IS NULL;
+    `,
+  },
 ] as const

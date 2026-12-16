@@ -15,6 +15,11 @@ import { useProjectStatus } from '@/features/status/queries'
 // 那三条状态政策（只有 safe 配绿、不是仓库就不重算、脏标记降级）跟着它一起走。
 import { StatusCard } from '@/features/status/StatusCard'
 import { useSync } from '@/features/updates/sync'
+import {
+  confirmRewriteErrorMessage,
+  confirmRewriteMessage,
+  useConfirmRewrite,
+} from '@/features/updates/rewrite'
 import { useProject } from '@/features/projects/queries'
 // 「远程」与「记录」都是项目域自己的展示，详情页只负责把它们摆到该在的位置
 import { RemoteRow } from '@/features/projects/RemoteRow'
@@ -43,6 +48,21 @@ export function ProjectDetailPage() {
     `updateState` 只描述本仓库的 apply 结果（check 任务返回 null）。
   */
   const sync = useSync()
+  /*
+    待确认改写告警的「我已确认，继续」：服务端用告警观察到的上游重新检查，成功则
+    推进基线、解除告警并重新打开更新闸。hook 在成功与失败后都失效清单 / 详情 /
+    状态三族，所以成功后页面会自动重取——告警消失、更新入口按服务端新状态出现。
+    失败（`acknowledged=false`）时告警保留，原因用下面的 `rewriteError` 可见地写出来。
+  */
+  const confirmRewrite = useConfirmRewrite()
+  const [rewriteError, setRewriteError] = useState<string | null>(null)
+  const handleConfirmRewrite = () => {
+    setRewriteError(null)
+    confirmRewrite.mutate(projectId, {
+      onSuccess: (result) => setRewriteError(confirmRewriteMessage(result)),
+      onError: (e) => setRewriteError(confirmRewriteErrorMessage(e)),
+    })
+  }
   /*
     详情栏的两页。**默认落在概览**——打开一个项目最常见的需求是看它现在什么状态，
     而「这个仓库是讲什么的」是第二问。
@@ -161,7 +181,20 @@ export function ProjectDetailPage() {
           lastCheckAt={project.latestCheck?.checkedAt ?? null}
           lastCheckStatus={project.latestCheck?.status ?? null}
           lastAttempt={project.lastAttempt}
+          rewriteAlert={project.rewriteAlert ?? null}
+          onConfirmRewrite={handleConfirmRewrite}
+          confirmingRewrite={confirmRewrite.isPending}
         />
+        {/*
+          确认失败 / 确认后告警仍未解除：**可见地**贴在告警卡下面，不只留在钩子里。
+          确认成功时 `confirmRewriteMessage` 返回 null，这条横幅随之消失；失败时
+          服务端的具体原因（网络 / 无上游 / 上游又被改写）或兜底提示写在这里。
+        */}
+        {rewriteError ? (
+          <div className="w-full">
+            <ErrorNote message={rewriteError} />
+          </div>
+        ) : null}
       </header>
 
       <TabBar tabs={TABS} value={tab} onChange={setTab} />

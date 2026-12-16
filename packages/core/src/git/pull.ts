@@ -3,8 +3,17 @@ import { fetchWithFallback, type FetchExecutor, type RemoteTransport } from './f
 import { readRemoteUrl } from './status.ts'
 import { defaultScheduler, type Scheduler } from './scheduler.ts'
 import { readWorktree } from './inspect/via-cli.ts'
+import { readRepoFacts } from './inspect/via-lib.ts'
+import { resolveBaseline, trackingFromFacts } from './upstream.ts'
 import { VERDICT_REASON } from '../types.ts'
-import type { PullOutcome, PullResult, UpdateStatus } from './types.ts'
+import type {
+  PullOutcome,
+  PullResult,
+  PullRewrite,
+  UpstreamAlertLike,
+  UpstreamBaseline,
+  UpdateStatus,
+} from './types.ts'
 
 export type { PullOutcome, PullResult }
 
@@ -30,6 +39,12 @@ export interface PullOptions extends Partial<RunOptions> {
    * B 分支，答案必然是「不是祖先」，就成了假警报（详见 `detectRewrittenHistory`）。
    */
   lastUpstreamSha?: string | null
+  /** 数据库里按作用域存的基线（由 server 传入） */
+  storedBaseline?: UpstreamBaseline | null
+  /** 待确认的改写告警：它记录的旧基线优先于本机 `@{u}`（告警不会自清） */
+  pendingAlert?: UpstreamAlertLike | null
+  /** 用户确认时显式指定的新基线 */
+  baselineOverride?: UpstreamBaseline | null
   /**
    * 上次走通的传输方式（server 从 `project_transports` 读出来）。给「基线闸」那次
    * fetch 用：它也要取远程事实，所以同样该按项目自动换路（见 `fetch.ts`）。
@@ -79,12 +94,22 @@ export async function pullRepo(path: string, options: PullOptions = {}): Promise
     //（读基线必须在 fetch 之前）。
     const rewritten = await detectRewrittenHistory(
       cwd,
-      options.lastUpstreamSha ?? null,
-      options.preferredTransport ?? null,
-      options.onFetchResolved,
-      options.fetchExecutor,
+      {
+        lastUpstreamSha: options.lastUpstreamSha ?? null,
+        storedBaseline: options.storedBaseline ?? null,
+        pendingAlert: options.pendingAlert ?? null,
+        baselineOverride: options.baselineOverride ?? null,
+        preferredTransport: options.preferredTransport ?? null,
+        onFetchResolved: options.onFetchResolved,
+        fetchExecutor: options.fetchExecutor,
+      },
     )
-    if (rewritten) return SKIP(rewritten, 'diverged')
+    if (rewritten) {
+      return {
+        ...SKIP(rewritten.message, 'diverged'),
+        rewrite: rewritten.rewrite,
+      }
+    }
 
     // 不在这里用 ahead/behind 提前判「没东西可拉」：那个数字来自上次 fetch，是旧的。
     // 直接让 `pull --ff-only` 去 fetch + 快进，它才是权威。
@@ -156,53 +181,79 @@ async function countPulled(cwd: RunOptions): Promise<number> {
   return Number.isFinite(n) ? n : 0
 }
 
+interface RewriteCheckOptions {
+  lastUpstreamSha: string | null
+  storedBaseline: UpstreamBaseline | null
+  pendingAlert: UpstreamAlertLike | null
+  baselineOverride: UpstreamBaseline | null
+  preferredTransport: RemoteTransport | null
+  onFetchResolved: ((transport: RemoteTransport) => void) | undefined
+  fetchExecutor: FetchExecutor | undefined
+}
+
 /**
- * 基线还在不在新上游里？返回非 null = **别拉**（附理由）。
+ * 基线还在不在新上游里？返回非 null = **别拉**（附理由 + 一条可落库的告警种子）。
  *
- * 基线优先取**本机现在指着的上游 ref**（fetch 之前读）：它是同一条 ref 的上一个值，
- * 天然不会串到别的分支上。传进来的 `explicitBaseline`（数据库里记的那个 SHA）
- * 只在本地读不出来时兜底——SHA 本身不带「属于哪条 ref」的信息，拿 A 分支的值去问
- * B 分支，答案必然是「不是祖先」，那就是假警报，而假警报比「判不出来」坏得多。
+ * 与 check / inspect **共用 `resolveBaseline`**（`upstream.ts`）：
+ * - 待确认告警记录的旧基线优先（否则第二轮 fetch 后本机 `@{u}` 已变成新上游，
+ *   告警会在下一轮自清——这是 P0 实测过的 bug）；
+ * - 没有告警时优先 fetch 前本机 `@{u}` 的旧值（天然属于当前这条线，切分支不误报）；
+ * - 数据库里作用域不一致的基线不参与（换 remote / 切分支都不误伤）。
  *
- * 三步，每一步失败都退回「不下结论」（返回 null，让 pull 照常去跑并报真实原因）：
- * 1. `fetch --prune <origin 地址> "+refs/heads/*:refs/remotes/origin/*"` —— 只更新
- *    `refs/remotes/*`，不碰工作区。走 `fetch.ts`（显式 refspec + 可按项目换传输方式）；
- *    失败（断网 / 认证 / 没有 origin）时不拦：那不是「作者改写了历史」，
- *    真正的失败原因交给 pull 自己报更准。
- * 2. `merge-base --is-ancestor <基线> @{u}` —— 退出码 0 = 还在（正常快进），
- *    1 = **确定不在了**（改写过），其它 = 出错，不敢下结论。
- * 3. 没有上游（`@{u}` 解析不出来）时也没有可比的对象，直接放行。
+ * 抓取的是**当前分支跟踪的 remote 及其 refs**（fork 的 upstream 也能抓），
+ * 不是固定 origin；`remote === '.'` 不联网、不判改写。
+ *
+ * 每一步失败都退回「不下结论」（返回 null，让 pull 照常去跑并报真实原因）：
+ * 1. fetch 上游 remote（只动 refs/remotes/<remote>/*，不碰工作区）；
+ * 2. `merge-base --is-ancestor <基线> @{u}`：0 = 还在，1 = 确定不在了；
+ * 3. 没有上游 / 基线 / fetch 失败时直接放行，由 pull 报真实原因。
  */
 async function detectRewrittenHistory(
   cwd: RunOptions,
-  explicitBaseline: string | null,
-  preferredTransport: RemoteTransport | null,
-  onFetchResolved: ((transport: RemoteTransport) => void) | undefined,
-  fetchExecutor: FetchExecutor | undefined,
-): Promise<string | null> {
-  const upstream = await probe(['rev-parse', '--verify', '-q', '@{u}'], cwd)
-  const local = upstream.ok ? upstream.stdout.trim() : ''
-  const baseline = local.length > 0 ? local : explicitBaseline
+  options: RewriteCheckOptions,
+): Promise<{ message: string; rewrite: PullRewrite } | null> {
+  const facts = await readRepoFacts(cwd.cwd, { timeoutMs: cwd.timeoutMs })
+  if (facts.error || !facts.isRepo || facts.upstream === null) return null
+  const tracking = trackingFromFacts(facts)
+  if (!tracking || tracking.remote === '.') return null
+
+  const baseline = resolveBaseline({
+    tracking,
+    stored: options.storedBaseline,
+    pendingAlert: options.pendingAlert,
+    override: options.baselineOverride,
+    fallbackSha: options.lastUpstreamSha,
+  })
   if (!baseline) return null
 
-  // 地址读不出来就退回远程名 —— 与改造前 `fetch --prune origin` 完全等价
-  const remoteUrl = await readRemoteUrl(cwd.cwd, { timeoutMs: cwd.timeoutMs })
+  // 地址读不出来就退回远程名；refspec 落在 refs/remotes/<remote>/*。
+  const remoteUrl =
+    (await readRemoteUrl(cwd.cwd, { timeoutMs: cwd.timeoutMs, remote: tracking.remote })) ??
+    tracking.remote
   const fetch = await fetchWithFallback({
     dir: cwd.cwd,
-    url: remoteUrl ?? 'origin',
-    preferred: preferredTransport,
+    url: remoteUrl,
+    remote: tracking.remote,
+    preferred: options.preferredTransport,
     ...(cwd.timeoutMs === undefined ? {} : { timeoutMs: cwd.timeoutMs }),
     label: 'pull',
-    ...(onFetchResolved ? { onResolved: onFetchResolved } : {}),
-    ...(fetchExecutor ? { execute: fetchExecutor } : {}),
+    ...(options.onFetchResolved ? { onResolved: options.onFetchResolved } : {}),
+    ...(options.fetchExecutor ? { execute: options.fetchExecutor } : {}),
   })
   if (!fetch.ok) return null
 
-  const ancestor = await probe(['merge-base', '--is-ancestor', baseline, '@{u}'], cwd)
+  const upstream = await probe(['rev-parse', '--verify', '-q', '@{u}'], cwd)
+  const observedSha = upstream.ok ? upstream.stdout.trim() : ''
+  if (!observedSha) return null
+
+  const ancestor = await probe(['merge-base', '--is-ancestor', baseline.sha, '@{u}'], cwd)
   if (ancestor.ok) return null
   if (ancestor.result.code !== 1) return null
 
-  return `上次见到的上游提交 ${baseline.slice(0, 7)} 已经不在远程分支的历史里了——${VERDICT_REASON.rewritten}`
+  return {
+    message: `上次见到的上游提交 ${baseline.sha.slice(0, 7)} 已经不在远程分支的历史里了——${VERDICT_REASON.rewritten}`,
+    rewrite: { baseline, observedSha, verdict: 'rewritten' },
+  }
 }
 
 /**

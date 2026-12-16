@@ -121,17 +121,36 @@ export function ProjectRow({
     ? `${blockedHint?.title ?? '工作区有改动'}；因此更新会被跳过——先提交或清理改动后再更新。`
     : undefined
   /*
-    行内「更新」入口：只有 **attention === ready 且工作区没有改动** 才可点。
+    **待确认改写告警**：上游历史被改写 / 仓库被替换后，更新闸由服务端关着，
+    直到用户在详情里点「我已确认，继续」。行内因此不给更新按钮、不给勾选框——
+    即使服务端某天把 `attention` 意外算成 ready，这里也兜底排除（告警本身是硬事实）。
+  */
+  const rewritePending = Boolean(p.rewriteAlert)
+  /*
+    行内「更新」入口：只有 **attention === ready 且工作区没有改动且没有待确认告警** 才可点。
     本次会话已经有结果时（例如刚更新完 attention 已变 synced），结果本身要保住可见——
     否则「已更新 2 个提交 / 已是最新」只闪一下就消失。此时不再给按钮，只报结果。
   */
-  const canUpdate = p.attention === 'ready' && !worktreeBlocked
+  const canUpdate = p.attention === 'ready' && !worktreeBlocked && !rewritePending
+  /*
+    整行 title：目录没了 / 待确认改写各自要指一条下一步。两个都成立时都写上——
+    取其一会让用户以为另一件事不存在。没有它们时保持 undefined（不占 title）。
+  */
+  const rowTitle =
+    [
+      gone ? '目录不在了。点「编辑资料」可以把它指到新位置。' : null,
+      rewritePending
+        ? '上游历史被改写或仓库被替换，更新已暂停；打开详情点「我已确认，继续」'
+        : null,
+    ]
+      .filter(Boolean)
+      .join(' ') || undefined
 
   return (
     <>
     <tr
       className={`row-link ${current ? 'row-current' : ''} ${gone ? 'opacity-50' : ''}`}
-      title={gone ? '目录不在了。点「编辑资料」可以把它指到新位置。' : undefined}
+      title={rowTitle}
       onClick={(e) => {
         /*
           整行可点，但**行里有三个自带行为的元件**：名称链接、编辑、删除。
@@ -151,8 +170,9 @@ export function ProjectRow({
         {/*
           批量更新的入口：**只有能拉的行才有勾选框**（attention = ready）。
           给「别拉」「要你决定」的行一个勾选框，等于让人挑一堆点下去必然失败的东西。
+          待确认改写同样排除：告警未解除前服务端不会放行更新。
         */}
-        {onToggleSelect && p.attention === 'ready' && !worktreeBlocked ? (
+        {onToggleSelect && p.attention === 'ready' && !worktreeBlocked && !rewritePending ? (
           <input
             type="checkbox"
             className="list-check cursor-pointer"
@@ -230,6 +250,7 @@ export function ProjectRow({
           checkedAt={p.latestCheck?.checkedAt ?? null}
           worktreeBlocked={worktreeBlocked}
           {...(blockedTitle ? { worktreeTitle: blockedTitle } : {})}
+          rewritePending={rewritePending}
         />
       </td>
 

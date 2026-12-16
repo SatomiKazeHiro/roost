@@ -51,11 +51,16 @@ const FETCH_RELEVANT_KINDS: readonly GitErrorKind[] = ['network', 'auth', 'timeo
  * ——比 fetch 失败更坏：失败至少是诚实的。
  *
  * 左边 `+` = 允许非快进更新（远程被 force push 是常态，不加它会直接拒绝更新）；
- * 右边固定映射到 `origin`：本模块服务的语义就是「把 origin 的远程事实取回来」，
- * 与 `git fetch origin` 一致。这是命令行参数，**不写任何仓库配置**
+ * 右边映射到**当前分支跟踪的那个 remote**（fork 上游可能是 `upstream`、也可以
+ * 是任何用户起的名字），而不是固定 `origin`。这是命令行参数，**不写任何仓库配置**
  * （不 `remote set-url`、不碰 `.git/config`），用户仓库的 remote 保持原样。
  */
-export const FETCH_REFSPEC = '+refs/heads/*:refs/remotes/origin/*'
+export function fetchRefspec(remote: string): string {
+  return `+refs/heads/*:refs/remotes/${remote}/*`
+}
+
+/** 兼容旧调用方/断言：默认 remote 是 origin 时的 refspec。 */
+export const FETCH_REFSPEC = fetchRefspec('origin')
 
 /**
  * 换路重试的超时上限（**毫秒**）。
@@ -144,6 +149,13 @@ export interface FetchRemoteOptions {
   url: string
   /** 这次走哪条路。只用于「选哪条路跑通了」与错误提示，`git` 自己按 URL 判断。 */
   transport: RemoteTransport
+  /**
+   * 远程名（默认 `origin`）。refspec 要写进 `refs/remotes/<remote>/*`，所以
+   * fork/多 remote 仓库必须传当前分支真正跟踪的那个名字。
+   */
+  remote?: string
+  /** 显式 refspec（测试/特殊场景）；缺省按 `remote` 生成 `fetchRefspec`。 */
+  refspec?: string
   timeoutMs?: number
   label?: string
 }
@@ -181,6 +193,11 @@ export interface FetchWithFallbackOptions {
   dir: string
   /** 这个项目的 origin 地址（`readRemoteUrl` 读出来的那个） */
   url: string
+  /**
+   * 当前分支跟踪的 remote 名（默认 `origin`）。它会进 refspec 的落点
+   * `refs/remotes/<remote>/*`；不传时保持旧行为（origin）。
+   */
+  remote?: string
   /**
    * 上次走通的那条路（由 server 从 `project_transports` 读出来传进来）。
    * `null` = 还没有结论，按地址本身的形式先试。
@@ -221,15 +238,19 @@ export interface FetchWithFallbackResult {
  * 「这条传输方式通不通」无关的种类收成 `fetch_failed`（见 `FETCH_RELEVANT_KINDS`）。
  */
 export async function fetchRemote(options: FetchRemoteOptions): Promise<FetchRemoteResult> {
+  const remote = options.remote ?? 'origin'
   const runOptions: RunOptions = {
     cwd: options.dir,
-    // 显式地址 + 显式 refspec：只动 refs/remotes/origin/*，不碰工作区、不写仓库配置
+    // 显式地址 + 显式 refspec：只动 refs/remotes/<remote>/*，不碰工作区、不写仓库配置
     timeoutMs: options.timeoutMs,
     ...(options.label ? { label: options.label } : {}),
   }
 
   // 用 probe（而不是 runGit）：失败时连结果对象一起拿到，正好喂给 toGitError
-  const result = await probe(['fetch', '--prune', options.url, FETCH_REFSPEC], runOptions)
+  const result = await probe(
+    ['fetch', '--prune', options.url, options.refspec ?? fetchRefspec(remote)],
+    runOptions,
+  )
   if (result.ok) {
     return { ok: true, code: 0, stderr: '', timedOut: false }
   }
@@ -258,6 +279,7 @@ export async function fetchRemote(options: FetchRemoteOptions): Promise<FetchRem
 export async function fetchWithFallback(
   options: FetchWithFallbackOptions,
 ): Promise<FetchWithFallbackResult> {
+  const remote = options.remote ?? 'origin'
   const altUrl = deriveAlternativeRemote(options.url)
   // **主路径永远是 origin 现在那个地址**（它才是用户配的那条路）。
   // 记住的 preferred 只在它是**另一条路**、且那条路算得出来时才先试：
@@ -274,6 +296,7 @@ export async function fetchWithFallback(
     dir: options.dir,
     url: firstUrl,
     transport: firstTransport,
+    remote,
     // 走的是记住的那条时，它已经算「第二条路」了：给它换路那一档的超时
     timeoutMs: usePreferred ? fallbackTimeoutMs(options.timeoutMs) : options.timeoutMs,
     ...(label ? { label } : {}),
@@ -301,6 +324,7 @@ export async function fetchWithFallback(
     dir: options.dir,
     url: altUrl,
     transport: secondTransport,
+    remote,
     timeoutMs: fallbackTimeoutMs(options.timeoutMs),
     ...(label ? { label } : {}),
   })

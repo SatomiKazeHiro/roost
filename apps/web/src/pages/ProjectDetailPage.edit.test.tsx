@@ -3,12 +3,18 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import type { RepoStatus } from '@git-nest/core'
+import type { RepoStatus, UpdateReport } from '@git-nest/core'
 import { server } from '@/test/mocks/server'
 import { FakeEventSource } from '@/test/setup'
 import { formatRelative } from '@/lib/format'
+import { ApiError } from '@/lib/api'
 import { ProjectDetailPage } from '@/pages/ProjectDetailPage'
 import { ProjectFormDialog } from '@/features/projects/ProjectFormDialog'
+import {
+  REWRITE_STILL_PENDING_MESSAGE,
+  confirmRewriteErrorMessage,
+  confirmRewriteMessage,
+} from '@/features/updates/rewrite'
 import { useUiStore } from '@/store/ui'
 
 /**
@@ -531,5 +537,244 @@ describe('详情页 · 更新结果与检查失败可见', () => {
     expect(result.textContent).toBe(`更新失败：${message}`)
     expect(result.className).toContain('text-signal-bad')
     expect(screen.getByTestId('status-summary').textContent).not.toContain('已更新')
+  })
+})
+
+/**
+ * 待确认改写告警：「我已确认，继续」在详情页的完整链路。
+ *
+ * 告警未确认时：更新入口关闭、告警块可见；**只有点确认按钮**才发
+ * `POST /projects/:id/confirm-rewrite`。确认成功（`acknowledged=true`）→ hook
+ * 失效清单 / 详情 / 状态 → 页面重取 → 告警消失、更新入口按服务端新状态出现。
+ * 确认失败（`acknowledged=false` 且非 `alreadyConfirmed`，或请求本身失败）→
+ * 告警保留，原因以可见 ErrorNote 贴在卡下。
+ */
+const rewriteAlertFixture = {
+  remote: 'origin',
+  upstreamRef: 'refs/heads/main',
+  baselineSha: '1111111111111111111111111111111111111111',
+  observedSha: '2222222222222222222222222222222222222222',
+  verdict: 'rewritten' as const,
+  detectedAt: '2026-10-06T00:00:00Z',
+}
+
+describe('详情页 · 待确认改写告警与「我已确认，继续」', () => {
+  const alertProject = {
+    ...baseProject,
+    attention: 'blocked',
+    rewriteAlert: rewriteAlertFixture,
+  }
+  const readyProject = {
+    ...baseProject,
+    attention: 'ready',
+    rewriteAlert: null,
+  }
+  /** 现场状态仍算得出 canPull：用来证明「告警在时更新按钮必须收起」 */
+  const canPullStatus: RepoStatus = {
+    ...okStatus,
+    behind: 2,
+    status: 'behind',
+    recommendation: {
+      verdict: 'safe',
+      ahead: 0,
+      behind: 2,
+      canPull: true,
+      reason: '可以直接快进到远程的 2 个提交。',
+    },
+  }
+
+  function mockAlertDetail(project: () => Record<string, unknown> = () => alertProject) {
+    server.use(
+      http.get('/api/projects/5', () => HttpResponse.json({ project: project() })),
+      http.get('/api/projects/5/status', () => HttpResponse.json({ status: canPullStatus })),
+      http.get('/api/tags', () => HttpResponse.json({ tags: [] })),
+    )
+  }
+
+  it('点「我已确认，继续」→ POST 一次 → 成功后重取详情，告警消失、更新入口出现', async () => {
+    let confirmed = false
+    let detailGets = 0
+    let posts = 0
+    server.use(
+      http.get('/api/projects/5', () => {
+        detailGets += 1
+        return HttpResponse.json({ project: confirmed ? readyProject : alertProject })
+      }),
+      http.get('/api/projects/5/status', () => HttpResponse.json({ status: canPullStatus })),
+      http.get('/api/tags', () => HttpResponse.json({ tags: [] })),
+      http.post('/api/projects/5/confirm-rewrite', () => {
+        posts += 1
+        confirmed = true
+        return HttpResponse.json({ acknowledged: true })
+      }),
+    )
+
+    renderDetail()
+    await screen.findByTestId('rewrite-alert')
+    const card = await screen.findByTestId('status-summary')
+    expect(card.textContent).toContain('待确认：上游历史被改写')
+    // 告警未确认：即使现场状态算得出 canPull，也不给更新入口；也没发过 POST
+    expect(screen.queryByRole('button', { name: '更新' })).toBeNull()
+    expect(posts).toBe(0)
+    const getsBefore = detailGets
+
+    fireEvent.click(screen.getByTestId('confirm-rewrite'))
+
+    await waitFor(() => expect(posts).toBe(1))
+    await waitFor(() => expect(detailGets).toBeGreaterThan(getsBefore))
+    await waitFor(() => expect(screen.queryByTestId('rewrite-alert')).toBeNull())
+    // 告警解除后按服务端状态恢复：可更新 → 更新按钮回来
+    expect(await screen.findByRole('button', { name: '更新' })).toBeTruthy()
+    // 成功不弹错误横幅
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('acknowledged=false 且服务端给了原因：告警保留，原因可见（ErrorNote）', async () => {
+    let posts = 0
+    mockAlertDetail()
+    server.use(
+      http.post('/api/projects/5/confirm-rewrite', () => {
+        posts += 1
+        return HttpResponse.json({
+          acknowledged: false,
+          report: { error: { kind: 'network', message: '连不上远程。检查网络、代理或 DNS' } },
+        })
+      }),
+    )
+
+    renderDetail()
+    await screen.findByTestId('rewrite-alert')
+    fireEvent.click(screen.getByTestId('confirm-rewrite'))
+
+    await waitFor(() => expect(posts).toBe(1))
+    const note = await screen.findByRole('alert')
+    expect(note.textContent).toBe('连不上远程。检查网络、代理或 DNS')
+    // 告警保留；更新入口仍关着
+    expect(screen.getByTestId('rewrite-alert')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '更新' })).toBeNull()
+  })
+
+  it('acknowledged=false 且没有具体原因：显示兜底提示「确认后告警仍未解除…」', async () => {
+    mockAlertDetail()
+    server.use(
+      http.post('/api/projects/5/confirm-rewrite', () => HttpResponse.json({ acknowledged: false })),
+    )
+
+    renderDetail()
+    await screen.findByTestId('rewrite-alert')
+    fireEvent.click(screen.getByTestId('confirm-rewrite'))
+
+    const note = await screen.findByRole('alert')
+    expect(note.textContent).toBe(REWRITE_STILL_PENDING_MESSAGE)
+    expect(note.textContent).toContain('确认后告警仍未解除')
+    expect(note.textContent).toContain('上游可能又被改写了')
+    // 告警还在，更新入口仍关着
+    expect(screen.getByTestId('rewrite-alert')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '更新' })).toBeNull()
+  })
+
+  it('alreadyConfirmed：不算失败（不弹错误），失效后告警照常消失', async () => {
+    let confirmed = false
+    server.use(
+      http.get('/api/projects/5', () =>
+        HttpResponse.json({ project: confirmed ? readyProject : alertProject }),
+      ),
+      http.get('/api/projects/5/status', () => HttpResponse.json({ status: canPullStatus })),
+      http.get('/api/tags', () => HttpResponse.json({ tags: [] })),
+      http.post('/api/projects/5/confirm-rewrite', () => {
+        confirmed = true
+        return HttpResponse.json({ acknowledged: false, alreadyConfirmed: true })
+      }),
+    )
+
+    renderDetail()
+    await screen.findByTestId('rewrite-alert')
+    fireEvent.click(screen.getByTestId('confirm-rewrite'))
+
+    await waitFor(() => expect(screen.queryByTestId('rewrite-alert')).toBeNull())
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('请求本身失败（HTTP 500）：ErrorNote 显示服务端原因，告警保留', async () => {
+    mockAlertDetail()
+    server.use(
+      http.post('/api/projects/5/confirm-rewrite', () =>
+        HttpResponse.json({ code: 'internal', message: '服务端出错了' }, { status: 500 }),
+      ),
+    )
+
+    renderDetail()
+    await screen.findByTestId('rewrite-alert')
+    fireEvent.click(screen.getByTestId('confirm-rewrite'))
+
+    const note = await screen.findByRole('alert')
+    expect(note.textContent).toBe('服务端出错了')
+    expect(screen.getByTestId('rewrite-alert')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '更新' })).toBeNull()
+  })
+
+  it('确认进行中：按钮禁用并显示「正在确认…」', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    mockAlertDetail()
+    server.use(
+      http.post('/api/projects/5/confirm-rewrite', async () => {
+        await gate
+        return HttpResponse.json({ acknowledged: true })
+      }),
+    )
+
+    renderDetail()
+    await screen.findByTestId('rewrite-alert')
+    fireEvent.click(screen.getByTestId('confirm-rewrite'))
+
+    await waitFor(() => {
+      const button = screen.getByTestId('confirm-rewrite') as HTMLButtonElement
+      expect(button.disabled).toBe(true)
+      expect(button.textContent).toBe('正在确认…')
+    })
+
+    release()
+    await waitFor(() => {
+      const button = screen.getByTestId('confirm-rewrite') as HTMLButtonElement
+      expect(button.textContent).toBe('我已确认，继续')
+      expect(button.disabled).toBe(false)
+    })
+  })
+})
+
+/**
+ * 确认响应的错误判定是纯函数，单独钉住——界面上的 ErrorNote 全从它来。
+ */
+describe('confirmRewriteMessage · 何时算确认成功', () => {
+  it('acknowledged=true → 无错误', () => {
+    expect(confirmRewriteMessage({ acknowledged: true })).toBeNull()
+  })
+
+  it('alreadyConfirmed=true → 不算失败（哪怕 acknowledged=false）', () => {
+    expect(confirmRewriteMessage({ acknowledged: false, alreadyConfirmed: true })).toBeNull()
+  })
+
+  it('acknowledged=false 且 report 带 error：用服务端的具体原因', () => {
+    const report = {
+      error: { kind: 'network', message: '连不上远程' },
+    } as unknown as UpdateReport
+    expect(confirmRewriteMessage({ acknowledged: false, report })).toBe('连不上远程')
+  })
+
+  it('acknowledged=false 且没有原因：兜底提示说清「上游可能又被改写了」', () => {
+    expect(confirmRewriteMessage({ acknowledged: false })).toBe(REWRITE_STILL_PENDING_MESSAGE)
+    expect(confirmRewriteMessage({ acknowledged: false, report: null })).toBe(
+      REWRITE_STILL_PENDING_MESSAGE,
+    )
+  })
+
+  it('confirmRewriteErrorMessage：ApiError 用 message，未知错误用兜底文案', () => {
+    expect(confirmRewriteErrorMessage(new ApiError(500, 'internal', '服务端出错了'))).toBe(
+      '服务端出错了',
+    )
+    expect(confirmRewriteErrorMessage(new Error('boom'))).toBe('确认改写失败，请重试。')
   })
 })

@@ -1,6 +1,12 @@
 import type { FastifyPluginAsync, FastifyReply } from 'fastify'
 import { z } from 'zod'
-import { MAX_BATCH_IDS, VERDICT_LABEL, VERDICT_REASON, type UpdateVerdict } from '@git-nest/core'
+import {
+  MAX_BATCH_IDS,
+  VERDICT_LABEL,
+  VERDICT_REASON,
+  idParamSchema,
+  type UpdateVerdict,
+} from '@git-nest/core'
 import type { DB } from '../db/index.ts'
 import { badRequest, notFound } from '../lib/errors.ts'
 import { clearStatusCache, pull, type UpdateReport } from '../lib/git.ts'
@@ -8,7 +14,14 @@ import { syncRepo } from '../lib/sync.ts'
 import { readSettings } from '../lib/settings.ts'
 import { corsHeadersFor } from '../lib/origins.ts'
 import { pruneUpdateChecks } from '../repos/updates.ts'
-import { stateVerdict, upstreamBaseline, writeRepoState } from '../repos/repo-state.ts'
+import {
+  readBaseline,
+  readPendingAlert,
+  recordRewriteAlert,
+  stateVerdict,
+  writeRepoState,
+  type RewriteAlertInput,
+} from '../repos/repo-state.ts'
 import {
   createTask,
   eventsSince,
@@ -123,6 +136,48 @@ export const updateRoutes = (
     return reply.code(202).send(taskSnapshot(task))
   })
 
+  /**
+   * 「我已确认，继续」——**解除 rewritten/unrelated 告警的唯一入口**。
+   *
+   * 语义（docs/BUSINESS-REVIEW.md §10 第 4 条）：
+   * 1. 用户确认的是「我已经看过这次改写，允许继续」；
+   * 2. 用告警里观察到的上游作为**新的基线**重新检查一次当前分支：
+   *    - 通过（不再是被改写的）→ 告警标为已确认、基线推进到当时上游；
+   *    - 上游又改写 / 当前分支没上游 / 网络失败 → 告警保留，返回 acknowledged=false，
+   *      下一次点击仍然被闸门拦住。
+   * 3. 只有这条接口会把告警从待确认变成已确认；sync / auto-fetch / 切分支都不会。
+   *
+   * 重新检查需要联网 fetch（确认后要拿到「当时的上游」并重算判决）。若网络失败，
+   * 告警不会丢；用户重试即可。`report` 原样返回给调用方显示原因。
+   */
+  fastify.post('/projects/:id/confirm-rewrite', async (req) => {
+    const { id } = req.params as { id: string }
+    const projectId = idParamSchema.parse(id)
+    const target = loadTargets(db, [projectId])[0]
+    if (!target) throw notFound('项目')
+
+    const alert = readPendingAlert(db, projectId)
+    if (!alert) return { acknowledged: true, alreadyConfirmed: true, report: null }
+
+    const report = await syncRepo(
+      db,
+      { id: target.id, path: target.path },
+      {
+        label: 'confirm-rewrite',
+        // 用告警观察到的上游作新基线；只有当前分支的上游作用域与它一致时才生效。
+        baselineOverride: {
+          remote: alert.remote,
+          upstreamRef: alert.upstreamRef,
+          sha: alert.observedSha,
+        },
+        acknowledgeAlert: true,
+      },
+    )
+    clearStatusCache()
+    const remaining = readPendingAlert(db, projectId)
+    return { acknowledged: remaining === null, report }
+  })
+
   /** 一次性拿任务快照（前端也可以只靠 SSE，这个用于断线重连后补状态） */
   fastify.get('/updates/:taskId', async (req) => {
     const { taskId } = req.params as { taskId: string }
@@ -208,7 +263,17 @@ function loadAll(db: DB): Target[] {
  * 它们的表象都是 `behind`（本地 refs 只看到「落后 N 个」），所以必须靠判决拦，
  * 光看状态拦不住。返回 null = 可以照常 pull。
  */
-function refuseReason(last: { verdict: UpdateVerdict } | null): string | null {
+function refuseReason(
+  last: { verdict: UpdateVerdict } | null,
+  alert: { verdict: 'rewritten' | 'unrelated' } | null,
+): string | null {
+  /*
+    待确认告警优先：它一旦产生就必须由用户点「我已确认，继续」解除，
+    即使当前分支切到了别的地方、last.verdict 看起来是安全的，也不能放行。
+  */
+  if (alert) {
+    return `有待确认的改写告警（${VERDICT_LABEL[alert.verdict]}）：${VERDICT_REASON[alert.verdict]}请先打开详情点「我已确认，继续」`
+  }
   if (!last) return null
   if (last.verdict !== 'rewritten' && last.verdict !== 'unrelated') return null
   return `上次检查的结论是「${VERDICT_LABEL[last.verdict]}」：${VERDICT_REASON[last.verdict]}`
@@ -295,7 +360,7 @@ async function runApply(db: DB, task: Task, targets: Target[]) {
         这一步拦的是「作者 force push 改写了历史」与「作者删库重建」——
         它们的表象恰恰是 `behind`，只看状态是拦不住的。
       */
-      const refuse = refuseReason(stateVerdict(db, target.id))
+      const refuse = refuseReason(stateVerdict(db, target.id), readPendingAlert(db, target.id))
       if (refuse) {
         markDone(task, target.id, {
           outcome: 'skipped',
@@ -321,7 +386,26 @@ async function runApply(db: DB, task: Task, targets: Target[]) {
       //
       // 第三个参数是项目 id：基线闸那次 fetch 也要按项目换传输方式，
       // 走通的那条同样要记住（与「检查」共用一处口径，见 lib/git.ts）。
-      const result = await pull(target.path, upstreamBaseline(db, target.id), target.id)
+      const result = await pull(target.path, {
+        projectId: target.id,
+        storedBaseline: readBaseline(db, target.id),
+        pendingAlert: readPendingAlert(db, target.id),
+      })
+      /*
+        拉前基线闸发现的改写（检查之后、点更新之前作者刚好 force push）：
+        除了这一次跳过，还要落一条待确认告警——否则下一次检查又会拿新上游当基线，
+        闸门在下一次点击时就悄悄松开了。告警只由「我已确认，继续」解除。
+      */
+      if (result.rewrite) {
+        const seed: RewriteAlertInput = {
+          remote: result.rewrite.baseline.remote,
+          upstreamRef: result.rewrite.baseline.upstreamRef,
+          baselineSha: result.rewrite.baseline.sha,
+          observedSha: result.rewrite.observedSha,
+          verdict: result.rewrite.verdict,
+        }
+        recordRewriteAlert(db, target.id, seed)
+      }
       /*
         ## 拉完立刻再同步一次（`update = sync + ff-only` 的后半句）
 

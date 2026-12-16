@@ -1,5 +1,5 @@
 import type { DB } from '../db/index.ts'
-import { readRepoStates } from './repo-state.ts'
+import { pendingAlertsByProject, readRepoStates } from './repo-state.ts'
 import {
   DEFAULT_SORT_DIR,
   ATTENTION_RANK,
@@ -42,7 +42,8 @@ type ProjectRowWithAttention = ProjectRow & { attention: Attention }
  * 那种相关子查询。CORS 那次教训之后留一句：**这一个是主体表**，
  * 见 `docs/软件定位.md` §3。
  */
-const STATE_JOIN = `LEFT JOIN repo_state c ON c.project_id = p.id`
+const STATE_JOIN = `LEFT JOIN repo_state c ON c.project_id = p.id
+  LEFT JOIN rewrite_alerts ra ON ra.project_id = p.id AND ra.acknowledged_at IS NULL`
 
 /**
  * `attention` 的判定。读 `repo_state` 的列（不再是 `detail` 里的 JSON）。
@@ -58,6 +59,7 @@ const STATE_JOIN = `LEFT JOIN repo_state c ON c.project_id = p.id`
  */
 const ATTENTION_SQL = `
   CASE
+    WHEN ra.project_id IS NOT NULL THEN 'blocked'
     WHEN c.project_id IS NULL THEN 'unchecked'
     WHEN c.verdict IN ('rewritten', 'unrelated') THEN 'blocked'
     WHEN c.verdict = 'diverged' THEN 'decide'
@@ -205,6 +207,7 @@ export function listProjects(db: DB, opts: ListProjectsOptions = {}): ProjectLis
   const tags = tagsByProject(db, ids)
   const checks = latestChecksByProject(db, ids)
   const attempts = lastAttemptsByProject(db, ids)
+  const alerts = pendingAlertsByProject(db, ids)
 
   return rows.map((r) => ({
     ...toProject(r),
@@ -212,6 +215,7 @@ export function listProjects(db: DB, opts: ListProjectsOptions = {}): ProjectLis
     latestCheck: checks.get(r.id) ?? null,
     lastAttempt: attempts.get(r.id) ?? null,
     attention: r.attention,
+    rewriteAlert: alerts.get(r.id) ?? null,
     // 这一层不碰磁盘：logo 与类型都是路由那一层扫出来的结论。不知道就说不知道。
     hasLogo: false,
     projectType: null,
@@ -234,6 +238,7 @@ export function getProject(db: DB, id: number): ProjectDetail | null {
     latestCheck: latestChecksByProject(db, [id]).get(id) ?? null,
     lastAttempt: lastAttemptsByProject(db, [id]).get(id) ?? null,
     attention: row.attention,
+    rewriteAlert: pendingAlertsByProject(db, [id]).get(id) ?? null,
     hasLogo: false,
     projectType: null,
   }

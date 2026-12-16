@@ -23,6 +23,17 @@ export interface RepoFacts {
   upstream: string | null
   /** 配置里的上游引用解析不出来 → 上游分支已被远程删掉 */
   upstreamGone: boolean
+  /**
+   * 当前分支跟踪的上游远程名（`remote`）；没配上游为 null。
+   * `'.'` = 上游是本机另一个分支（不联网、不判「作者改写」）。
+   */
+  upstreamRemote: string | null
+  /** 上游分支短名（`merge` 配置去掉 `refs/heads/`）；没配上游为 null */
+  upstreamBranch: string | null
+  /** 上游分支身份：`refs/heads/<branch>`（远程分支本身；remote='.' 时是本机分支） */
+  upstreamRef: string | null
+  /** 读取时上游 ref 映到的提交；解析不出来（含 upstreamGone）为 null */
+  upstreamSha: string | null
   remoteUrl: string | null
   /** 读取失败时的原因；非 null 时其余字段都不可信 */
   error: GitFactsError | null

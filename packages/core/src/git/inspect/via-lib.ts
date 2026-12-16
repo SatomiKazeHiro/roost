@@ -76,6 +76,10 @@ export const readRepoFacts: RepoInspector = async (
     hasCommits: false,
     upstream: null,
     upstreamGone: false,
+    upstreamRemote: null,
+    upstreamBranch: null,
+    upstreamRef: null,
+    upstreamSha: null,
     remoteUrl: null,
     error: null,
   }
@@ -107,12 +111,18 @@ export const readRepoFacts: RepoInspector = async (
   // 上游：git 里只有这两条 config 同时存在才算配了上游，少一条 git 自己也当没配。
   let upstream: string | null = null
   let upstreamGone = false
+  let upstreamRemote: string | null = null
+  let upstreamBranch: string | null = null
+  let upstreamRef: string | null = null
+  let upstreamSha: string | null = null
   if (branch !== null) {
     const remote = await readConfig(dir, `branch.${branch}.remote`)
     const merge = await readConfig(dir, `branch.${branch}.merge`)
     if (remote !== null && merge !== null) {
       // `refs/heads/x` → `refs/remotes/<remote>/x`。ref 名允许斜杠，直接拼就行。
       const short = merge.replace(/^refs\/heads\//, '')
+      upstreamRemote = remote
+      upstreamBranch = short
       if (remote === '.') {
         /*
           上游是**本机另一个分支**（`git branch -u main` 写进 config 的就是
@@ -126,11 +136,21 @@ export const readRepoFacts: RepoInspector = async (
           判定权交给它，一处一个判据。
         */
         upstream = short
+        upstreamRef = `refs/heads/${short}`
+        try {
+          upstreamSha = await git.resolveRef({ fs, dir, ref: upstreamRef })
+        } catch {
+          upstreamSha = null
+        }
       } else {
         const ref = `refs/remotes/${remote}/${short}`
+        // 作用域身份记**远程分支本身**（refs/heads/<branch>），不是本地跟踪 ref 的路径：
+        // 两者一一对应（由 remote + branch 决定），但作用域不该随本地跟踪 ref 命名变化。
+        upstreamRef = `refs/heads/${short}`
         try {
-          await git.resolveRef({ fs, dir, ref })
+          const oid = await git.resolveRef({ fs, dir, ref })
           upstream = `${remote}/${short}`
+          upstreamSha = oid
         } catch {
           // 引用解析不出来 = 远程已经把这个分支删了（fetch --prune 之后就是这个形态）
           upstreamGone = true
@@ -146,6 +166,10 @@ export const readRepoFacts: RepoInspector = async (
     hasCommits,
     upstream,
     upstreamGone,
+    upstreamRemote,
+    upstreamBranch,
+    upstreamRef,
+    upstreamSha,
     remoteUrl,
     error: null,
   }

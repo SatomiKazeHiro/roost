@@ -325,7 +325,7 @@
 
 ### P0 第 0 批落地（2026-12-16 后续）
 
-> **范围**：§8 的「第 0 批：把真话修对」六项已落地并验证；**第 1 批（安全判决：fork/上游、基线作用域、告警持久化与“我已确认，继续”）尚未动**。下面是实际实现，别把规划表里的未来时当现状。
+> **范围**：§8 的「第 0 批：把真话修对」六项已落地并验证；第 1 批（安全判决）见下一节。下面是实际实现，别把规划表里的未来时当现状。
 
 1. **结果分类与断网归因（§3.2）**
    - `pullRepo` 失败先做真实归因：网络 / 认证 / 超时 / 锁 / 路径等一律 `failed`；只有归因不出的 `unknown` 才交给 `explainBlocked`；删掉了 `behind > 0 && ahead = 0` 就报「本地有提交会挡路」的假分支。回归用例：本地已 fetch 落后 1、随后远端不可达 → `failed / network`，不再被包装成 `skipped / diverged`。
@@ -348,6 +348,35 @@
    - `pnpm typecheck`：三个包通过。
    - `pnpm test`：**94 个文件 / 960 条用例全部通过**（含新增的 pull/updates/updateState/ProjectRow/StatusCard/autoFetch/worktree/credentials 用例）；`pnpm check:encoding`、相对链接、`git diff --check` 通过。
    - 边界：本轮为逻辑/组件/接口测试，未重新做 GUI 点击式走查；`data/` 未手动修改；更新失败与检查失败仍共用 `repo_state.attempt_*`（详见下方遗留），分类来源字段留待后续。
+
+### P0 第 1 批落地：安全判决做可信（2026-12-17）
+
+> **范围**：§8 的「第 1 批：把安全判决做可信」已落地并验证——fork/非 origin 上游、基线作用域、`rewritten/unrelated` 告警持久化与「我已确认，继续」、check/inspect/pull 共用解析器、切分支/换 remote 不误报。仍是个人工具，不引入多用户/远端审计。
+
+1. **按 `@{u}` 的真实 remote 抓取（不过 `origin` 特例）**
+   - 仓库元信息新增 `upstreamRemote / upstreamBranch / upstreamRef / upstreamSha`（isomorphic-git 读 config + ref，0 进程）。`upstreamRef` 记远程分支身份 `refs/heads/<branch>`；`remote = '.'` 表示本地上游分支。
+   - `fetchWithFallback` / `fetchRemote` 支持 `remote` 与按它生成的 refspec（`+refs/heads/*:refs/remotes/<remote>/*`）；`readRemoteUrl` 支持按 remote 读地址。`analyzeUpdates` 抓当前分支跟踪的 remote（fork 的 `upstream` 或任意命名），不再固定抓 origin；`remote = '.'` 时不联网、不判改写。
+   - `analyzeUpdates` / `detectRewrittenHistory` 统一走 `readRepoFacts` 取上游；只有非 origin 上游、没有 origin 的仓库照常可检查/可更新。
+2. **基线带作用域，三处共用一份解析（`core/git/upstream.ts` 的 `resolveBaseline`）**
+   - 新表 `upstream_baselines` 存 `{project_id, remote, upstream_ref, sha}`（旧 `repo_state.upstream_sha` 仅留作 legacy，新路径不读）。旧库升级后首轮检查建立作用域基线，不强行迁移旧裸 SHA（避免拿旧分支/旧 remote 的 SHA 制造假警报）。
+   - 选基线优先级：**确认覆盖**（确认动作）→ **待确认告警的旧基线**（作用域匹配时）→ **fetch 前本机 `@{u}` 的旧值** → **同作用域数据库基线** → legacy 兜底。check / inspect / pull 共用这个函数；inspect 只读即时状态时 `preferLocal:false`，只看告警/数据库里真正不同的旧基线，所以告警期间不检查也能显示 rewritten。
+   - 结果：切分支不再把 main 的基线拿去问 feature（不误报）；换 remote 后旧作用域基线不参与；`origin` 是 fork、`main` 跟 `upstream/main` 时抓对上游；fork 上游 force push 会被 `pull` 的基线闸拒绝。
+3. **改写告警独立持久化，只有「我已确认，继续」能解除**
+   - 新表 `rewrite_alerts` 存 `{project_id, remote, upstream_ref, baseline_sha, observed_sha, verdict, detected_at, acknowledged_at, acknowledged_sha}`；一个项目一条当前事件（重复改写时更新 observed/verdict，保留首次 detectedAt；新事件把旧的已确认行重新置为 pending）。
+   - `writeRepoState` 的新语义：`rewritten/unrelated` → 落/更新待确认告警、**不推进基线**；其它合格结果在告警待确认期间保留告警、不推进基线（切分支/换 remote 也不清）；确认动作（`acknowledgeAlert`）成功才推进基线、标记已确认；`clearRepoState`（项目改路径）才连带清掉基线与告警。
+   - `attention` SQL join 待确认告警：有告警必为 `blocked`；服务端 `runApply` 先查待确认告警，确认前直接跳过、连 pull 都不发；`pull` 在检查之后、点更新之前发现改写时返回 `rewrite` 种子，`runApply` 立即落告警（闸不会在下一次点击时悄悄松开）。
+   - 确认接口 `POST /api/projects/:id/confirm-rewrite`：用告警观察到的上游作新基线重新检查当前分支；不再 blocked 才清告警、推进基线；上游又改写/无上游/网络失败则 `acknowledged=false`、告警保留，界面显示原因。
+   - `unrelated` 的确认：告警解除、基线推进，但两边仍无共同祖先、无法 ff-only，所以 `repo_state` 仍是 `unrelated`（更新仍不可用、文案不承诺恢复）；同一状态继续随上游前进时不再反复弹告警，只有再次被替换/改写才重新待确认。
+4. **界面**
+   - 列表：待确认告警行药丸显示「待确认改写」（红，不随检查时间降级），更新/勾选不出现；点击进详情确认。
+   - 详情状态卡：顶栏改「待确认：上游历史被改写 / 上游仓库被替换」，隐藏更新按钮；卡内显示旧基线、当前上游、跟踪的 remote/分支、检测时间、为什么暂停、确认后果与唯一按钮「我已确认，继续」（点击即确认，不再叠第二层弹窗）；失败原因可见；`unrelated` 明确写「仍无法 fast-forward，更新不会执行」。
+   - 确认中禁用按钮并显示「正在确认…」；`acknowledged=false`/HTTP 失败都以 ErrorNote 说明，不假装成功；成功/失败都失效清单/详情/状态三族。
+5. **验证**
+   - 新增 core 基线/上游测试 12 条（fork 上游前进与 force push、告警旧基线让下一轮仍 rewritten、pull 拒绝并返回种子、inspect 告警期显示 rewritten、仅 upstream 无 origin 可检查可更新、切分支/换 remote 不误报、本地上游不判改写、`resolveBaseline` 优先级与作用域）。
+   - 新增 server 集成测试 4 条（fork 告警跨 check/auto-fetch 保留 + 确认前 apply 被拒 + 确认后更新 + 再次改写重新确认；切分支告警保留且新分支不误报；检查后、点更新前改写由 pull 落告警；`unrelated` 确认后不重复弹）。
+   - 新增/扩展 web 告警测试（药丸、详情卡两种判决与确认按钮、无更新/勾选、确认中禁用、POST 成功/失败/`acknowledged=false`、`unrelated` 文案不承诺恢复）。
+   - `pnpm typecheck` 三包通过；`pnpm test` **96 文件 / 1002 用例全绿**；`pnpm check:encoding`、相对链接、`git diff --check` 通过。
+   - 边界：确认动作需要一次联网检查（拿到当时上游并重算）；离线时确认会失败、告警保留，可重试。`unrelated` 确认后仍不能自动更新（这是 git 语义，不是遗漏）。旧库没有 `rewrite_alerts` 历史，升级后从下一次改写开始记录。
 
 ---
 

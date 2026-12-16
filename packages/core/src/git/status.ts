@@ -1,7 +1,7 @@
 import { probe, toGitError, runGit, type RunOptions } from './runner.ts'
 import type { Scheduler } from './scheduler.ts'
 import { readRepoStatus, readRepoStatuses, type ReadStatusOptions, type StatusProfile } from './inspect/index.ts'
-import type { RepoStatus } from './types.ts'
+import type { RepoStatus, UpstreamAlertLike, UpstreamBaseline } from './types.ts'
 
 export type { StatusProfile }
 
@@ -16,6 +16,12 @@ export interface StatusOptions {
    * 这个事实只能由调用方提供。见 `inspect/recommend.ts` 文件头的限制说明。
    */
   lastUpstreamSha?: string | null
+  /** 数据库里按作用域存的基线（由 server 传入） */
+  storedBaseline?: UpstreamBaseline | null
+  /** 待确认的改写告警（旧基线优先于本机 @{u}） */
+  pendingAlert?: UpstreamAlertLike | null
+  /** 确认动作显式指定的新基线 */
+  baselineOverride?: UpstreamBaseline | null
   /** 谁发起的这次读取（进命令日志，不影响行为）。 */
   label?: string
 }
@@ -70,9 +76,9 @@ export { deriveStatus, type DeriveInput } from '../types.ts'
  */
 export async function readRemoteUrl(
   path: string,
-  options: { timeoutMs?: number } = {},
+  options: { timeoutMs?: number; remote?: string } = {},
 ): Promise<string | null> {
-  const result = await probe(['remote', 'get-url', 'origin'], {
+  const result = await probe(['remote', 'get-url', options.remote ?? 'origin'], {
     cwd: path,
     timeoutMs: options.timeoutMs,
   })
@@ -88,9 +94,10 @@ export async function readRemoteUrl(
  */
 export function getRemoteUrl(
   path: string,
-  options: { timeoutMs?: number; scheduler?: Scheduler } = {},
+  options: { timeoutMs?: number; scheduler?: Scheduler; remote?: string } = {},
 ): Promise<string | null> {
-  const read = () => readRemoteUrl(path, { timeoutMs: options.timeoutMs })
+  const read = () =>
+    readRemoteUrl(path, { timeoutMs: options.timeoutMs, ...(options.remote ? { remote: options.remote } : {}) })
   const scheduler = options.scheduler
   return scheduler ? scheduler.schedule(path, read) : read()
 }

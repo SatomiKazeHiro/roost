@@ -90,3 +90,47 @@ describe('AttentionBadge · 工作区有改动时不再说「可更新」', () =
     expect(container.textContent).toContain('上次看是可更新')
   })
 })
+
+/**
+ * 待确认改写告警在清单药丸上的说法。
+ *
+ * `attention=blocked` 原本显示「不推荐」——但那个词是终审语气：它没告诉用户
+ * 「更新只是暂停，详情里有一个确认入口」。告警存在时这一格必须换成
+ * 「待确认改写」（红色药丸），并把下一步指到详情里的「我已确认，继续」。
+ */
+describe('AttentionBadge · 待确认改写告警', () => {
+  it('rewritePending：红色药丸「待确认改写」，不说「不推荐」；title 说明原因与确认入口', () => {
+    const { container } = render(
+      // checkedAt 故意给一个很旧的时间：告警是持久事实，不许降级成「上次看是…」
+      <AttentionBadge attention="blocked" checkedAt="2026-01-01T00:00:00.000Z" rewritePending />,
+    )
+    const pill = container.querySelector('span') as HTMLElement
+
+    expect(pill.textContent).toBe('待确认改写')
+    expect(container.textContent).not.toContain('不推荐')
+    expect(container.textContent).not.toContain('上次看是')
+    // 红色药丸（与 blocked 同一档颜色）
+    expect(pill.className).toContain('bg-bad-bg')
+    expect(pill.className).toContain('text-bad')
+    const title = pill.getAttribute('title') ?? ''
+    expect(title).toContain('上游历史被改写')
+    expect(title).toContain('仓库被替换')
+    expect(title).toContain('更新已暂停')
+    expect(title).toContain('我已确认，继续')
+  })
+
+  it('告警优先于脏工作区门禁：同一行不能同时给两个行动', () => {
+    const { container } = render(
+      <AttentionBadge attention="ready" checkedAt={null} worktreeBlocked rewritePending />,
+    )
+    expect(container.textContent).toBe('待确认改写')
+    expect(container.textContent).not.toContain('有改动，会跳过')
+    expect(container.textContent).not.toContain('可更新')
+  })
+
+  it('默认（不传 rewritePending）行为不变：blocked 仍是「不推荐」', () => {
+    const { container } = render(<AttentionBadge attention="blocked" checkedAt={null} />)
+    expect(container.textContent).toBe('不推荐')
+    expect(container.textContent).not.toContain('待确认改写')
+  })
+})

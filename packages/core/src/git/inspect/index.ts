@@ -32,6 +32,8 @@ import {
 } from './via-cli.ts'
 import { applyVerdict } from './recommend.ts'
 import type { GitFactsError, InspectOptions } from './types.ts'
+import { resolveBaseline, trackingFromFacts } from '../upstream.ts'
+import type { UpstreamAlertLike, UpstreamBaseline } from '../types.ts'
 
 export type { RepoFacts, WorktreeFacts, DivergenceFacts, CommitFacts } from './types.ts'
 
@@ -53,6 +55,12 @@ export interface ReadStatusOptions extends InspectOptions {
    * core 不认识数据库，所以这个事实必须由调用方提供。
    */
   lastUpstreamSha?: string | null
+  /** 数据库里按作用域存的基线（由 server 传入） */
+  storedBaseline?: UpstreamBaseline | null
+  /** 待确认的改写告警；只有作用域匹配时才作为基线，保证告警期间 live 状态也显示「别拉」 */
+  pendingAlert?: UpstreamAlertLike | null
+  /** 用户确认时显式指定的新基线 */
+  baselineOverride?: UpstreamBaseline | null
 }
 
 /**
@@ -190,6 +198,23 @@ async function inspect(path: string, options: ReadStatusOptions): Promise<RepoSt
   // 第一版让它自己重跑一遍所有查询，每仓库多花 4 次进程（上限测试立刻从 3 涨到 7）。
   let recommendation: UpdateRecommendation | null = null
   if (profile === 'full' && facts.hasCommits && divergence) {
+    /*
+      基线也走**同一个解析器**（`upstream.ts` 的 `resolveBaseline`），只是 inspect 是
+      只读即时状态：本机当前 `@{u}` 对自己而言永远是祖先，拿它当基线没有信息量，
+      所以 `preferLocal: false`——只看**待确认告警**、**数据库里同作用域的旧基线**
+      与 legacy 兜底。这样：
+      - 告警期间（哪怕还没重新检查）live 状态也判 rewritten，不会显示「可更新」；
+      - 切分支后旧作用域基线不匹配 → 不误报；
+      - 确认后告警清掉、基线推进 → live 状态恢复。
+    */
+    const baseline = resolveBaseline({
+      tracking: trackingFromFacts(facts),
+      stored: options.storedBaseline ?? null,
+      pendingAlert: options.pendingAlert ?? null,
+      override: options.baselineOverride ?? null,
+      fallbackSha: options.lastUpstreamSha ?? null,
+      preferLocal: false,
+    })
     const headIsAncestor = await readIsAncestor(path, 'HEAD', '@{u}', options)
     const upstreamIsAncestor =
       headIsAncestor === true ? false : await readIsAncestor(path, '@{u}', 'HEAD', options)
@@ -204,8 +229,8 @@ async function inspect(path: string, options: ReadStatusOptions): Promise<RepoSt
       upstreamIsAncestor,
       ahead: divergence.ahead ?? 0,
       behind: divergence.behind ?? 0,
-      baselineStillPresent: options.lastUpstreamSha
-        ? await readIsAncestor(path, options.lastUpstreamSha, '@{u}', options)
+      baselineStillPresent: baseline
+        ? await readIsAncestor(path, baseline.sha, '@{u}', options)
         : null,
     })
   }

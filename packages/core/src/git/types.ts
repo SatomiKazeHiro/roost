@@ -141,6 +141,42 @@ export interface UpdateReportEntry {
   date: string
 }
 
+/**
+ * 上游的**作用域**：跟的是哪个 remote、哪条远程分支。
+ *
+ * 基线 SHA 只对某一条上游分支有意义——在 main 上记的 SHA 拿去问 feature，
+ * 答案必然是「不是祖先」。所以判断「作者改写历史」之前，必须先确认
+ * `{ remote, upstreamRef }` 与当前分支的 `@{u}` 一致（见 `resolveBaseline`）。
+ *
+ * `remote === '.'` 表示上游是本机另一个分支：不联网、不做「作者改写」判断。
+ */
+export interface UpstreamScope {
+  remote: string
+  /** 远程分支的 ref，例如 `refs/heads/main`（稳定的分支身份，不含 remote 名） */
+  upstreamRef: string
+}
+
+/** 一条带作用域的基线：上次真的问过远程时，那条上游分支指着哪个提交。 */
+export interface UpstreamBaseline extends UpstreamScope {
+  sha: string
+}
+
+/** 当前分支跟踪的上游（读取时刻的本地事实，fetch 前读出来用于选基线）。 */
+export interface UpstreamTracking extends UpstreamScope {
+  /** 上游分支短名，例如 `main` / `feature/x` */
+  upstreamBranch: string
+  /** 读取时刻本地 `@{u}` 指向的 SHA；读不出来为 null */
+  upstreamSha: string | null
+}
+
+/**
+ * 待确认告警与基线判定需要的最小形状（server 从 `rewrite_alerts` 读出来传给 core）。
+ * 只留判断必需的两样：是谁、旧基线是什么。
+ */
+export interface UpstreamAlertLike extends UpstreamScope {
+  baselineSha: string | null
+}
+
 /** 一次检查更新的结果：fetch 之后本地与远程的差异。 */
 export interface UpdateReport {
   status: UpdateStatus
@@ -164,6 +200,23 @@ export interface UpdateReport {
    * 那是 `rewritten` 唯一的判据（见 `recommend.ts` 文件头的限制说明）。
    */
   upstreamSha: string | null
+  /**
+   * 当前分支跟踪的上游作用域（`null`/缺省 = 没有上游）。
+   * 落库/落告警时与基线一起组成 `{remote, upstreamRef, sha}`。
+   */
+  upstreamRemote?: string | null
+  /** 上游分支 ref，例如 `refs/heads/main` */
+  upstreamRef?: string | null
+  /**
+   * 本次判定实际使用的基线（带作用域）。`null`/缺省 = 没有可用基线，
+   * 此时判不出 `rewritten`（但不影响 `unrelated` 与正常分歧判断）。
+   */
+  baseline?: UpstreamBaseline | null
+  /**
+   * 本次判定时，基线提交是否还在新上游里（`null` = 没判/读不出来）。
+   * 给服务端区分「已确认过的 unrelated 状态延续」与「又换了一次仓库」用。
+   */
+  baselineStillPresent?: boolean | null
   error: GitError | null
 }
 
@@ -180,6 +233,18 @@ export interface PullResult {
   error: GitError | null
   /** 给结果表直接显示的一句话 */
   summary: string
+  /**
+   * 拉前基线闸发现「上次见过的上游提交已经不在新历史里」。
+   * 服务端拿它落一条待确认告警——闸不是只挡这一次，而要持续到用户确认。
+   */
+  rewrite?: PullRewrite | null
+}
+
+/** 拉前基线闸发现的改写：旧基线、新上游、结论。 */
+export interface PullRewrite {
+  baseline: UpstreamBaseline
+  observedSha: string
+  verdict: 'rewritten'
 }
 
 export interface ScannedRepo {

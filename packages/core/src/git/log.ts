@@ -4,7 +4,16 @@ import { readRemoteUrl } from './status.ts'
 import { defaultScheduler, type Scheduler } from './scheduler.ts'
 import { applyVerdict } from './inspect/recommend.ts'
 import { readHasCommonAncestor, readIsAncestor } from './inspect/via-cli.ts'
-import type { GitLogEntry, UpdateReport, UpdateReportEntry, UpdateStatus } from './types.ts'
+import { readRepoFacts } from './inspect/via-lib.ts'
+import { resolveBaseline, trackingFromFacts } from './upstream.ts'
+import type {
+  GitLogEntry,
+  UpstreamAlertLike,
+  UpstreamBaseline,
+  UpdateReport,
+  UpdateReportEntry,
+  UpdateStatus,
+} from './types.ts'
 
 /**
  * 提交图数据。字段用 0x1F（单元分隔）隔开、记录用 0x1E（记录分隔）。
@@ -49,6 +58,12 @@ export interface LogOptions extends Partial<RunOptions> {
    * 由调用方从 `update_checks` 历史里读出来传进来——core 不知道数据库。
    */
   lastUpstreamSha?: string | null
+  /** 数据库里按作用域存的基线（由 server 传入；core 不认识数据库） */
+  storedBaseline?: UpstreamBaseline | null
+  /** 待确认的改写告警；它的旧基线优先于本机 `@{u}`，保证告警不会在下一轮自清 */
+  pendingAlert?: UpstreamAlertLike | null
+  /** 用户确认时显式指定的新基线（确认动作的重新检查用） */
+  baselineOverride?: UpstreamBaseline | null
   /**
    * 上次走通的传输方式（由 server 从 `project_transports` 读出来传进来）。
    * core 不认识数据库，所以「记住哪个项目走哪条路」只能由调用方提供；
@@ -166,58 +181,96 @@ export async function analyzeUpdates(path: string, options: LogOptions = {}): Pr
     options.onStart?.()
     const cwd = { cwd: path, timeoutMs: options.timeoutMs, label: options.label ?? 'check' }
 
-    // 有没有 origin？没有就别去 fetch —— git 会报一堆看着像网络问题的错。
-    // 这一条也顺带回答了「是不是仓库」：非仓库目录里 `git remote` 会失败。
-    //
-    // 注意不能用 `remote get-url origin` 代替：没有 origin 时它会报
-    // 「No such remote 'origin'」，归因不出「没有远程」这个**常态**。
-    const remote = await probe(['remote'], cwd)
-    if (!remote.ok) {
-      const err = toGitError(remote.result, '这个目录不是 git 仓库')
-      return err.kind === 'not_a_repo' ? emptyReport('not_a_repo') : { ...emptyReport('error'), error: err }
+    /*
+      **先读出当前分支真正跟踪的上游**（`{remote, upstreamRef}` + fetch 前的 `@{u}` SHA）。
+      这是整个「改写历史」判决的根：抓哪个 remote、拿哪条 SHA 当基线，都由它决定。
+    */
+    const facts = await readRepoFacts(path, { timeoutMs: options.timeoutMs })
+    if (facts.error) {
+      if (facts.error.kind === 'not_a_repo') return emptyReport('not_a_repo')
+      if (facts.error.kind === 'missing') return emptyReport('missing')
+      return {
+        ...emptyReport('error'),
+        error: { kind: 'unknown', message: facts.error.message },
+      }
     }
-    const hasOrigin = remote.stdout.split('\n').some((l) => l.trim() === 'origin')
-    if (!hasOrigin) return emptyReport('no_remote')
+    if (!facts.isRepo) return emptyReport('not_a_repo')
 
     /*
-      origin 地址：换传输方式要有「另一条路」才能换，而另一条路是从这个地址推出来的。
-      读不出来（`remote get-url` 失败、地址为空）不当作「没有远程」——上面刚刚确认
-      过 origin 在，这里只是拿不到它的地址；那就退回按远程名 fetch，语义与改造前一致。
+      没有上游时：`@{u}` 解析不出来，结论只能是 no_upstream / no_remote。
+      区分两者仍按旧口径（有没有 origin 地址）。
+
+      有 origin 但没配上游时仍保留旧行为——先 fetch 一次 origin：网络不通时
+      报 error/network（而不是把断网说成「没有上游」）；网络通才报 no_upstream。
+      （已有用例钉住这个归因顺序。）
     */
-    const remoteUrl = await readRemoteUrl(path, { timeoutMs: options.timeoutMs })
+    if (facts.upstream === null) {
+      if (facts.remoteUrl === null) return emptyReport('no_remote')
+      const fetched = await fetchWithFallback({
+        dir: path,
+        url: facts.remoteUrl,
+        remote: 'origin',
+        preferred: options.preferredTransport ?? null,
+        ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+        label: cwd.label ?? 'check',
+        ...(options.onFetchResolved ? { onResolved: options.onFetchResolved } : {}),
+        ...(options.fetchExecutor ? { execute: options.fetchExecutor } : {}),
+      })
+      if (!fetched.ok) {
+        return {
+          ...emptyReport('error'),
+          error: fetched.error ?? { kind: 'unknown', message: 'fetch 失败' },
+        }
+      }
+      return emptyReport('no_upstream')
+    }
+    const tracking = trackingFromFacts(facts)
+    if (!tracking) return emptyReport('no_upstream')
+
+    /*
+      基线的选法收在 `resolveBaseline`（check / inspect / pull 共用一份）：
+      待确认告警 > fetch 前本机 `@{u}` > 同作用域数据库基线 > legacy 兜底。
+      **必须在 fetch 之前选**——fetch 会就地更新 `@{u}`，之后就问不出旧值了。
+    */
+    const baseline = resolveBaseline({
+      tracking,
+      stored: options.storedBaseline ?? null,
+      pendingAlert: options.pendingAlert ?? null,
+      override: options.baselineOverride ?? null,
+      fallbackSha: options.lastUpstreamSha ?? null,
+    })
+    const upstreamScope = { remote: tracking.remote, upstreamRef: tracking.upstreamRef }
 
     const localTagsBefore = new Set(await listTags(cwd))
 
-    /**
-     * 「上次见到的上游」——判「作者改写历史」的基线。
-     *
-     * 优先用调用方从 `update_checks` 历史里读出来的那个值；没有就用**本地 refs
-     * 现在指的上游**。后者是先前的 fetch 留下的，同样是「我们上次见过的远程状态」，
-     * 而且它有个历史记录没有的好处：一次 pull 会写一条新的检查记录，
-     * 那条记录里没有上游 SHA（pull 之后不该再谈「推荐」），
-     * 用本地 ref 兜底就不会因此丢掉基线。
-     *
-     * **必须在 fetch 之前读**——fetch 会就地更新 `@{u}`，之后就问不出「原来是什么」了。
-     */
-    const baselineSha = options.lastUpstreamSha ?? (await readUpstreamSha(cwd))
-
-    // 只动 refs/remotes/*，不碰工作区。
-    //
-    // 这一段的位置是**语义**的一部分：基线（`@{u}`）必须在这之前读出来，
-    // 因为 fetch 会就地把它更新成新历史，之后就问不出「原来是什么」了。
-    // 换传输方式的逻辑收在 `fetch.ts`：取不到地址时退回 `origin` 这个名字，
-    // 照样带 `--prune` 与显式 refspec（见那里的 `FETCH_REFSPEC`）。
-    const fetched = await fetchWithFallback({
-      dir: path,
-      url: remoteUrl ?? 'origin',
-      preferred: options.preferredTransport ?? null,
-      ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
-      label: cwd.label ?? 'check',
-      ...(options.onFetchResolved ? { onResolved: options.onFetchResolved } : {}),
-      ...(options.fetchExecutor ? { execute: options.fetchExecutor } : {}),
-    })
-    if (!fetched.ok) {
-      return { ...emptyReport('error'), error: fetched.error ?? { kind: 'unknown', message: 'fetch 失败' } }
+    /*
+      **只抓当前分支跟踪的那个 remote**，并映射到它自己的 `refs/remotes/<remote>/*`。
+      原来固定抓 origin → 映射 origin：fork 仓库的 `@{u}` 其实是 upstream/main，
+      抓 origin 永远看不到上游的新提交，改写闸也就形同虚设。
+      `remote === '.'`（上游是本机另一个分支）不联网、不判改写。
+    */
+    if (tracking.remote !== '.') {
+      const remoteUrl =
+        (await readRemoteUrl(path, { timeoutMs: options.timeoutMs, remote: tracking.remote })) ??
+        tracking.remote
+      const fetched = await fetchWithFallback({
+        dir: path,
+        url: remoteUrl,
+        remote: tracking.remote,
+        preferred: options.preferredTransport ?? null,
+        ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+        label: cwd.label ?? 'check',
+        ...(options.onFetchResolved ? { onResolved: options.onFetchResolved } : {}),
+        ...(options.fetchExecutor ? { execute: options.fetchExecutor } : {}),
+      })
+      if (!fetched.ok) {
+        return {
+          ...emptyReport('error'),
+          ...upstreamScope,
+          baseline,
+          error: fetched.error ?? { kind: 'unknown', message: 'fetch 失败' },
+        }
+      }
     }
 
     // 领先/落后：一条 `rev-list` 就够，而且它**自己**就能回答「有没有上游」——
@@ -234,7 +287,7 @@ export async function analyzeUpdates(path: string, options: LogOptions = {}): Pr
       // 三元链一路落到 'up_to_date'，于是把一个**根本没读成功**的仓库
       // 报成「已是最新」且 error 为 null —— 最危险的假绿方向。
       const error = toGitError(counts.result, '读不到本地与远程的差异')
-      return { ...emptyReport('error'), error }
+      return { ...emptyReport('error'), ...upstreamScope, baseline, error }
     }
 
     const parts = counts.stdout.trim().split(/\s+/)
@@ -243,6 +296,8 @@ export async function analyzeUpdates(path: string, options: LogOptions = {}): Pr
     if (!Number.isFinite(ahead) || !Number.isFinite(behind)) {
       return {
         ...emptyReport('error'),
+        ...upstreamScope,
+        baseline,
         error: {
           kind: 'unknown',
           message: `rev-list 的输出读不懂：${counts.stdout.trim().slice(0, 80)}`,
@@ -265,12 +320,16 @@ export async function analyzeUpdates(path: string, options: LogOptions = {}): Pr
     //
     // 复用：ahead/behind 上面已经算出来了，这里只额外问三件事。
     const upstreamSha = await readUpstreamSha(cwd)
+    const baselineSha = baseline?.sha ?? null
     const headIsAncestor = await readIsAncestor(path, 'HEAD', '@{u}', { timeoutMs: options.timeoutMs })
     // 本地是上游的祖先 ⇒ 一定有共同祖先，不必再问一次
     const upstreamIsAncestor =
       headIsAncestor === true
         ? false
         : await readIsAncestor(path, '@{u}', 'HEAD', { timeoutMs: options.timeoutMs })
+    const baselineStillPresent = baselineSha
+      ? await readIsAncestor(path, baselineSha, '@{u}', { timeoutMs: options.timeoutMs })
+      : null
     const recommendation = applyVerdict({
       hasCommonAncestor:
         headIsAncestor === true || upstreamIsAncestor === true
@@ -281,9 +340,7 @@ export async function analyzeUpdates(path: string, options: LogOptions = {}): Pr
       ahead,
       behind,
       // 作者改写历史的唯一判据：`baselineSha` 那个提交还在新历史里吗
-      baselineStillPresent: baselineSha
-        ? await readIsAncestor(path, baselineSha, '@{u}', { timeoutMs: options.timeoutMs })
-        : null,
+      baselineStillPresent,
     })
 
     return {
@@ -295,6 +352,10 @@ export async function analyzeUpdates(path: string, options: LogOptions = {}): Pr
       tags: newTags,
       recommendation,
       upstreamSha,
+      upstreamRemote: upstreamScope.remote,
+      upstreamRef: upstreamScope.upstreamRef,
+      baseline,
+      baselineStillPresent,
       error: null,
     }
   })
@@ -341,6 +402,9 @@ function emptyReport(status: UpdateReport['status']): UpdateReport {
     // 没读到什么东西的时候，绝不编一条推荐出来
     recommendation: null,
     upstreamSha: null,
+    upstreamRemote: null,
+    upstreamRef: null,
+    baseline: null,
     error: null,
   }
 }

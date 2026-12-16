@@ -547,3 +547,80 @@ describe('ProjectRow · 脏工作区门禁（ready 但工作区有改动）', ()
     expect(screen.getByRole('checkbox')).toBeTruthy()
   })
 })
+
+/**
+ * 待确认改写告警在清单行上的表现。
+ *
+ * 服务端在告警未解除前一直关着更新闸；因此行内**不能**出现更新按钮或批量勾选，
+ * 否则用户会挑一堆点下去必然失败的行。药丸要说「待确认改写」而不是「不推荐」，
+ * 并把下一步（打开详情点「我已确认，继续」）写在行 title 与药丸 title 里。
+ *
+ * 兜底那条单独钉：即使 `attention` 因上游数据问题意外是 `ready`，只要
+ * `rewriteAlert` 在，`canUpdate` 与勾选也必须被排除——告警本身是硬事实。
+ */
+describe('ProjectRow · 待确认改写告警', () => {
+  const alert = {
+    remote: 'origin',
+    upstreamRef: 'refs/heads/main',
+    baselineSha: '1111111111111111111111111111111111111111',
+    observedSha: '2222222222222222222222222222222222222222',
+    verdict: 'rewritten' as const,
+    detectedAt: '2026-10-06T00:00:00Z',
+  }
+  const blocked: Partial<ProjectListItem> = { attention: 'blocked', rewriteAlert: alert }
+  const noop = () => {}
+
+  it('有告警：红色药丸「待确认改写」，不给更新按钮与勾选框，行 title 指向详情确认', () => {
+    const { container } = renderRow(status({ behind: 2 }), blocked, {
+      onUpdate: noop,
+      onToggleSelect: noop,
+    })
+
+    expect(screen.getByText('待确认改写')).toBeTruthy()
+    expect(screen.queryByText('不推荐')).toBeNull()
+    expect(screen.queryByText(/可更新/)).toBeNull()
+    expect(screen.queryByRole('button', { name: '更新' })).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+
+    const row = container.querySelector('tr') as HTMLElement
+    expect(row.getAttribute('title')).toContain('更新已暂停')
+    expect(row.getAttribute('title')).toContain('我已确认，继续')
+  })
+
+  it('兜底：即使 attention 意外是 ready，有告警也不给更新 / 勾选', () => {
+    renderRow(status({ behind: 2 }), { attention: 'ready', rewriteAlert: alert }, {
+      onUpdate: noop,
+      onToggleSelect: noop,
+    })
+
+    expect(screen.getByText('待确认改写')).toBeTruthy()
+    expect(screen.queryByText(/可更新/)).toBeNull()
+    expect(screen.queryByRole('button', { name: '更新' })).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+
+  it('既有结果 / 原因行不被吞掉：告警期间仍显示上次更新失败的原因（只是没有按钮）', () => {
+    const { container } = renderRow(status({ behind: 2 }), blocked, {
+      onUpdate: noop,
+      updateOf: () => ({ phase: 'failed', failed: true, text: '连不上远程' }),
+    })
+
+    // 告警在：不给可按的「更新失败」重试按钮（那是更新入口）
+    expect(screen.queryByRole('button', { name: '更新失败' })).toBeNull()
+    // 但上次结果与原因行仍可见
+    expect(screen.getByRole('status').textContent).toBe('更新失败')
+    const reason = container.querySelector('tr.row-detail[data-update-result="failed"]')
+    expect(reason?.textContent).toContain('更新失败：连不上远程')
+  })
+
+  it('没有告警（rewriteAlert=null）：ready 行照旧有更新与勾选', () => {
+    renderRow(status({ behind: 2 }), { attention: 'ready', rewriteAlert: null }, {
+      onUpdate: noop,
+      onToggleSelect: noop,
+    })
+
+    expect(screen.getByRole('button', { name: '更新' })).toBeTruthy()
+    expect(screen.getByRole('checkbox')).toBeTruthy()
+    expect(screen.queryByText('待确认改写')).toBeNull()
+  })
+})

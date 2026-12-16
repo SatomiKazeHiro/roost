@@ -257,6 +257,26 @@ export interface LastUpdateAttempt {
 }
 
 /**
+ * 一条**待用户确认**的改写告警（`rewritten` 作者 force push / `unrelated` 删库重建）。
+ *
+ * 它一旦产生就**只由用户点「我已确认，继续」解除**：下一轮检查、自动 fetch、
+ * 切分支、换 remote 都不会把它清掉（见 `docs/BUSINESS-REVIEW.md` §10）——
+ * 告警自己消失是最坏的一种假绿。
+ */
+export interface RewriteAlert {
+  remote: string
+  /** 上游分支 ref，例如 `refs/heads/main` */
+  upstreamRef: string
+  /** 消失了的旧基线；`unrelated` 且没有旧基线时为 null */
+  baselineSha: string | null
+  /** 产生告警时看到的新上游提交 */
+  observedSha: string
+  verdict: 'rewritten' | 'unrelated'
+  /** 第一次检测到这次改写的时间（ISO） */
+  detectedAt: string
+}
+
+/**
  * 前端与后端的**默认端口**。
  *
  * ## 为什么它住在 core
@@ -435,6 +455,13 @@ export interface ProjectListItem extends Project {
   lastAttempt: LastUpdateAttempt | null
   /** 服务端算好的行动分类。前端只渲染，不重算。 */
   attention: Attention
+  /**
+   * 待用户确认的改写告警（若有）。存在时 `attention` 必为 `blocked`，
+   * 服务端更新闸也关闭；只有详情里点「我已确认，继续」才解除。
+   *
+   * 可选是为了兼容既有夹具/旧响应；路由总会带上（没有就是 null）。
+   */
+  rewriteAlert?: RewriteAlert | null
   /**
    * 从仓库里认出来的 logo 有没有。
    *
