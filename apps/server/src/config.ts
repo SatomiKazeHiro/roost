@@ -5,11 +5,20 @@ import { DEFAULT_PORTS } from '@git-nest/core'
 const here = path.dirname(fileURLToPath(import.meta.url))
 /** 仓库根目录（apps/server → ../../..） */
  const repoRoot = path.resolve(here, '..', '..', '..')
+const dbFile = process.env['GIT_NEST_DB'] ?? path.join(repoRoot, 'data', 'git-nest.db')
 
 export const config = {
   port: Number(process.env['GIT_NEST_PORT'] ?? DEFAULT_PORTS.api),
   host: process.env['GIT_NEST_HOST'] ?? '127.0.0.1',
-  dbFile: process.env['GIT_NEST_DB'] ?? path.join(repoRoot, 'data', 'git-nest.db'),
+  dbFile,
+  /**
+   * 导出文件（JSON / Markdown）落在哪。
+   *
+   * 默认是**数据库同目录下的 `exports/`**：便携版里数据库就在 exe 旁，导出物跟着数据走，
+   * 用户不用去别处找。测试用 `buildApp({ exportsDir })` 注入临时目录——绝不能把用例的
+   * 导出写进仓库的 `data/`（那是真实用户数据的位置）。`GIT_NEST_EXPORTS_DIR` 可覆盖。
+   */
+  exportsDir: process.env['GIT_NEST_EXPORTS_DIR'] ?? path.join(path.dirname(dbFile), 'exports'),
   /** 本地单用户工具，默认只监听回环地址 */
   corsOrigin: process.env['GIT_NEST_CORS'] ?? `http://localhost:${DEFAULT_PORTS.web}`,
   /**

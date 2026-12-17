@@ -4,7 +4,6 @@ import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.ts'
 import { openDatabase, type DB } from '../src/db/index.ts'
-import { KEEP_CHECKS_PER_PROJECT, pruneUpdateChecks } from '../src/repos/updates.ts'
 import { stateVerdict, upstreamBaseline, writeRepoState } from '../src/repos/repo-state.ts'
 import type { UpdateReport } from '../src/lib/git.ts'
 
@@ -16,9 +15,10 @@ import type { UpdateReport } from '../src/lib/git.ts'
  * - `POST /api/updates/apply` 的服务端闸（拦「别拉」）
  * - 下次同步 / 更新时的基线（判「作者改写了历史」）
  *
- * 它们现在都读 **`repo_state` 的那一行**（一个仓库一行）。这一版之前读的是
- * `update_checks` 的「最新一行」，而那一行**常常故意什么都不带**：断网时自动 fetch
- * 写的是 `error`、没有 verdict；一次 pull 之后写的那行既没有 verdict 也没有上游 SHA。
+ * 它们现在都读 **`repo_state` 的那一行**（一个仓库一行）。这一版之前读的是旧的检查
+ * 流水表的「最新一行」（那张只写不读的表已删除，001 不再建、010 把旧库里的删掉），
+ * 而那一行**常常故意什么都不带**：断网时自动 fetch 写的是 `error`、没有 verdict；
+ * 一次 pull 之后写的那行既没有 verdict 也没有上游 SHA。
  * 于是出现过两个真问题：界面还写着「别拉」，服务端那道闸却已经松开；基线每次
  * pull 之后丢一次。
  *
@@ -127,34 +127,5 @@ describe('判决与基线的读取口径（repo_state）', () => {
     writeRepoState(db, id, failed())
     expect(stateVerdict(db, id)).toBeNull()
     expect(upstreamBaseline(db, id)).toBeNull()
-  })
-})
-
-describe('流水（update_checks）的清理', () => {
-  /*
-    `update_checks` 已经退出读路径（当前状态在 `repo_state`），它只是追加的流水。
-    上限留着是为了别让它无限长；这条用例钉住「裁掉最老的、留下最新的」。
-  */
-  it('每个项目只保留最近的 N 条', async () => {
-    const id = await makeProject('prune')
-    const total = KEEP_CHECKS_PER_PROJECT + 25
-    for (let i = 0; i < total; i += 1) {
-      db.prepare(
-        `INSERT INTO update_checks (project_id, checked_at, status, ahead_count, behind_count, detail)
-         VALUES (?, ?, 'up_to_date', NULL, NULL, NULL)`,
-      ).run(id, new Date().toISOString())
-    }
-    const before = db
-      .prepare('SELECT COUNT(*) AS n FROM update_checks WHERE project_id = ?')
-      .get(id) as { n: number }
-    expect(before.n).toBe(total)
-
-    const removed = pruneUpdateChecks(db)
-    expect(removed).toBe(25)
-
-    const after = db
-      .prepare('SELECT COUNT(*) AS n FROM update_checks WHERE project_id = ?')
-      .get(id) as { n: number }
-    expect(after.n).toBe(KEEP_CHECKS_PER_PROJECT)
   })
 })

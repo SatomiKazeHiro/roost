@@ -3,13 +3,13 @@ import { AppShell } from '@/layouts/AppShell'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { Workspace } from '@/features/projects/Workspace'
 import { ProjectDetailPage } from '@/pages/ProjectDetailPage'
-import { PreviewPage } from '@/pages/PreviewPage'
 import { EmptyState } from '@/components/ui'
 import { ProjectFormDialog } from '@/features/projects/ProjectFormDialog'
 import { ScanDialog } from '@/features/scan/ScanDialog'
 import { SettingsDialog } from '@/features/settings/SettingsDialog'
 import { CommandsLogDialog } from '@/features/diagnostics/CommandsLogDialog'
 import { TaskCenter } from '@/features/updates/TaskCenter'
+import { TrashDialog } from '@/features/data/TrashDialog'
 
 export function App() {
   /*
@@ -43,11 +43,10 @@ export function App() {
               <Route path="/projects/:id" element={<ProjectDetailPage />} />
             </Route>
             {/*
-              图标预览页（开发用）。**不在 Workspace 里面**：那个布局路由会渲染
-              清单与详情栏，而这一页不读接口、不碰任何项目，只是把
-              `assets/types/` 里现有的图标按角标的实际规格摆出来。
+              `/preview`（开发用图标预览页）已经删掉：它无条件挂在路由上，打包产物里
+              也走得到，却不是产品功能。图标规格改由 `assets/types/README.md` 与
+              图标测试盯住。
             */}
-            <Route path="/preview" element={<PreviewPage />} />
             <Route
               path="*"
               element={
@@ -63,6 +62,12 @@ export function App() {
       <ProjectFormDialog />
       <ScanDialog />
       <SettingsDialog />
+      {/*
+        回收站也是全局弹窗：设置 →「数据」的入口与清单页移出后的撤销条都会打开它，
+        所以和其余全局弹窗一样挂在组合根上、只此一份。排在设置后面：两个都开着时
+        它盖在设置上面，关掉之后回到设置。
+      */}
+      <TrashDialog />
       <CommandsLogDialog />
       {/* 任务中心同样全应用只有这一份：入口在工具条，但任务可能来自任意页面 / 入口。 */}
       <TaskCenter />

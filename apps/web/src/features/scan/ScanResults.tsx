@@ -335,11 +335,12 @@ function ScanRow({
           {repo.projectId ? (
             <button
               onClick={onRemove}
+              aria-label={`移到回收站 ${repo.name}`}
               className="inline-flex items-center gap-1 text-[11.5px] text-ink-2 underline decoration-dotted hover:text-signal-bad"
-              title="只从清单里移除这一条，磁盘上的仓库不动"
+              title="移到回收站（可在设置 → 回收站恢复；磁盘上的仓库不动）"
             >
               <Trash2 size={11} aria-hidden />
-              移出清单
+              移到回收站
             </button>
           ) : null}
         </span>

@@ -22,7 +22,8 @@ export interface PullOptions extends Partial<RunOptions> {
   /** 覆盖默认前置检查（测试用） */
   skipPreflight?: boolean
   /**
-   * 上次见到的上游 SHA（来自 `update_checks`，由 server 侧传进来——core 不认识数据库）。
+   * 上次见到的上游 SHA（来自 `repo_state` / `upstream_baselines`，由 server 侧传进来
+   * ——core 不认识数据库）。
    *
    * 给了它，`pullRepo` 就会在动手之前**先 fetch 一次、再拿基线和新的上游比**：
    * 那个提交不再在新上游历史里 ⇒ 作者改写过历史（force push / 回退 / 换仓库），
@@ -35,7 +36,7 @@ export interface PullOptions extends Partial<RunOptions> {
    *
    * **这一条只是兜底**：基线优先取「本机现在指着的上游 ref」（fetch 之前读），
    * 只有它读不出来时才用这里传进来的值。理由是 SHA 属于**某一条**
-   * 上游 ref，而 `update_checks` 里不记那是哪一条——在 A 分支上记录的值拿去问
+   * 上游 ref，而旧的裸 SHA 基线不记那是哪一条——在 A 分支上记录的值拿去问
    * B 分支，答案必然是「不是祖先」，就成了假警报（详见 `detectRewrittenHistory`）。
    */
   lastUpstreamSha?: string | null

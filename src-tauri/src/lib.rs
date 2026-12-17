@@ -28,6 +28,14 @@
 //! 那个窗口连关闭按钮都没有）。这一声有**两个来源**，都幂等：`apps/web/index.html`
 //! 的启动壳画出标题栏时先报一次（慢网下 React 还没下载完，但窗口已经能拖能关），
 //! React 挂载后再报一次兜底。
+//!
+//! ## 单实例
+//!
+//! `tauri-plugin-single-instance` 在 `run()` 里**第一个注册**：已有实例在跑时，第二个
+//! 进程不建窗、不拉 sidecar、不初始化日志，只把自己的参数与工作目录交给已有实例，
+//! 然后立刻退出；已有实例的回调把主窗口 `unminimize` → `show` → `set_focus`
+//! （见 `focus_main_window`）。所以同一用户会话里不会出现第二组
+//! `git-nest.exe` + `git-nest-server.exe`。
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -98,8 +106,9 @@ fn choose_data_root(
     probe(&root).map_err(|reason| {
         format!(
             "数据要写到 {}（由 {decided_by} 决定），但那里写不进去：{reason}。\
-             怎么办（任选其一）：① 换一个可写的安装目录（NSIS 安装包默认装到\
-             %LOCALAPPDATA%\\Programs 下，那里可写；MSI 装到 Program Files，那里对普通用户只读）；\
+             怎么办（任选其一）：① 换一个可写的安装目录——便携版就是把整个目录放到可写的地方；\
+             未来的 NSIS 安装版默认装到 %LOCALAPPDATA%\\git-nest\\，那里可写、不弹 UAC；\
+             MSI 当前不交付，若启用需自行确认安装目录可写（它默认装到 Program Files 这类只读位置）；\
              ② 设环境变量 {DATA_DIR_ENV} 指到一个可写的位置；\
              ③ 用便携版，把整个目录放到可写的地方。",
             root.display()
@@ -540,6 +549,59 @@ fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWin
     Ok(window)
 }
 
+/// 第二个实例来敲门时：把已有实例的主窗口重新显示并聚焦。
+///
+/// ## 谁会调它、第二个进程到哪一步了
+///
+/// 由 `tauri-plugin-single-instance` 的回调触发（见 `run()`）。第二个进程在插件的
+/// `setup` 里发现单实例锁已被占用，就把自己的参数与工作目录通过 `WM_COPYDATA`
+/// 交给第一个实例然后 `exit(0)`——**它走不到应用 `setup`**，所以不会建窗、不会
+/// 初始化日志、也不会拉起 sidecar。用户能看见的那件事全靠这里。
+///
+/// ## 顺序为什么是 `unminimize` → `show` → `set_focus`
+///
+/// - `unminimize`：窗口最小化时 `show()` 不会还原它，而 `set_focus()` 在最小化/不可见
+///   状态下是 no-op（winit 只在 visible 且非 minimized 时才把窗口提到前台）。
+/// - `show`：窗口可能被隐藏（用户或系统），确保它可见。
+/// - `set_focus`：插件在退出前已经调过 `AllowSetForegroundWindow(pid)`，把「可以抢
+///   前台」的权限交给了本进程，这里才真的能把窗口叫到最前。
+///
+/// 三步都独立尝试、失败只记日志不 panic：用户可能刚好把窗口关了，此时聚焦失败是
+/// 正常情况；绝不能因为「第二个实例没法聚焦」把第一个实例弄崩。
+/// `get_webview_window("main")` 拿不到窗口（还没建出来/已经销毁）也只记一行。
+fn focus_main_window(app: &tauri::AppHandle, args: &[String], cwd: &str) {
+    // 参数与工作目录现在不消费，只留痕：日后若要做「点文件/链接直接打开」，这里是
+    // 现成的入口。日志落进第一个实例的 <数据根>\logs\git-nest.log。
+    log_line(&format!(
+        "收到第二个实例的启动请求（参数 {args:?}，工作目录 {cwd}）：显示并聚焦已有主窗口"
+    ));
+
+    let Some(window) = app.get_webview_window("main") else {
+        log_line("拿不到主窗口（main）：第二个实例已退出，已有实例的窗口没能聚焦");
+        return;
+    };
+
+    let mut failures = Vec::new();
+    if let Err(e) = window.unminimize() {
+        failures.push(format!("unminimize: {e}"));
+    }
+    if let Err(e) = window.show() {
+        failures.push(format!("show: {e}"));
+    }
+    if let Err(e) = window.set_focus() {
+        failures.push(format!("set_focus: {e}"));
+    }
+    if failures.is_empty() {
+        log_line("已把已有主窗口显示并聚焦");
+    } else {
+        log_line(&format!(
+            "已有主窗口的显示/聚焦未全部成功（窗口可能刚被关掉）：{}；\
+             第二个实例已退出，不 panic",
+            failures.join("；")
+        ));
+    }
+}
+
 /// 「窗口已经有可用控件」的一次性上报。启动壳画出标题栏时先调一次，React 挂载后
 /// 再调一次；看门狗据此知道那三个按钮画得出来，系统标题栏就不用还回来了。
 ///
@@ -659,6 +721,13 @@ pub fn run() {
     };
 
     let app = tauri::Builder::default()
+        // 单实例：**必须是第一个注册的插件**。插件按注册顺序跑 setup，第二个实例要在
+        // 日志插件、shell 插件和应用的 setup（建窗 + 拉 sidecar）之前就退出——
+        // 否则会出现第二个窗口、甚至第二个 sidecar 抢 36379 端口。
+        // 回调在第一个实例里执行：把已有主窗口显示并聚焦（见 focus_main_window）。
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            focus_main_window(app, &args, &cwd);
+        }))
         // 日志：stderr（dev / 终端里直接看得到）+ 数据根下的文件。
         // **文件那一份是必须的**：用户在资源管理器里双击启动时没有控制台，
         // 没有它「已拉起 sidecar / sidecar 退出 code=1」这类关键线索会全部丢掉
@@ -820,8 +889,10 @@ mod tests {
 
     #[test]
     fn exe_目录不可写时大声失败_不退回别处() {
-        // 这一条钉的是**规则本身**：装到 Program Files（只读）时**不许**悄悄换地方写。
+        // 这一条钉的是**规则本身**：exe 所在目录不可写时**不许**悄悄换地方写。
         // 原来那条「退回 %LOCALAPPDATA%」正是用户要消除的行为。
+        // （安装版里会走到这条的是 MSI 默认装到 Program Files 那种只读位置；
+        //  NSIS 的 currentUser 安装默认在 %LOCALAPPDATA%\git-nest\，是可写的。）
         let err = decide(None, Some("/exe/dir"), false).unwrap_err();
         // 用 Path::join 拼期望值，别写字面量：Windows 上是反斜杠，
         // 第一版写 "/exe/dir/git-nest-data" 就在这里红了
@@ -836,6 +907,21 @@ mod tests {
         assert!(err.contains(DATA_DIR_ENV), "要给出覆盖变量：{err}");
         assert!(err.contains("安装目录"), "要给出换安装目录这条路：{err}");
         assert!(err.contains("便携"), "要给出便携版这条路：{err}");
+        // 安装路径必须是**事实**：NSIS currentUser 实际装到 %LOCALAPPDATA%\git-nest\。
+        // 旧文案写的 %LOCALAPPDATA%\Programs 是错的（NSIS 不走那里），不能再出现。
+        assert!(
+            err.contains("%LOCALAPPDATA%\\git-nest\\"),
+            "NSIS 安装版实际装到 %LOCALAPPDATA%\\git-nest\\，报错里要写对：{err}"
+        );
+        assert!(
+            !err.contains("%LOCALAPPDATA%\\Programs"),
+            "不能再出现旧的错误落点 %LOCALAPPDATA%\\Programs：{err}"
+        );
+        // MSI 当前不交付；若未来启用，要提醒它默认落在只读位置、需自行确认可写
+        assert!(
+            err.contains("MSI") && err.contains("不交付"),
+            "MSI 当前不交付这件事要说清：{err}"
+        );
     }
 
     #[test]

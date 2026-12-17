@@ -77,7 +77,7 @@ describe('classifyError', () => {
     expect(err.kind).toBe('path_too_long')
   })
 
-  it('stderr 里 URL 内嵌的凭证会被抹掉（它会落进 update_checks.detail）', () => {
+  it('stderr 里 URL 内嵌的凭证会被抹掉（它会落进 repo_state.error）', () => {
     const err = classifyError({
       ...base,
       stderr:

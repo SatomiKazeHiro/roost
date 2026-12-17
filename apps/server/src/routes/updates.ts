@@ -13,7 +13,6 @@ import { clearStatusCache, pull, type UpdateReport } from '../lib/git.ts'
 import { syncRepo } from '../lib/sync.ts'
 import { readSettings } from '../lib/settings.ts'
 import { corsHeadersFor } from '../lib/origins.ts'
-import { pruneUpdateChecks } from '../repos/updates.ts'
 import { startActivity } from '../lib/activity.ts'
 import {
   readBaseline,
@@ -380,10 +379,11 @@ async function runCheck(db: DB, task: Task, targets: Target[]) {
       if (!markRunning(task, target.id)) continue
       try {
         /*
-          上次见过的上游 SHA 从历史里读——core 不认识数据库。
+          上次见过的上游 SHA 从库里读（`upstream_baselines` / `repo_state`）——
+          core 不认识数据库。
           没有它，「作者 force push 改写了历史」是判不出来的。
 
-          状态与流水的写入都在 `syncRepo` 里（唯一入口，见 docs/软件定位.md §2）；
+          状态的写入在 `syncRepo` 里（唯一入口，见 docs/软件定位.md §2）；
           这里只负责「这一行轮到它了」与「它跑完 / 失败了」。
         */
         const report = await syncRepo(db, target, { label: 'check' })
@@ -430,8 +430,6 @@ async function runCheck(db: DB, task: Task, targets: Target[]) {
     { cancelled: task.cancelRequested },
   )
   clearStatusCache()
-  // 历史只被用来「读最近一个事实」，给表加个上限（否则它会一直长）
-  pruneUpdateChecks(db)
 }
 
 async function runApply(db: DB, task: Task, targets: Target[]) {
@@ -448,7 +446,7 @@ async function runApply(db: DB, task: Task, targets: Target[]) {
     try {
       /*
         **服务端也复查一次判决**（前端禁掉勾选只是建议，直接打这个接口绕得过去）。
-        判决早就落在 `update_checks.detail` 里，读它不用多跑任何 git 命令。
+        判决早就落在 `repo_state` 里，读它不用多跑任何 git 命令。
         这一步拦的是「作者 force push 改写了历史」与「作者删库重建」——
         它们的表象恰恰是 `behind`，只看状态是拦不住的。
       */
@@ -463,7 +461,7 @@ async function runApply(db: DB, task: Task, targets: Target[]) {
           summary: `跳过：${refuse}`,
         })
         summary.skipped += 1
-        // **不写 update_checks**：这一步没联网、没读到任何新事实。
+        // **不写 repo_state**：这一步没联网、没读到任何新事实。
         // 写一行会把「上次检查」的时间与状态换成一次并没发生过的检查。
         continue
       }
@@ -566,7 +564,6 @@ async function runApply(db: DB, task: Task, targets: Target[]) {
 
   finish(task, summary, { cancelled: task.cancelRequested })
   clearStatusCache()
-  pruneUpdateChecks(db)
 }
 
 /**

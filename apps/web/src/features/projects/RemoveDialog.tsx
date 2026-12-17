@@ -7,14 +7,15 @@ import { ApiError } from '@/lib/api'
 import { useRemoveProject } from './queries'
 
 /**
- * 「移出清单」的确认弹窗。
+ * 「移到回收站」的确认弹窗（原来的「移出清单」）。
  *
- * 它删的**只是清单里这一条记录**，磁盘上的仓库与 git 历史一个字节都不动——
- * 这句话必须写在弹窗里，因为「删除」这个词在这里和一个真正的删除长得一样，
- * 而用户最怕的正是「它会不会把我的仓库删了」。
+ * 第 3 批起，移出清单不再是硬删：服务端把这一条快照进回收站（记录、标签、分类、
+ * 暂停 / 归档、检查状态与待确认改写告警都在），之后可以在设置 → 回收站里恢复。
+ * 磁盘上的仓库与 git 历史**从头到尾都不动**——这句话必须写在弹窗里，因为用户最怕的
+ * 正是「它会不会把我的仓库删了」；同时也要说「能恢复」，否则会以为记录就此没了。
  *
- * 形状交给 `ConfirmDialog`：标题措辞、`留下`/`移出清单` 的文案、危险色、忙碌态
- * 都只有一份（另一个「移出清单」在扫描弹窗里，用的是同一个组件）。
+ * 形状交给 `ConfirmDialog`：标题措辞、`留下`/`移到回收站` 的文案、危险色、忙碌态
+ * 都只有一份（扫描结果里的移除确认是 `ScanSection` 自己的那一份，用的是同一个组件）。
  */
 export function RemoveDialog({
   project,
@@ -26,32 +27,36 @@ export function RemoveDialog({
   /**
    * 移除成功之后的通知（打开清单页的批量选择集时要靠它回收已选项）。
    * 可选：扫描结果页那个调用点没有选择集，不需要传。
+   *
+   * 参数是 `{ id, trashId }`：`id` 用来回收勾选，`trashId` 给撤销条调
+   * `POST /trash/:id/restore`。
    */
-  onRemoved?: (id: number) => void
+  onRemoved?: (removed: { id: number; trashId: number }) => void
 }) {
   const remove = useRemoveProject()
   const [banner, setBanner] = useState<string | null>(null)
 
   return (
     <ConfirmDialog
-      title={`把 ${project.name} 移出清单？`}
+      title={`把 ${project.name} 移到回收站？`}
       description={
         <>
-          只删掉清单里这一条。磁盘上的{' '}
+          把清单里这一条移到回收站。磁盘上的{' '}
           <span className="font-mono text-[12px]">{project.path}</span>{' '}
-          和它的 git 历史都不动，你写的那段记录和标签关联会一起清掉。
+          和它的 git 历史都不动；你写的记录、标签关联与检查状态会一起带过去，之后可以在
+          设置 → 回收站里恢复。
         </>
       }
-      confirmText="移出清单"
+      confirmText="移到回收站"
       cancelText="留下"
       confirmIcon={<Trash2 size={14} aria-hidden />}
       danger
       loading={remove.isPending}
       onConfirm={() =>
         remove.mutate(project.id, {
-          onSuccess: () => {
+          onSuccess: (res) => {
             // 先回收选择集再关门：失败/取消时绝不能动选择集，成功才通知
-            onRemoved?.(project.id)
+            onRemoved?.({ id: project.id, trashId: res.trashId })
             onClose()
           },
           onError: (e) => setBanner(e instanceof ApiError ? e.message : '移除失败'),

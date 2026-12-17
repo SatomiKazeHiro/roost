@@ -13,7 +13,7 @@ import type { GitError, GitErrorKind } from './types.ts'
  *
  * 这里要防的那个**假结论**很具体：换路之后只更新了 `FETCH_HEAD`，而 `@{u}`、
  * `origin/main`、`--prune` 判「上游被删」全靠 `refs/remotes/origin/*` ——
- * 于是「fetch 成功了」但分析看到的是旧 refs，把「已是最新」写进 `update_checks`。
+ * 于是「fetch 成功了」但分析看到的是旧 refs，把「已是最新」写进 `repo_state`。
  * 所以每一次 fetch 都带**显式 refspec**（见 `FETCH_REFSPEC`）。
  *
  * 层级约定：core 碰不到数据库，所以「记住这个项目走通了哪条路」不在这里做——这里只把

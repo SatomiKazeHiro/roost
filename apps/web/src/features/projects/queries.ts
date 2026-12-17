@@ -6,11 +6,12 @@
  * feature ↔ feature 的边——`settings` / `updates` / `readme` 以前都得
  * import 这个文件才能干活。理由写在那两个文件各自的头部。
  */
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ProjectDetail, ProjectListItem } from '@git-nest/core'
 import { api } from '@/lib/api'
 import { useInvalidate } from '@/lib/invalidate'
 import { queryKeys, type ListParams } from '@/lib/queryKeys'
+import { dataKeys } from '@/features/data/queries'
 
 /**
  * 列表参数 → 线路上那串 query string。
@@ -87,11 +88,21 @@ export function useUpdateProject() {
   })
 }
 
+/**
+ * 移出清单。**第 3 批起这不是硬删**：服务端把整条项目（记录 / 标签 / 分类 / 暂停归档 /
+ * 检查状态 / 待确认改写告警）快照进回收站，返回 `{ removed: id, trashId }`；
+ * 磁盘上的仓库与 git 历史一个字节都不动。
+ */
 export function useRemoveProject() {
   const invalidate = useInvalidate()
+  const qc = useQueryClient()
   return useMutation({
-    mutationFn: (id: number) => api.del<{ removed: number }>(`/projects/${id}`),
-    onSuccess: invalidate,
+    mutationFn: (id: number) => api.del<{ removed: number; trashId: number }>(`/projects/${id}`),
+    onSuccess: () => {
+      invalidate()
+      // 移出清单现在会往回收站里多一条：设置里的「回收站（N）」与已打开的回收站列表都要跟上
+      void qc.invalidateQueries({ queryKey: dataKeys.trash })
+    },
   })
 }
 

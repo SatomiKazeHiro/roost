@@ -21,7 +21,6 @@ import { dirExists, toAbsolutePath } from '../lib/paths.ts'
 import { getRemoteUrl, clearStatusCache } from '../lib/git.ts'
 import { clearRepoState } from '../repos/repo-state.ts'
 import {
-  deleteProject,
   getProject,
   insertProject,
   listProjects,
@@ -29,6 +28,7 @@ import {
   setProjectFlags,
   updateProject,
 } from '../repos/projects.ts'
+import { moveProjectToTrash } from '../repos/trash.ts'
 import { createTag, listTags, setProjectTags, tagUsageCount, deleteTag } from '../repos/tags.ts'
 import {
   categoryByKey,
@@ -176,20 +176,27 @@ export const projectRoutes = (db: DB): FastifyPluginAsync => {
         25 分钟前联网查过」这种不成立的话，清单那一列也会继续显示旧仓库的 ↓N。
         所以真换了路径就把它清掉，下一次检查从头记。
 
-        历史流水（`update_checks`）不动：它只写不读，是日志不是当前值。
+        派生状态（`repo_state`、作用域基线、待确认告警）由 `clearRepoState` 一起清掉：
+        旧目录的结论与告警不能挂在换过目录的项目上。旧的检查流水表已删除。
       */
       if (repointed) clearRepoState(db, projectId)
       clearStatusCache()
       return { project: getProject(db, projectId) }
     })
 
-    /** 只移除管理记录，绝不动磁盘上的仓库。 */
+    /**
+     * 移出清单 = **移进回收站**（第 3 批）：整行快照（含标签/派生表/待确认告警）留在
+     * `project_trash`，可 `POST /api/trash/:id/restore` 恢复。
+     *
+     * **只动 DB，绝不动磁盘上的仓库**；恢复走 `routes/data.ts`（同一份 `repos/trash.ts`）。
+     */
     fastify.delete('/projects/:id', async (req) => {
       const { id } = req.params as { id: string }
       const projectId = idParamSchema.parse(id)
-      if (!deleteProject(db, projectId)) throw notFound('项目')
+      const moved = moveProjectToTrash(db, projectId)
+      if (!moved) throw notFound('项目')
       clearStatusCache()
-      return { removed: projectId }
+      return { removed: projectId, trashId: moved.trashId }
     })
 
     fastify.put('/projects/:id/tags', async (req) => {

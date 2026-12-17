@@ -114,35 +114,48 @@ describe('POST /api/updates/check', () => {
     expect(task.summary.behind).toBe(1)
   })
 
-  it('结果写进 update_checks 历史', async () => {
+  it('结果写进 repo_state（当前状态）', async () => {
     const { origin, clone } = makeOriginWithClone('history', 0)
     const id = await addProject('history', clone)
     commitIn(origin, '远程提交')
     await waitForTask((await startCheck([id])).json().id)
 
-    const row = db
-      .prepare('SELECT status, behind_count, detail FROM update_checks WHERE project_id = ?')
-      .get(id) as { status: string; behind_count: number; detail: string }
-    expect(row.status).toBe('behind')
-    expect(row.behind_count).toBe(1)
-
     /*
-      只断言**有人读**的东西。`detail` 里现在只剩三个键：`verdict` / `canPull`
-      （清单页的 attention 与服务端「别拉」兜底闸都要它们）与 `upstreamSha`
-      （下次检查判「作者改写历史」的基线）。
-      原来这里还断言了 `incoming`——那是提交数，`behind_count` 这一列已经有了，
-      写进 JSON 也没人读，所以那个字段删掉了：这条断言跟着改成「它确实不在了」，
-      免得哪天有人顺手又把它加回来。
+      检查结果只落一处：`repo_state`（一个仓库一行，当前值）。
+      以前还另写一张只写不读的检查流水表，第 3 批已删除——这里断言
+      「界面上真会读的东西」都在这张表里：状态/差异/判决/可拉/上游 SHA/要拉进来的
+      提交，以及「列表页要看到的最后检查时间」。
     */
-    const detail = JSON.parse(row.detail) as Record<string, unknown>
-    expect(detail.verdict).toBe('safe')
-    expect(detail.canPull).toBe(true)
-    expect(detail.incoming).toBeUndefined()
+    const row = db
+      .prepare(
+        `SELECT checked_at, status, ahead, behind, verdict, can_pull, upstream_sha, incoming
+         FROM repo_state WHERE project_id = ?`,
+      )
+      .get(id) as {
+      checked_at: string
+      status: string
+      ahead: number
+      behind: number
+      verdict: string | null
+      can_pull: number
+      upstream_sha: string | null
+      incoming: string
+    }
+    expect(row.status).toBe('behind')
+    expect(row.behind).toBe(1)
+    expect(row.verdict).toBe('safe')
+    expect(row.can_pull).toBe(1)
+    expect(row.upstream_sha).toMatch(/^[0-9a-f]{40}$/)
+    expect(JSON.parse(row.incoming)).toEqual([
+      expect.objectContaining({ subject: '远程提交' }),
+    ])
 
     // 列表页要能看到「最后检查时间」
     const list = await app.inject({ method: 'GET', url: '/api/projects' })
     const project = list.json().projects.find((p: { id: number }) => p.id === id)
     expect(project.latestCheck.status).toBe('behind')
+    expect(project.latestCheck.checkedAt).toBe(row.checked_at)
+    expect(project.latestCheck.incoming[0]).toMatchObject({ subject: '远程提交' })
   })
 
   it('已是最新 → up_to_date', async () => {
@@ -577,16 +590,17 @@ describe('POST /api/updates/apply', () => {
   })
 
   /*
-    一次**跳过**的 pull 不该在 `update_checks` 里留行。
+    一次**跳过**的 pull 不该改动检查状态。
 
-    它曾经留：`PullResult.status` 是**闸门原因**，而 `'diverged'` / `'ahead'` 同时属于
-    `REMOTE_CHECK_STATUSES`，于是这一行被当成「最近一次合格检查」——ahead/behind 与判决
-    一起被写成 null，清单上「上次检查 = 刚刚」却显示「待检查」。
+    它曾经会改：`PullResult.status` 是**闸门原因**，而 `'diverged'` / `'ahead'` 同时属于
+    `REMOTE_CHECK_STATUSES`，于是这次跳过被当成「最近一次合格检查」写进去——ahead/behind
+    与判决一起被写成 null，清单上「上次检查 = 刚刚」却显示「待检查」。
 
+    现在状态只有 `repo_state` 一张表，跳过既不动结论、也不动 `checked_at` / `attempt_at`。
     用「已分叉」这个场景，因为它的 status 正好落在那个集合里；dirty 落不进去，
     用它测不出这个洞。
   */
-  it('跳过时不写检查历史（skip 的 status 不是远程结论）', async () => {
+  it('跳过时不改 repo_state（skip 的 status 不是远程结论）', async () => {
     const { origin, clone } = makeOriginWithClone('apply-skip-nowrite', 0)
     const id = await addProject('apply-skip-nowrite', clone)
     commitIn(clone, '本地提交')

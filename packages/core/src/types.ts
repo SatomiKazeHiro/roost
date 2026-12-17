@@ -183,7 +183,7 @@ export interface UpdateRecommendation {
 
 /**
  * 各判决的固定说法。放在这里（而不是只在 `recommend.ts` 里）是因为
- * **结论要落库、之后要能原样重建**：`update_checks.detail` 只存 `verdict` 这个短码，
+ * **结论要落库、之后要能原样重建**：`repo_state` 只存 `verdict` / `can_pull` 这些短码/布尔，
  * 清单页读出来之后需要用它拼回完整的话。两处各写一份必然飘开。
  */
 export const VERDICT_REASON: Record<UpdateVerdict, string> = {
@@ -249,14 +249,14 @@ export interface UpdateCheckSummary {
  *
  * 但那留下过一个真实的坑：用户看到「上次检查 42 分钟前 / 落后远程 ↓631」，
  * 而最近三次检查**全都失败**了（fetch 到 github 443 被重置）。界面上一片安静：
- * 失败的原因服务端早就存进了 `update_checks.detail.error`，却没有任何地方读它。
+ * 失败的原因服务端早就存进了 `repo_state.error`，却没有任何地方读它。
  * 于是「42 分钟前落后 631」是一个**没有近期依据**的旧结论，而用户无从知道「为什么」。
  *
  * 所以这一份是**另一个问题**的答案：「最近一次尝试是什么时候、成没成、没成是为什么」。
  * 界面上它只做一件事——给「上次检查」那一格挂一枚警示，并说清那个时间来自更早的一次成功。
  *
  * `error` 就是 core 的 `GitError`（含 `kind` / `message` / 可选 `raw`），
- * 原样从 `update_checks.detail` 里读回来，不在这里另写文案。
+ * 原样从 `repo_state.error` 里读回来，不在这里另写文案。
  */
 export interface LastUpdateAttempt {
   /** 这次尝试发生的时间（ISO） */
@@ -404,7 +404,7 @@ export type Attention = (typeof ATTENTION_VALUES)[number]
 
 /**
  * 每个 attention 值**是什么意思**。判据本身在服务端那条 SQL 里（`ATTENTION_SQL`，
- * 由 `update_checks.detail` 的 `verdict` / `canPull` 算出来），但「它们分别代表什么」
+ * 由 `repo_state` 的 `verdict` / `can_pull` 算出来），但「它们分别代表什么」
  * 得写在**取值旁边**：读 core 的人只看到上面那串短码，猜不出 `blocked` 和 `decide`
  * 差在哪，于是必须跑去读一条 SQL 字符串才知道。
  *

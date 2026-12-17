@@ -7,9 +7,12 @@ import { useUiStore } from '@/store/ui'
 /**
  * 左侧窄导航条（Sider）的接线。
  *
- * 它只有三类东西：页面菜单（现在只有「仓库」）、底部全局动作
- * （设置、主题占位）。过滤器**不在这里**——它是仓库页自己的控件，
+ * 它只有两类东西：页面菜单（现在只有「仓库」）、底部全局动作
+ * （命令日志、设置）。过滤器**不在这里**——它是仓库页自己的控件，
  * 住在 `Workspace` 的 split 里（那条边界写在组件注释里，这里钉行为）。
+ *
+ * 原来底部还有一枚禁用的「主题切换」占位按钮，已经删掉；下面钉住它不再出现，
+ * 以及原来靠 `/preview` 验证的「非仓库路由没有激活项」改用不存在的路径。
  */
 
 function renderSider(initialPath = '/') {
@@ -31,8 +34,8 @@ describe('Sider', () => {
     expect(item.getAttribute('aria-current')).toBe('page')
   })
 
-  it('非仓库路由（如图标预览页）没有激活项', () => {
-    renderSider('/preview')
+  it('非仓库路由没有激活项', () => {
+    renderSider('/nope')
     expect(screen.getByRole('button', { name: '仓库' }).getAttribute('aria-current')).toBeNull()
   })
 
@@ -48,9 +51,8 @@ describe('Sider', () => {
     expect(useUiStore.getState().commandsLogOpen).toBe(true)
   })
 
-  it('主题切换是占位：看得见但点不动', () => {
+  it('主题占位按钮已删：不再有那枚点了没反应的禁用按钮', () => {
     renderSider()
-    const theme = screen.getByRole('button', { name: /主题切换/ }) as HTMLButtonElement
-    expect(theme.disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: /主题/ })).toBeNull()
   })
 })

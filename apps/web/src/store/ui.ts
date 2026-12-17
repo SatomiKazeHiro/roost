@@ -62,6 +62,18 @@ interface UiState {
    * 住在 store 里，由组合根（`App.tsx`）唯一渲染一份，不在调用处各挂一个。
    */
   tasksOpen: boolean
+  /**
+   * 回收站弹窗开着吗。
+   *
+   * 和设置/任务中心一样是**全局弹窗**：入口有两个——设置 →「数据」里的回收站，
+   * 以及清单页移出项目后的撤销条。所以状态住在 store 里，由组合根（`App.tsx`）
+   * 唯一渲染一份。
+   *
+   * 打开它**不顺手关掉设置**：从设置里点进来，关掉回收站之后应该回到设置，
+   * 而不是把用户刚看到的那一页也弄丢。两个弹窗叠着时由 `Dialog` 的层级规则
+   * 只让最上面那个响应 Escape / Tab。
+   */
+  trashOpen: boolean
   /** 扫描目录弹窗开着吗。它原来是设置里的一段，现在是独立的一个 */
   scanOpen: boolean
   setQuery: (q: string) => void
@@ -101,6 +113,9 @@ interface UiState {
   openTasks: () => void
   /** 关闭任务中心；任务本身继续在服务端跑，不会被关掉 */
   closeTasks: () => void
+  /** 打开回收站（设置 → 数据 / 清单页的撤销条） */
+  openTrash: () => void
+  closeTrash: () => void
   /** 扫描目录弹窗。它原来住在设置里，现在是独立的一个（工具条那枚按钮直接开它） */
   openScan: () => void
   closeScan: () => void
@@ -123,6 +138,7 @@ export const useUiStore = create<UiState>((set) => ({
   settingsOpen: false,
   commandsLogOpen: false,
   tasksOpen: false,
+  trashOpen: false,
   scanOpen: false,
   filterPanelOpen: true,
   showArchived: false,
@@ -155,6 +171,8 @@ export const useUiStore = create<UiState>((set) => ({
   closeCommandsLog: () => set({ commandsLogOpen: false }),
   openTasks: () => set({ tasksOpen: true }),
   closeTasks: () => set({ tasksOpen: false }),
+  openTrash: () => set({ trashOpen: true }),
+  closeTrash: () => set({ trashOpen: false }),
   openScan: () => set({ scanOpen: true }),
   closeScan: () => set({ scanOpen: false }),
 }))

@@ -230,7 +230,7 @@
   width: 100%;
 }
 .sider-bottom {
-  /* 底部动作钉在条底：主题（占位）+ 设置 */
+  /* 底部动作钉在条底：命令日志 + 设置 */
   margin-top: auto;
 }
 .sider-item {
@@ -251,12 +251,6 @@
   background: var(--color-accent-wash);
   color: var(--color-accent-ink);
 }
-.sider-item:disabled {
-  /* 占位（主题）：看得见、点不动。颜色比 resting 再淡一档，读出「还没做」 */
-  color: var(--color-ink-3);
-  cursor: not-allowed;
-}
-
 /*
   清单页是**两列**：过滤面板 / 清单表 + 详情栏。
 

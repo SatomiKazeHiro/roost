@@ -374,8 +374,8 @@ export function ProjectRow({
           </button>
           <button
             onClick={onRemove}
-            title="移出清单"
-            aria-label={`移出清单 ${p.name}`}
+            title="移到回收站（可恢复；磁盘上的仓库不动）"
+            aria-label={`移到回收站 ${p.name}`}
             className="cursor-pointer rounded-[3px] p-1 text-ink-2 hover:bg-paper hover:text-signal-bad"
           >
             <Trash2 size={13} aria-hidden />

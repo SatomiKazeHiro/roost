@@ -2,6 +2,7 @@ import cors from '@fastify/cors'
 import Fastify from 'fastify'
 import { ZodError, z } from 'zod'
 import type { Scheduler } from '@git-nest/core/git'
+import { config } from './config.ts'
 import { openDatabase, type DB } from './db/index.ts'
 import { listActivities } from './lib/activity.ts'
 import { HttpError, toErrorBody } from './lib/errors.ts'
@@ -14,6 +15,7 @@ import { updateRoutes } from './routes/updates.ts'
 import { settingsRoutes } from './routes/settings.ts'
 import { scanRoutes } from './routes/scan.ts'
 import { diagnosticsRoutes } from './routes/diagnostics.ts'
+import { dataRoutes } from './routes/data.ts'
 import { imageRoutes } from './routes/image.ts'
 
  interface AppOptions {
@@ -25,6 +27,11 @@ import { imageRoutes } from './routes/image.ts'
   imageFetch?: typeof fetch
   /** 图片代理的缓存目录（测试注入用） */
   imageCacheDir?: string
+  /**
+   * 导出文件目录（测试注入临时目录用；默认 `config.exportsDir`，即数据库同目录的
+   * `exports/`）。测试**必须**注入临时目录，绝不能把用例的导出写进仓库的 `data/`。
+   */
+  exportsDir?: string
   /** 进度流的心跳间隔（测试注入用：默认 25 秒没法在用例里等） */
   sseHeartbeatMs?: number
   /**
@@ -152,6 +159,9 @@ export function buildApp(options: AppOptions = {}) {
   app.register(settingsRoutes(db), { prefix: '/api' })
   app.register(scanRoutes(db), { prefix: '/api' })
   app.register(diagnosticsRoutes(db), { prefix: '/api' })
+  app.register(dataRoutes(db, { exportsDir: options.exportsDir ?? config.exportsDir }), {
+    prefix: '/api',
+  })
   app.register(imageRoutes(db, { fetchImpl: options.imageFetch, cacheDir: options.imageCacheDir }), {
     prefix: '/api',
   })

@@ -55,7 +55,7 @@ export interface LogOptions extends Partial<RunOptions> {
   branch?: string
   /**
    * 上次检查时上游指向的 SHA，用来判「作者有没有改写历史」。
-   * 由调用方从 `update_checks` 历史里读出来传进来——core 不知道数据库。
+   * 由调用方从 `repo_state` / 作用域基线里读出来传进来——core 不知道数据库。
    */
   lastUpstreamSha?: string | null
   /** 数据库里按作用域存的基线（由 server 传入；core 不认识数据库） */

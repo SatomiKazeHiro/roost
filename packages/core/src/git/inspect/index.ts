@@ -50,7 +50,7 @@ export interface ReadStatusOptions extends InspectOptions {
   scheduler?: Scheduler
   profile?: StatusProfile
   /**
-   * 上次检查时上游指向的 SHA（来自 `update_checks`）。
+   * 上次检查时上游指向的 SHA（来自 `repo_state.upstream_sha` / 作用域基线）。
    * **只有 full 档用得上**：它是判「作者 force push 改写了历史」的唯一依据。
    * core 不认识数据库，所以这个事实必须由调用方提供。
    */

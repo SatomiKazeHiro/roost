@@ -34,6 +34,12 @@ export function ScanSection() {
   const [depth, setDepth] = useState(1)
   const [result, setResult] = useState<ScanResponse | null>(null)
   const [banner, setBanner] = useState<string | null>(null)
+  /*
+    移除成功用的提示与错误分开走：`banner` 是错误（ErrorNote 红条），这里是一条
+    `role="status"` 的成功提示。它**不会被紧接着的重扫清掉**——旧实现把成功句塞进
+    `banner`，而重扫成功会把 `banner` 置空，用户根本看不到「已移到回收站」。
+  */
+  const [notice, setNotice] = useState<string | null>(null)
   const [removing, setRemoving] = useState<ScannedRepoWithProject | null>(null)
   /*
     每扫成功一次就 +1，用它当 `ScanResults` 的 key：**换一次结果就是换一个组件实例**，
@@ -51,9 +57,14 @@ export function ScanSection() {
     )
   }
 
-  const runScan = (target: string, remember = false) => {
+  /**
+   * 扫描。`keepNotice` 只给「移除后重扫」用：那次重扫是为了让置灰状态跟上，
+   * 不该顺手把刚说出口的「已移到回收站」擦掉。
+   */
+  const runScan = (target: string, remember = false, keepNotice = false) => {
     const value = target.trim()
     if (!value) return
+    if (!keepNotice) setNotice(null)
     scan.mutate(
       { dir: value, depth, remember },
       {
@@ -175,6 +186,17 @@ export function ScanSection() {
         </div>
       ) : null}
 
+      {notice ? (
+        <div className="mt-3">
+          <p
+            role="status"
+            className="border-l-2 border-signal-ok bg-panel px-3 py-2 text-[13px] text-ink-2"
+          >
+            {notice}
+          </p>
+        </div>
+      ) : null}
+
       {result ? (
         <ScanResults
           key={scanSeq}
@@ -193,10 +215,13 @@ export function ScanSection() {
           onConfirm={() => {
             removeProject.mutate(removing.projectId!, {
               onSuccess: () => {
-                setBanner(`已把 ${removing.name} 移出清单（磁盘上的仓库没动）`)
+                setBanner(null)
+                setNotice(
+                  `已把 ${removing.name} 移到回收站（可在设置 → 回收站恢复；磁盘仓库没动）`,
+                )
                 setRemoving(null)
                 // 重新扫一遍，让置灰状态跟上
-                runScan(result?.dir ?? dir)
+                runScan(result?.dir ?? dir, false, true)
               },
               onError: (e) =>
                 setBanner(e instanceof ApiError ? e.message : '移除失败'),
@@ -208,7 +233,10 @@ export function ScanSection() {
   )
 }
 
-/** 扫描区里也能「移除管理」——只删记录，不动磁盘。 */
+/**
+ * 扫描区里也能「移到回收站」——只把清单里那一条挪进回收站，磁盘与 git 历史都不动。
+ * 文案与 `features/projects/RemoveDialog` 保持一致（同一个动作不能两处说法不同）。
+ */
 function RemoveDialog({
   repo,
   busy,
@@ -226,15 +254,15 @@ function RemoveDialog({
   */
   return (
     <ConfirmDialog
-      title={`把 ${repo.name} 移出清单？`}
+      title={`把 ${repo.name} 移到回收站？`}
       description={
         <>
-          只删掉清单里这一条。磁盘上的{' '}
-          <span className="font-mono text-[12px]">{repo.dir}</span> 和它的 git 历史都不动，
-          你写的那段记录与标签关联会一起清掉。
+          把清单里这一条移到回收站。磁盘上的{' '}
+          <span className="font-mono text-[12px]">{repo.dir}</span> 和它的 git 历史都不动；
+          你写的记录、标签关联与检查状态会一起带过去，之后可以在设置 → 回收站里恢复。
         </>
       }
-      confirmText="移出清单"
+      confirmText="移到回收站"
       cancelText="留下"
       confirmIcon={<Trash2 size={14} aria-hidden />}
       danger

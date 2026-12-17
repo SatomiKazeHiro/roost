@@ -260,6 +260,7 @@ beforeEach(() => {
   useUiStore.setState({
     tasksOpen: false,
     scanOpen: false,
+    trashOpen: false,
     formOpen: false,
     editingId: null,
     showArchived: false,
@@ -864,10 +865,10 @@ describe('选择集跨筛选保留与清理', () => {
   })
 })
 
-// ── 移出清单后回收选择集 ────────────────────────────────────────────────────
+// ── 移到回收站：回收选择集、撤销条 ──────────────────────────────────────────
 
-describe('移出清单后回收选择集', () => {
-  it('移出成功后从选择集删掉；剩下的已选项保持勾选', async () => {
+describe('移到回收站：回收选择集与撤销条', () => {
+  it('移出成功后从选择集删掉、亮出撤销条；剩下的已选项保持勾选', async () => {
     const rows: ProjectListItem[] = [
       project(1, 'alpha'),
       project(2, 'beta'),
@@ -879,7 +880,7 @@ describe('移出清单后回收选择集', () => {
         const id = Number(params.id)
         const at = rows.findIndex((r) => r.id === id)
         if (at >= 0) rows.splice(at, 1)
-        return HttpResponse.json({ removed: 1 })
+        return HttpResponse.json({ removed: id, trashId: 900 + id })
       }),
     )
 
@@ -888,12 +889,23 @@ describe('移出清单后回收选择集', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '全选当前可更新的仓库' }))
     await waitFor(() => expect(screen.getByText('已选 3 个')).toBeTruthy())
 
-    fireEvent.click(screen.getByRole('button', { name: '移出清单 alpha' }))
+    fireEvent.click(screen.getByRole('button', { name: '移到回收站 alpha' }))
     await screen.findByRole('dialog')
-    expect(screen.getByRole('dialog').textContent).toContain('把 alpha 移出清单？')
-    fireEvent.click(screen.getByRole('button', { name: '移出清单' }))
+    // 弹窗终于改为「移到回收站」：说清可恢复、磁盘与历史不动，不再说记录被清掉
+    const dialogText = screen.getByRole('dialog').textContent ?? ''
+    expect(dialogText).toContain('把 alpha 移到回收站？')
+    expect(dialogText).toContain('磁盘上的')
+    expect(dialogText).toContain('恢复')
+    expect(dialogText).not.toContain('一起清掉')
+    fireEvent.click(screen.getByRole('button', { name: '移到回收站' }))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    // 撤销条摆在表格上方：说明移到了哪里、可以撤销、可以去看回收站
+    const bar = await screen.findByTestId('undo-removal')
+    expect(bar.textContent).toContain('已把 alpha 移到回收站')
+    expect(bar.textContent).toContain('可恢复')
+    expect(screen.getByRole('button', { name: '撤销' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '打开回收站' })).toBeTruthy()
     // 已移出的 alpha 不能继续留在批量目标里：3 → 2
     await waitFor(() => expect(screen.getByText('已选 2 个')).toBeTruthy())
     await waitFor(() =>
@@ -922,14 +934,123 @@ describe('移出清单后回收选择集', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '全选当前可更新的仓库' }))
     await waitFor(() => expect(screen.getByText('已选 2 个')).toBeTruthy())
 
-    fireEvent.click(screen.getByRole('button', { name: '移出清单 alpha' }))
+    fireEvent.click(screen.getByRole('button', { name: '移到回收站 alpha' }))
     await screen.findByRole('dialog')
-    fireEvent.click(screen.getByRole('button', { name: '移出清单' }))
+    fireEvent.click(screen.getByRole('button', { name: '移到回收站' }))
 
     await waitFor(() => expect(screen.getByRole('dialog').textContent).toContain('移出不掉'))
     // 仍在弹窗里、没删成功：选择集不能被清掉
     expect(screen.getByRole('dialog')).toBeTruthy()
     expect(screen.getByText('已选 2 个')).toBeTruthy()
+    expect(screen.queryByTestId('undo-removal')).toBeNull()
+  })
+
+  it('撤销：POST /trash/:trashId/restore；成功后清掉撤销条，清单重取后项目回来', async () => {
+    const rows: ProjectListItem[] = [project(1, 'alpha'), project(2, 'beta')]
+    installListApi({ rows: () => rows })
+    const restoreIds: number[] = []
+    server.use(
+      http.delete('/api/projects/:id', ({ params }) => {
+        const id = Number(params.id)
+        const at = rows.findIndex((r) => r.id === id)
+        if (at >= 0) rows.splice(at, 1)
+        return HttpResponse.json({ removed: id, trashId: 42 })
+      }),
+      http.post('/api/trash/:id/restore', ({ params }) => {
+        restoreIds.push(Number(params.id))
+        rows.push(project(1, 'alpha'))
+        rows.sort((a, b) => a.id - b.id)
+        return HttpResponse.json({ project: { id: 1, name: 'alpha' } })
+      }),
+    )
+
+    renderProjectsPage()
+    await screen.findByRole('checkbox', { name: '选中 alpha' })
+    fireEvent.click(screen.getByRole('button', { name: '移到回收站 alpha' }))
+    await screen.findByRole('dialog')
+    fireEvent.click(screen.getByRole('button', { name: '移到回收站' }))
+    await screen.findByTestId('undo-removal')
+    // 先等清单重取完（alpha 的行没了），再点撤销
+    await waitFor(() => expect(screen.queryByRole('checkbox', { name: '选中 alpha' })).toBeNull())
+
+    fireEvent.click(screen.getByRole('button', { name: '撤销' }))
+
+    await waitFor(() => expect(restoreIds).toEqual([42]))
+    await waitFor(() => expect(screen.queryByTestId('undo-removal')).toBeNull())
+    // 失效查询（useInvalidate）让清单重取：alpha 又回到列表里
+    expect(await screen.findByRole('checkbox', { name: '选中 alpha' })).toBeTruthy()
+    expect(screen.getByText('beta')).toBeTruthy()
+  })
+
+  it('撤销失败：原因可见、撤销条留着可重试；不冒充恢复成功', async () => {
+    const rows: ProjectListItem[] = [project(1, 'alpha')]
+    installListApi({ rows: () => rows })
+    server.use(
+      http.delete('/api/projects/:id', ({ params }) => {
+        const id = Number(params.id)
+        const at = rows.findIndex((r) => r.id === id)
+        if (at >= 0) rows.splice(at, 1)
+        return HttpResponse.json({ removed: id, trashId: 7 })
+      }),
+      http.post('/api/trash/:id/restore', () =>
+        HttpResponse.json(
+          { code: 'conflict', message: '这个路径已经在清单里了：D:/repos/alpha' },
+          { status: 409 },
+        ),
+      ),
+    )
+
+    renderProjectsPage()
+    await screen.findByRole('checkbox', { name: '选中 alpha' })
+    fireEvent.click(screen.getByRole('button', { name: '移到回收站 alpha' }))
+    await screen.findByRole('dialog')
+    fireEvent.click(screen.getByRole('button', { name: '移到回收站' }))
+    await screen.findByTestId('undo-removal')
+
+    fireEvent.click(screen.getByRole('button', { name: '撤销' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('撤销失败：这个路径已经在清单里了：D:/repos/alpha')
+    expect(screen.getByTestId('undo-removal')).toBeTruthy()
+    await waitFor(() =>
+      expect((screen.getByRole('button', { name: '撤销' }) as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    )
+  })
+
+  it('撤销条：「打开回收站」打开全局弹窗；「关闭」收起条子且不发写请求', async () => {
+    const rows: ProjectListItem[] = [project(1, 'alpha')]
+    installListApi({ rows: () => rows })
+    let restores = 0
+    server.use(
+      http.delete('/api/projects/:id', ({ params }) => {
+        const id = Number(params.id)
+        const at = rows.findIndex((r) => r.id === id)
+        if (at >= 0) rows.splice(at, 1)
+        return HttpResponse.json({ removed: id, trashId: 3 })
+      }),
+      http.post('/api/trash/:id/restore', () => {
+        restores += 1
+        return HttpResponse.json({ project: { id: 1 } })
+      }),
+    )
+
+    renderProjectsPage()
+    await screen.findByRole('checkbox', { name: '选中 alpha' })
+    fireEvent.click(screen.getByRole('button', { name: '移到回收站 alpha' }))
+    await screen.findByRole('dialog')
+    fireEvent.click(screen.getByRole('button', { name: '移到回收站' }))
+    await screen.findByTestId('undo-removal')
+
+    fireEvent.click(screen.getByRole('button', { name: '打开回收站' }))
+    expect(useUiStore.getState().trashOpen).toBe(true)
+    // 只是打开回收站看一眼，撤销条还在（关掉回收站回来仍可撤销）
+    expect(screen.getByTestId('undo-removal')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭撤销提示' }))
+    expect(screen.queryByTestId('undo-removal')).toBeNull()
+    expect(restores).toBe(0)
   })
 })
 

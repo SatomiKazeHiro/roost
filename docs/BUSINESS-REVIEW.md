@@ -420,6 +420,47 @@
    - 归档/暂停是每仓标志；归档项目仍可从详情链接/深链打开与确认改写告警，只是不参与批量。
    - 旧库升级：migration `009` 只追加 `project_flags` 表，旧项目默认未暂停、未归档；旧设置里的 `includeOwn` 键被忽略（不再读取/写入）；`isOwn` 数据保留。
 
+### 第 3 批落地：数据安全与交付（2026-12-18）
+
+> **范围**：§8「第 3 批」除 **WAL 安全备份** 与 **改动前自动备份**（用户明确排除，留待后续）之外的全部条目：导出/导入（JSON/Markdown）、回收站/撤销、schema 指纹、单实例、修 `lib.rs`/文档的错误安装路径、清理无消费者项（`update_checks`、主题占位、`/preview`）。便携版仍是当前交付，`desktop:build`/bundle 入口保留不启用。
+
+1. **移出清单 = 移到回收站（可撤销、可恢复、可彻底删除）**
+   - 新表 `project_trash`（migration `010_data_safety`）：快照项目行、`project_flags`、标签（含颜色）、`repo_state`、`upstream_baselines`、`rewrite_alerts` 原始行。删除 = 写快照后删项目（关联表级联清理）；磁盘仓库/git 历史始终不动。
+   - API：`DELETE /api/projects/:id` → `{removed, trashId}`；`GET /api/trash`；`POST /api/trash/:id/restore` → `{project}`（路径已在清单里 409）；`DELETE /api/trash/:id`。恢复沿用空闲原 id 或分配新 id；标签缺失按快照颜色补建；**待确认改写告警恢复后仍 pending，`/updates/apply` 闸继续拦住**（测试断言命中「待确认的改写告警」）；已确认告警保持 acknowledged。
+   - UI：移出后清单页亮出撤销条（`撤销` / `打开回收站` / 关闭；撤销失败可见），一次只保留最近一次移出；设置 → 数据里可打开回收站弹窗（列表、记录预览、恢复、彻底删除二次确认、空/错/加载态）；扫描弹窗与清单页移除文案统一为「移到回收站」，成功提示不再被重扫擦掉。
+2. **导出 / 导入（JSON + Markdown）**
+   - `POST /api/data/export {format}` 写到数据目录 `exports/`（`config.exportsDir`，可用 `GIT_NEST_EXPORTS_DIR` 覆盖；`buildApp({exportsDir})` 可注入），文件名 `git-nest-export-YYYYMMDD-HHmmss`，`wx` 不覆盖、同秒加序号、自动建目录；返回 `{format,path,dir,bytes,projects,categories,tags,exportedAt,schemaFingerprint}`（三个计数是数量）。
+   - JSON 顶层 `{format:'git-nest-export', version:1, exportedAt, schemaFingerprint, categories(仅自定义), tags, projects(按 id)}`；项目含全部用户字段 + 标签（含颜色），**不含** `repo_state`/基线/告警/回收站等派生状态。Markdown 供阅读/归档：开头写明「JSON 才是恢复用格式」，列分类/标签与每个项目的记录正文。
+   - `POST /api/data/import {data}`（10MB bodyLimit、zod 校验、项目上限 2000）：**只合并不覆盖、不删除**；路径按 `toAbsolutePath`+lower 归一，已有则跳过并记 `{path, reason:'已经在清单里（保留现有记录）'}`；批内重复同样跳过；**不要求目录存在**（换机器先恢复记录）；整批一个事务，失败整批回滚；幂等（同份文件再导入 → 全跳过）。
+   - 分类映射：同 key（含内置）→ 映射；同归一 label → 映射已有；否则 `createCategory`；非法/保留名 → 空串。标签：非法名字跳过、已有保留原色、缺失按快照色创建。响应 `{projectsCreated, projectsSkipped, categoriesCreated, tagsCreated, skipped, categoriesMapped, schemaFingerprint}`。
+   - 设置 → 「数据」组：导出 JSON / 导出 Markdown（结果路径可选中 + 打开所在目录）、导入 JSON（`file:` 读入、解析错误不发请求、摘要显示新增/跳过/新建与 skipped 原因、成功后失效清单/详情/状态/标签/分类/设置/README）、回收站入口、结构指纹（前 12 位 + 完整值 title + 迁移数；读不到/不一致如实标出）。
+3. **schema 指纹与启动校验**
+   - `db/schema.ts`：迁移 checksum = `sha256(id+'\n'+sql)`；总指纹 = `sha256(JSON.stringify([{id,checksum}]))`；`schema_meta` 记录 `migration_checksums` 与 `schema_fingerprint`。
+   - 启动**先验后迁**：已应用 id 不在当前迁移（旧程序打开新库）或已应用迁移 checksum 与当前 SQL 不一致 → `SchemaCompatibilityError`，`index.ts` 打「启动失败：…」并 exit 1（不甩堆栈、不按错结构继续）。旧库首次升级没有基线 → 以当前代码建基线，不误拦；只有待应用的新迁移 → 正常升级。`GET /api/schema` 返回 `{ok, fingerprint, migrations, applied, storedFingerprint}`；导出 JSON 带同一指纹。
+   - 用真实本地旧库的临时副本验证：升级到 10 条迁移、5 个项目保留、`project_trash` 建好、`update_checks` 删除、`ok=true`；源库未动。
+4. **单实例与安装路径文案**
+   - `tauri-plugin-single-instance`（2.5.5；Cargo.lock 仅新增该包依赖，无其它升降级）作为 Builder 第一个插件；第二实例回调把已有主窗口 `unminimize → show → set_focus`，失败只记日志；第二进程不建窗、不拉 sidecar、约百毫秒退出。
+   - 实测：第一实例最小化后启动第二实例 → 第二实例 137ms 内 exit 0；只剩一组 `git-nest` + `git-nest-server`（PID 未变）、`/api/health` 正常、主窗口 `IsIconic=false` 且成为前台窗口；无第二个 sidecar/窗口。
+   - `lib.rs` 数据根失败提示改为事实：便携版放可写位置；未来 NSIS 默认 `%LOCALAPPDATA%\git-nest\`（可写、不弹 UAC）；MSI 当前不交付、若启用需自行确认可写；删掉旧 `%LOCALAPPDATA%\Programs` 错误说法，并加测试断言。单实例锁按应用 `identifier`：便携版 / `desktop:dev` / 未来安装版共用同一把锁（README 已注明）。
+5. **清理无消费者项**
+   - `update_checks` 彻底移除：migration `001` 不再建该表，`010` 对旧库 `DROP TABLE IF EXISTS update_checks`；删除 `repos/updates.ts`；`sync`/`auto-fetch`/`updates` 的 record/prune 调用全清；测试改为断言 `repo_state`；`repos/updates.ts` 的只写流水不再增长。（`rg update_checks apps packages` 只剩迁移 010 与测试里「模拟旧表/断言已删」的引用。）
+   - 删 Sider 禁用的主题占位按钮与 `.sider-item:disabled` 样式；删 `/preview` 开发路由与 `PreviewPage.tsx`（访问 `/preview` 走兜底页）。图片代理与类型图标按计划保留、另行评估。
+   - 修正 `.gitignore`：`data/` → `/data/`。原来无前导斜杠会把任意层级的 `data` 目录都忽略——新加的 `apps/web/src/features/data/` 会悄悄进不了版本库（本轮实际踩到并修掉）。
+6. **文档**
+   - README 增补回收站/撤销、导出 JSON/Markdown 与导入、schema 指纹、单实例；明确 **WAL 安全备份 / 改动前自动备份尚未做**，手工备份仍请正常退出后整目录复制。
+   - DESIGN §13.5 改写为当前实现（回收站、导入导出、指纹、单实例与未做项）；`src-tauri/README`/`SIDECAR` 补单实例与安装路径事实。
+7. **验证**
+   - 新增服务端 `schema.test.ts`（15）、`trash.test.ts`（8）、`data-export-import.test.ts`（11）；更新 `api`/`updates`/`update-checks-history` 等。
+   - 新增/扩展 web：`DataSection`（10）、`TrashDialog`（11）、`RemoveDialog`（3）、`ScanSection`（1），扩展 `ProjectsPage.selection`（19）、`SettingsDialog`（13）、`Sider`（5）、`App`（6）、`ui`（2）。
+   - `pnpm typecheck` 三包通过；`pnpm test` **115 文件 / 1205 用例全绿**；`pnpm check:encoding`、相对链接、`git diff --check` 通过。
+   - `cargo check` / `cargo test`（11 passed）。便携版重建（99.5 MB）后做真实服务端 E2E（脚本调用真实 36379 API + 真实便携 exe）：新增 2 个项目（1 个带自定义分类/2 个标签/暂停/Markdown 记录/远程落后；1 个暂停+归档）→ `/api/schema` ok（10 条迁移，指纹 28f1f71d55bf…，与导出 JSON 一致）→ 导出 JSON/Markdown（写到 `git-nest-data/exports/`，JSON 含记录/标签/分类/暂停归档、无派生状态；Markdown 含「JSON 才是恢复用格式」与记录正文；同秒二次导出生成 `-2` 不覆盖）→ `DELETE` 移入回收站（详情 404、快照记录/标签/分类齐全）→ 恢复（原 id、记录/标签/分类/暂停全部回来）→ 再删后导入 JSON（新建 1、跳过已存在 1、记录/标签/分类/暂停一致；再次导入 0 新建/2 跳过）→ 清空回收站 → 启动第二实例（137ms 退出、仍只有 1 app + 1 sidecar、健康检查正常、日志出现第二次启动请求/聚焦）→ 原生关窗（`shutdown`、sidecar exit 0、窗口退出、无残留、DB 只有 `git-nest.db`、exports 3 个文件）。
+8. **边界与未做**
+   - **WAL 安全备份 / 改动前自动备份未做**（用户明确排除）：仍靠「正常退出后整目录复制（含 WAL/SHM）」；导出 JSON 不含派生状态（换机器恢复后项目初始为未检查），回收站不随导出迁移。
+   - 回收站不自动清理（留在 `git-nest-data` 里直到彻底删除）；恢复时若目录已不存在仍可恢复记录（详情会标「目录不在了」）；路径冲突 409。
+   - 导入非法 tag 名/超长名按「跳过」处理（不整批 422）；颜色不合法、结构错、超限则 422。导入会为将被跳过的项目也补建其合法标签（只增不覆盖）。
+   - 旧库升级走「无基线直接建基线」：如果未来出现「先写 checksums、又回头改旧迁移」的版本才可能被拦；当前发布序列无此情况。schema 指纹不替代备份。
+   - 单实例未测多 Windows 用户会话隔离、dev 形态第二实例、数据根不可写时的第二实例行为；NSIS/MSI 未实测（当前不交付）。
+
 ---
 
 ## 9. 值得保留的设计（不要回退）

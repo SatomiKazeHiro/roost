@@ -5,7 +5,6 @@ import {
   readPendingAlert,
   writeRepoState,
 } from '../repos/repo-state.ts'
-import { recordUpdateCheck } from '../repos/updates.ts'
 import type { UpstreamBaseline } from '@git-nest/core/git'
 
 /**
@@ -19,16 +18,13 @@ import type { UpstreamBaseline } from '@git-nest/core/git'
  * ```
  *
  * 检查、顶部刷新、定时同步、单仓库重试**都是它的触发器**，不是它的替代品。
- * 以前这些调用点各自 `analyze()` + `recordUpdateCheck()`（更新那条路更是一份
- * 独立实现），于是同一个事实有了第二、第三种读法——见定位文档 §10 第一行。
+ * 以前这些调用点各自 `analyze()` + 各自记一份流水（更新那条路更是一份独立实现），
+ * 于是同一个事实有了第二、第三种读法——见定位文档 §10 第一行。
  *
- * ## 它写两处，各自分工
+ * ## 它写哪里
  *
- * - `repo_state`（**当前值**，主体）：界面与后续判断都读它；
- * - `update_checks`（**流水**，旁路）：追加一行，只写不读。
- *
- * 两个都写、且都只在这一个函数里写——「谁改了这个仓库的状态」于是只有一个答案。
- * 流水将来要删就删，不影响任何读路径。
+ * 只写 `repo_state`（**当前值**，主体）：界面与后续判断都读它。旧的检查流水表
+ * （只写不读的派生物）已经删除——「谁改了这个仓库的状态」仍然只有一个答案。
  */
 export async function syncRepo(
   db: DB,
@@ -66,6 +62,5 @@ export async function syncRepo(
   writeRepoState(db, project.id, report, new Date().toISOString(), {
     ...(options.acknowledgeAlert ? { acknowledgeAlert: true } : {}),
   })
-  recordUpdateCheck(db, project.id, report)
   return report
 }

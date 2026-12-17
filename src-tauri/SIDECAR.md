@@ -323,6 +323,12 @@ EBWebView   logs   git-nest.db   git-nest.db-shm   git-nest.db-wal
   （从 `packages/core` 生成）、`GIT_NEST_DB`（`<数据根>/git-nest.db`，见 3.3）、
   `GIT_NEST_CORS`（按平台的 webview 来源）；排空子进程 stdout/stderr；
   `RunEvent::ExitRequested` 时杀掉子进程。
+- 单实例（`tauri-plugin-single-instance`，`lib.rs` 里**第一个注册**）：第二个进程在插件的
+  `setup` 里就退出了（早于应用 `setup`），**不建窗、不拉 sidecar**；已有实例把主窗口
+  `unminimize` → `show` → `set_focus`。所以同一用户会话里不会出现第二组
+  `git-nest.exe` + `git-nest-server.exe`，也不会有第二个 sidecar 去抢 36379。
+  判定按 `tauri.conf.json` 的 `identifier`（不是 exe 路径），细节与开发注意见
+  `README.md`「单实例」。
 - capability 里**没有**声明 shell 权限：拉起 sidecar 用的是 `tauri-plugin-shell` 的
   **Rust API**，不走前端 IPC，所以 ACL 管不到、也不需要开
   `shell:allow-execute`（最小权限）。将来若让前端自己 spawn，必须另加该权限。

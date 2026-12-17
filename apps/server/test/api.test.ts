@@ -310,13 +310,23 @@ describe('PATCH / DELETE /api/projects/:id', () => {
     })
   })
 
-  it('删除项目不会留下标签关联与检查历史', async () => {
-    // 标题原来写「备注与标签关联」，但只断言了 notes（审计指出：假绿）。
-    // 备注后来整个撤掉了，这里改成把两种会级联的子行真的造出来 ——
-    // 空表上的 COUNT(*) = 0 说明不了任何事。
+  it('移出清单：关联表清空、回收站留下完整快照、磁盘不动', async () => {
+    // 第 3 批起，DELETE 不再硬删：项目移进回收站（可恢复）。要钉住的是两件事：
+    // 1. **关联行真的被清掉**（project_tags / project_flags / repo_state /
+    //    upstream_baselines / rewrite_alerts 都不留孤儿行）；
+    // 2. **快照真的把它们接住了**（否则恢复回来就丢标签/告警）。
+    // 空表上的 COUNT(*) = 0 说明不了任何事，所以先把每张关联表都造出真实行。
     const created = await makeProject('temporary')
     const id = created.json().project.id
 
+    // 标签带颜色：给「快照保留颜色」这条留证据
+    const tagRes = await app.inject({
+      method: 'POST',
+      url: '/api/tags',
+      headers: json,
+      payload: { name: '要删的标签', color: '#14506E' },
+    })
+    expect(tagRes.statusCode).toBe(201)
     const tagged = await app.inject({
       method: 'PUT',
       url: `/api/projects/${id}/tags`,
@@ -324,31 +334,79 @@ describe('PATCH / DELETE /api/projects/:id', () => {
       payload: { tagNames: ['要删的标签'] },
     })
     expect(tagged.statusCode).toBe(200)
-    db.prepare(
-      `INSERT INTO update_checks (project_id, checked_at, status, ahead_count, behind_count, detail)
-       VALUES (?, ?, ?, ?, ?, NULL)`,
-    ).run(id, new Date().toISOString(), 'behind', 0, 1)
 
-    // 先确认两张表真的有行（否则下面的 0 是空的 0）
+    const at = new Date().toISOString()
+    const sha = 'a'.repeat(40)
+    db.prepare(
+      `INSERT INTO repo_state
+         (project_id, checked_at, status, ahead, behind, verdict, can_pull,
+          upstream_sha, incoming, attempt_at, attempt_status, error)
+       VALUES (?, ?, 'behind', 0, 3, 'rewritten', 0, ?, '[]', ?, 'behind', NULL)`,
+    ).run(id, at, sha, at)
+    db.prepare(
+      `INSERT INTO upstream_baselines (project_id, remote, upstream_ref, sha, updated_at)
+       VALUES (?, 'origin', 'refs/heads/main', ?, ?)`,
+    ).run(id, sha, at)
+    db.prepare(
+      `INSERT INTO rewrite_alerts
+         (project_id, remote, upstream_ref, baseline_sha, observed_sha, verdict, detected_at,
+          acknowledged_at, acknowledged_sha)
+       VALUES (?, 'origin', 'refs/heads/main', ?, ?, 'rewritten', ?, NULL, NULL)`,
+    ).run(id, sha, 'b'.repeat(40), at)
+    db.prepare(
+      `INSERT INTO project_flags (project_id, paused, archived, updated_at) VALUES (?, 1, 0, ?)`,
+    ).run(id, at)
+
     const countOf = (table: string) =>
       (db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE project_id = ?`).get(id) as { n: number })
         .n
-    expect(countOf('project_tags')).toBe(1)
-    expect(countOf('update_checks')).toBe(1)
+    for (const table of ['project_tags', 'project_flags', 'repo_state', 'upstream_baselines', 'rewrite_alerts']) {
+      expect(countOf(table), `${table} 先得有真实行（否则清空断言是空的）`).toBe(1)
+    }
 
     const res = await app.inject({ method: 'DELETE', url: `/api/projects/${id}` })
     expect(res.statusCode).toBe(200)
+    const body = res.json() as { removed: number; trashId: number }
+    expect(body).toMatchObject({ removed: id, trashId: expect.any(Number) })
     expect((await app.inject({ method: 'GET', url: `/api/projects/${id}` })).statusCode).toBe(404)
+    const list = await app.inject({ method: 'GET', url: '/api/projects?includeArchived=1' })
+    expect(list.json().projects.some((p: { id: number }) => p.id === id)).toBe(false)
 
-    for (const table of ['project_tags', 'update_checks']) {
+    for (const table of ['project_tags', 'project_flags', 'repo_state', 'upstream_baselines', 'rewrite_alerts']) {
       expect(countOf(table), `${table} 不该留下孤儿行`).toBe(0)
     }
-    // 标签本身留着（可能还有别的项目在用）
+
+    // 快照把「恢复时要还回去的东西」都接住了
+    const snapshot = db
+      .prepare('SELECT * FROM project_trash WHERE id = ?')
+      .get(body.trashId) as Record<string, unknown>
+    expect(snapshot).toMatchObject({
+      original_id: id,
+      name: 'temporary',
+      paused: 1,
+      archived: 0,
+    })
+    expect(JSON.parse(snapshot.tags_json as string)).toEqual([
+      { name: '要删的标签', color: '#14506E' },
+    ])
+    const repoState = JSON.parse(snapshot.repo_state_json as string) as Record<string, unknown>
+    expect(repoState).toMatchObject({ project_id: id, status: 'behind', behind: 3, verdict: 'rewritten' })
+    expect(JSON.parse(snapshot.baseline_json as string)).toMatchObject({
+      project_id: id,
+      remote: 'origin',
+      sha,
+    })
+    expect(JSON.parse(snapshot.alert_json as string)).toMatchObject({
+      project_id: id,
+      verdict: 'rewritten',
+      acknowledged_at: null,
+    })
+
+    // 标签本身留着（可能还有别的项目在用）；磁盘目录仍在：移出清单只动 DB
     const tagLeft = db.prepare('SELECT COUNT(*) AS n FROM tags WHERE name = ?').get('要删的标签') as {
       n: number
     }
     expect(tagLeft.n).toBe(1)
-    // 磁盘目录仍在：删除只动 DB
     expect(fs.existsSync(path.join(repoDir, 'temporary'))).toBe(true)
   })
 
@@ -441,7 +499,7 @@ describe('latestCheck 只能由成功的远程检查提供', () => {
  * 上面那组钉的是后一半（失败记录不许刷新新鲜度）。这里钉的是前一半：
  * 用户遇到过的真实困惑是——一边写着「上次检查 42 分钟前 / 落后远程 ↓631」，
  * 一边最近三次检查全都失败（fetch 到 github 443 被重置），界面上一个字都不说。
- * 失败原因早就落在 `update_checks.detail.error` 里了，只是没有任何地方读它。
+ * 失败原因早就落在 `repo_state.error` 里了，只是没有任何地方读它。
  *
  * 所以两条路（列表与详情）都要带上 `lastAttempt`，而 `latestCheck` 仍然指向
  * **上一次成功**那条。这是个真不变量：只钉一半的话，「拿失败那次去刷新

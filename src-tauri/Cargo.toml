@@ -21,6 +21,10 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 # Tauri v2 核心。default features 里包含 wry webview 与系统 webview 绑定。
 tauri = { version = "2", features = [] }
+# 单实例：同一 Windows 用户会话里只允许一个壳在跑。第二个进程把参数/工作目录交给
+# 已有实例后立刻退出（不建窗、不拉 sidecar），已有实例收到后把主窗口显示并聚焦。
+# 在 lib.rs 里**第一个注册**（插件按注册顺序初始化，第二个实例必须在应用 setup 之前退出）。
+tauri-plugin-single-instance = "2"
 # Tauri v2 的插件式 shell：v2 把 v1 的 allowlist 换成了插件 + ACL 权限，
 # 拉起 sidecar 走的就是这个插件的 Rust API（见 src/lib.rs）。
 tauri-plugin-shell = "2"

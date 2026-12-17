@@ -2,6 +2,7 @@ import { Dialog } from '@/components/Dialog'
 import { useUiStore } from '@/store/ui'
 import { CategorySection } from './CategorySection'
 import { CommandsSection } from './CommandsSection'
+import { DataSection } from './DataSection'
 import { GitSection } from './GitSection'
 import { NumberField, SettingGroup, SettingRow } from './SettingRow'
 import { TagSection } from './TagSection'
@@ -11,11 +12,14 @@ import { useSaveSettings, useSettings } from './queries'
  * 设置。**只有这一个界面**——原来它是一整页（`/settings`），现在是一个弹窗：
  * 在清单页改个数字不该离开你正在看的东西。旧路由已经删掉。
  *
- * 分区**按「这个设置能对你机器做什么」分**，只有两组，各说各话：
+ * 分区**按「这个设置能对你机器做什么」分**，只有三组，各说各话：
  *
  * 1. 清单：怎么整理这张表（分类、标签、导入前确认）。只写本机 SQLite。
  * 2. 联网检查与更新：什么时候联网、动什么文件。自动做的事必须留痕——
  *    跑过的命令在左侧导航条的「命令日志」里查，那是排查工具，不住在这里。
+ * 3. 数据：记录 / 标签 / 分类的导出与导入、回收站入口、数据库结构指纹。
+ *    只读本机数据库与数据目录下的 `exports/`，不联网、不动任何仓库；
+ *    导出**不含派生状态**（检查结论 / 回收站），导入不覆盖已有项目。
  *
  * 每组内部的排版只有两种行：**单控件行**（左文字右控件，SettingRow）与
  * **通栏块**（名单/表单，自己带标题）。每行归一类——「有什么塞什么」
@@ -71,6 +75,13 @@ export function SettingsDialog() {
           <GitSection />
           <CommandsSection />
         </SettingGroup>
+
+        {/*
+          「数据」这一组自己带 `SettingGroup`（说明跨导出 / 导入 / 回收站三行，
+          放在组说明里比拆到每一行更清楚）。它和上面两组一样只碰本机——
+          导出写到数据目录的 `exports/`，不联网、不动仓库。
+        */}
+        <DataSection />
       </div>
     </Dialog>
   )

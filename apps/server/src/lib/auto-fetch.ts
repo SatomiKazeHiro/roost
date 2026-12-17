@@ -1,7 +1,6 @@
 import type { DB } from '../db/index.ts'
 import { readSettings } from './settings.ts'
 import { syncRepo } from './sync.ts'
-import { pruneUpdateChecks } from '../repos/updates.ts'
 import { startActivity } from './activity.ts'
 
 /**
@@ -15,8 +14,8 @@ import { startActivity } from './activity.ts'
  * - 不 pull、不快进、不写工作区——「绝不自动更新」那条不变量仍然成立
  * - 走 server 那一个 `Scheduler` 实例，所以同一个仓库不会和别的操作并发；
  *   跨仓库的并发上限就是设置页那个值（不再是自己一条条串行）
- * - 完全复用 `analyzeUpdates`（含错误归因），所以失败会照常记进 `update_checks`，
- *   和手动检查留下一样的痕迹
+ * - 完全复用 `syncRepo`（`analyze` + `writeRepoState`，含错误归因），所以失败会照常
+ *   记进 `repo_state` 的 attempt/error，和手动检查留下一样的痕迹
  *
  * **每次执行都记进命令日志**（`runner.ts` 的 `recentCommands`，label = `auto-fetch`）：
  * 一个会自己联网的程序，必须让人查得到它到底跑了什么。
@@ -196,7 +195,7 @@ async function doAutoFetch(db: DB): Promise<AutoFetchSummary> {
         const row = targets[index]
         if (!row) return
         try {
-          // 状态与流水都由 `syncRepo` 写（唯一入口）。label 进命令日志
+          // 状态由 `syncRepo` 写（唯一入口）。label 进命令日志
           // ——用户要能看出这些进程是谁起的。
           const report = await syncRepo(db, row, { label: 'auto-fetch' })
           /*
@@ -210,7 +209,7 @@ async function doAutoFetch(db: DB): Promise<AutoFetchSummary> {
           else if (REMOTE_CONCLUSIONS.has(report.status)) summary.checked += 1
           else summary.skipped += 1
         } catch {
-          // 单个仓库炸了不该中断整轮；错误本身已经记进日志与检查历史
+          // 单个仓库炸了不该中断整轮；错误本身已经记进日志与 repo_state
           summary.failed += 1
         }
         done += 1
@@ -218,9 +217,6 @@ async function doAutoFetch(db: DB): Promise<AutoFetchSummary> {
       }
     }
     await Promise.all(Array.from({ length: workerCount }, () => worker()))
-
-    // 这一轮又给每个仓库写了一行；给表加个上限，别让它无限长
-    pruneUpdateChecks(db)
 
     lastRun = summary
     return summary

@@ -29,6 +29,39 @@ Ctrl+C 或关窗退出时，Tauri 负责收掉 dev 子进程。
 只想在浏览器/API 层调试时，仍可单独 `pnpm dev`（打开 http://localhost:36378），但这不是主要开发方式。
 不要在 `desktop:dev` 运行时另开一个 `pnpm dev`（会抢 36378/36379，`strictPort` 直接报错）。
 
+### 单实例：第二次启动只把已有窗口叫出来
+
+同一 Windows 用户会话里只允许一个 git-nest 在跑（`tauri-plugin-single-instance`，`lib.rs` 里
+**第一个注册**的插件）：
+
+- 再次双击 `git-nest.exe`（或开始菜单快捷方式）：第二个进程**不建窗、不初始化日志、不拉
+  sidecar**，只把参数与工作目录交给已有实例，然后立刻退出；
+- 已有实例收到后把主窗口 `unminimize` → `show` → `set_focus`：最小化的窗口会还原并到前台；
+- 拿不到主窗口（比如用户刚好把窗关了）只记日志、不 panic——不会弹出第二个窗口，也不会
+  起第二个 sidecar。
+
+怎么确认它生效：看**已有实例**的 `<数据根>\logs\git-nest.log`：
+
+```
+收到第二个实例的启动请求（参数 …，工作目录 …）：显示并聚焦已有主窗口
+已把已有主窗口显示并聚焦
+```
+
+第二个实例自己不写日志（它没走到日志插件）；进程列表里应该始终只有一组
+`git-nest.exe` + `git-nest-server.exe`。
+
+**判定依据是 `tauri.conf.json` 的 `identifier`（`dev.git-nest.desktop`），不是 exe 路径**：
+
+- 同一用户会话内，便携版、`desktop:dev` 起的 debug 壳、未来的安装版**共享同一个单实例锁**，
+  即使 exe 在不同目录、版本不同也一样（没有开 `semver` feature）。
+- 所以开发时如果 `dist/git-nest-portable/git-nest.exe` 或安装版还开着，再跑 `pnpm desktop:dev`
+  会立刻退出并把那个窗口叫到前台——先关掉已运行的实例再开 dev。
+- 不同 Windows 用户/会话之间互不影响（命名互斥量是会话级的）。
+
+已知边界：数据根探测在 `tauri::Builder` 之前就会跑（见下文），所以第二个实例也会先做一次
+可写探测；正常情况（数据根可写）无副作用。若数据根**不可写**，第二实例会先弹出启动失败
+对话框，而不是去聚焦已有窗口。
+
 ### 便携版（当前发布形态，直接双击就运行）
 
 ```bash
@@ -109,6 +142,7 @@ debug 壳运行时不拉 sidecar，但 Tauri 构建阶段的 externalBin 校验�
 |---|---|
 | `package.json` 的 `@tauri-apps/cli` | `^2` |
 | `Cargo.toml` 的 `tauri` / `tauri-build` / `tauri-plugin-shell` | `"2"`（`tauri-build` 在 `[build-dependencies]`） |
+| 单实例 | `Cargo.toml` 的 `tauri-plugin-single-instance = "2"`；`lib.rs` 里**第一个注册**的插件（见「单实例」） |
 | `tauri.conf.json` 的 `$schema` | `https://schema.tauri.app/config/2` |
 | 权限 | `capabilities/*.json` 的 `permissions`（v1 的 `tauri.allowlist` 在 v2 已不存在） |
 
@@ -208,9 +242,14 @@ open scope 放宽到本地路径——放宽等于把「打开任意文件」的
 - 安装版 = **装在哪个目录，数据就在哪个目录** ✓
 - **`GIT_NEST_DATA_DIR`** 是唯一的**显式覆盖**（逃生口），优先级最高
 - **写不进去就大声失败并中止启动** ✗（不再有「悄悄退回 `%LOCALAPPDATA%`」那一档）——
-  报错里会写清想写哪儿、为什么写不了、三条出路（换安装目录 / 设 `GIT_NEST_DATA_DIR` / 用便携版）；
+  报错里会写清想写哪儿、为什么写不了、三条出路（换可写目录 / 设 `GIT_NEST_DATA_DIR` / 用便携版）；
   那一刻日志系统还没起来，所以它同时会尽力落一份
   `<exe 目录>\git-nest-startup-error.log`（写不成再试 `%TEMP%`）
+
+报错里的安装位置按**事实**写：NSIS `currentUser` 安装版实际装到 `%LOCALAPPDATA%\git-nest\`
+（可写、不弹 UAC）；**MSI 当前不交付**，若将来启用需自行确认安装目录可写（它默认装到
+Program Files 这类只读位置）。旧文案里「NSIS 默认装到 `%LOCALAPPDATA%\Programs`」是错的，
+已改掉并有单测钉着。
 
 ### 出问题时先看日志
 
@@ -305,7 +344,7 @@ capability 引用 `allow-xxx`」中间必须有那份定义，否则编译期就
 ```
 build.rs                       生成端口常量 + gen/app.config.json，然后调 tauri_build
 src/main.rs                    一行入口，调 lib 的 run()
-src/lib.rs                     壳的组装 + 建窗并注入 API 地址 + sidecar 的拉起/关停 + 数据目录
+src/lib.rs                     壳的组装 + 单实例聚焦已有窗口 + 建窗并注入 API 地址 + sidecar 的拉起/关停 + 数据目录
 capabilities/main-window.json  v2 的权限声明（替代 v1 的 allowlist）
 permissions/                   自定义命令的权限定义（app_mounted / open_directory）
 tauri.conf.json                v2 配置（$schema 指 config/2）；窗口不在这里（见上）

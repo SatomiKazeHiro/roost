@@ -1,20 +1,18 @@
 import { BUILTIN_CATEGORIES } from '@git-nest/core'
 
 /**
- * Schema。**开发期就这一份，不写历史迁移步骤。**
+ * Schema。**已经到了「用户数据要保」的阶段：新表 / 删表追加一条迁移，旧库启动时按序升级。**
  *
- * 约定：改结构 = 直接改这里 + 删掉本地库重建（`data/git-nest.db*`）。
- * 理由：眼下只有一个开发者在开发机上跑，随时能重建、随时能测；为「旧库」留
- * ALTER / DROP 步骤只会攒出一堆没人验证过的分支——`004_project_record` 就是这么
- * 来的（它删的正是 `001` 里的列，还得专门造一个假的旧库去测它）。
- * 用户原话：「我不想再看到为了什么什么旧机型考虑的数据迁移问题，明明在开发中，
- * 随时能测」。等真有别人的数据要保，再谈迁移。
+ * 历史：开发早期约定是「改结构 = 直接改 001 + 删本地库重建」（`004_project_record`
+ * 就是那样来的）。但真实记录/标签/分类出现之后，删库不可接受：**新表 / 删表走追加
+ * 迁移**（002–009 的新表、010 的回收站与删旧表都是这样），旧库启动时自动补上（新表
+ * 只是 CREATE，不动已有行）。**改已有表的结构仍不要就地改**：那需要真正的数据搬运
+ * 步骤，而不是在 001 里改一行。
  *
- * 所以：**旧库不会被就地升级**。若拿一个旧库启动，第一次查询就会报
- * `no such column: record` —— 那就删库重建。（清单里的项目重新扫一遍就回来了。）
- *
- * `schema_migrations` 那套按 id 增量执行的机制留着：加一张**新**表时仍然追加一条，
- * 比改 001 省事（但改已有表的结构，仍然是改 001 + 删库）。
+ * `schema_migrations` 按 id 增量执行；`schema_meta` 里另存迁移内容指纹（见 `db/schema.ts`）：
+ * 已应用迁移的内容被改过、或库里出现当前程序不认识的迁移 id 时，启动会直接拒绝，
+ * 绝不静默按错误的结构读写。所以**已经发布出去的 migration SQL 不要再改**——要改结构
+ * 就追加新迁移（注释也算在指纹里）。
  */
 export const migrations = [
   {
@@ -44,19 +42,8 @@ export const migrations = [
         PRIMARY KEY (project_id, tag_id)
       );
 
-      CREATE TABLE update_checks (
-        id           INTEGER PRIMARY KEY,
-        project_id   INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-        checked_at   TEXT NOT NULL,
-        status       TEXT NOT NULL,
-        ahead_count  INTEGER,
-        behind_count INTEGER,
-        detail       TEXT
-      );
-
       CREATE INDEX idx_projects_category ON projects(category);
       CREATE INDEX idx_project_tags_tag ON project_tags(tag_id);
-      CREATE INDEX idx_update_checks_project ON update_checks(project_id, checked_at DESC);
 
       -- path 原有 UNIQUE 是区分大小写的，而 Windows 的文件系统不区分：
       -- 同一个目录可以用不同大小写写进清单两条（状态查两次、DELETE 只删一条）。
@@ -79,7 +66,7 @@ export const migrations = [
   {
     id: '003_project_logos',
     sql: `
-      -- 从仓库里认出来的 logo。**一张结论表**，和 update_checks 同一类东西：
+      -- 从仓库里认出来的 logo。**一张结论表**（和 project_transports / repo_state 同一类）：
       -- 存「选中了哪个文件」+「得出它时 README 的指纹」，**不存图片本身**
       -- （不变量：能从仓库自己读出来的不存）。
       --
@@ -181,16 +168,17 @@ export const migrations = [
       ## 为什么要它（这是 `docs/软件定位.md` §10 的第一行）
 
       在这张表之前，同一个事实有三种读法：清单的「差异」列现场读本地 refs、
-      「状态」列从 `update_checks` 里挑最新一行（相关子查询 + 解析 detail 的 JSON）、
+      「状态」列从旧的检查流水里挑最新一行（相关子查询 + 解析 detail 的 JSON）、
       提交列表只在检查任务的内存里。三个都"对"，但**谁也不是权威**，于是每加一个
       字段都要在三处保证一致。
 
       现在：一个仓库一条数据，`sync()` 是唯一的写入者，读的人只读这一行。
 
-      ## 与 `update_checks` 的分工
+      ## 与旧检查流水的分工
 
       - 这张表 = **当前值**（一个项目一行，覆盖写）；
-      - `update_checks` = **流水**（追加，可删的派生物，只写不读）。
+      - 旧检查流水表 = **流水**（追加、只写不读）；它已经退出读路径，并在 010 里
+        彻底删除——当前结论只住这一张表。
 
       `checked_at` 与 `attempt_at` 分开是刻意的：一次失败的同步**不该**把上一次
       好结论擦掉（那会让「上次看是最新」在断网时变成「没查过」），但失败本身要看得见
@@ -295,6 +283,57 @@ export const migrations = [
       );
 
       CREATE INDEX idx_project_flags_archived ON project_flags(archived);
+    `,
+  },
+  {
+    id: '010_data_safety',
+    /*
+      数据安全（第 3 批）：回收站快照 + 删掉只写不读的检查流水表。
+
+      ## 为什么回收站是快照表，而不是给 projects 加 `deleted_at`
+
+      移出清单现在要能撤销，而且撤销必须把用户真正在意的东西原样还回来：
+      标签（含颜色）、分类、记录、加入时间、我自己的、排序、暂停/归档，以及**搜索
+      与排序依赖的派生结论**（`repo_state`、作用域基线、待确认改写告警）。如果只是
+      给 projects 加一列 `deleted_at`，项目就还在 subjects 表里；而删除项目时
+      那些一对一/多对多的子表会被外键级联清掉，恢复时就得凭空重建——待确认告警
+      一旦丢失，更新闸就悄悄松开了，那是这批最不能出的错。
+
+      所以删除 = **在事务里把项目连同子表原始行整行快照进 project_trash，再删项目**；
+      恢复 = 按快照原样写回（project_id 映射到新 id）。`original_id` 故意不是外键：
+      项目行已经不存在了，它只是「原 id 空闲就沿用」的线索。磁盘上的仓库目录一个
+      字节都不动。`project_logos` / `project_transports` 是能从仓库重算的结论，不进快照。
+
+      ## 为什么 001 不再建 update_checks、010 还要 DROP
+
+      `update_checks` 从来没有任何读路径（当前状态在 `repo_state`），却每次 sync
+      都追加一行并定时裁剪——纯写放大。新库由 001 直接不建；旧库里它在这里删掉。
+      `DROP TABLE IF EXISTS` 让新旧库走同一条路，也不会因为重复执行报错。
+    */
+    sql: `
+      CREATE TABLE project_trash (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        original_id     INTEGER NOT NULL,          -- 删除前的 projects.id（恢复时 id 空闲就沿用）
+        name            TEXT NOT NULL,
+        path            TEXT NOT NULL,
+        remote_url      TEXT,
+        is_own          INTEGER NOT NULL DEFAULT 0,
+        category        TEXT NOT NULL DEFAULT '',
+        record          TEXT NOT NULL DEFAULT '',
+        added_at        TEXT NOT NULL,
+        sort_order      INTEGER NOT NULL DEFAULT 0,
+        paused          INTEGER NOT NULL DEFAULT 0,
+        archived        INTEGER NOT NULL DEFAULT 0,
+        tags_json       TEXT NOT NULL DEFAULT '[]', -- [{name,color}]：名字 + 当时的颜色
+        repo_state_json TEXT,                       -- 删除前 repo_state 原始行（JSON，可空）
+        baseline_json   TEXT,                       -- 删除前 upstream_baselines 原始行（JSON，可空）
+        alert_json      TEXT,                       -- 删除前 rewrite_alerts 原始行（JSON，可空）
+        deleted_at      TEXT NOT NULL
+      );
+
+      CREATE INDEX idx_project_trash_deleted ON project_trash(deleted_at DESC);
+
+      DROP TABLE IF EXISTS update_checks;
     `,
   },
 ] as const

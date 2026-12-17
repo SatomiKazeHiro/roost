@@ -29,7 +29,7 @@ export function isPathTooLong(path: string): boolean {
  * 把 URL 里内嵌的凭证抹掉：`https://user:token@host/x.git` → `https://***@host/x.git`。
  *
  * 为什么要在**归因的入口**做：`error.raw` 会带着 stderr 原文落进
- * `update_checks.detail`（SQLite），也会顺 HTTP 回到前端。remote 地址里内嵌
+ * `repo_state.error`（SQLite），也会顺 HTTP 回到前端。remote 地址里内嵌
  * `user:token@` 时，那条错误就是唯一会把 token 写进库的通道。
  * 只脱敏「有冒号（＝有密码）」的形式：`ssh://git@host/x`、`git@host:x` 这种
  * 只有用户名的正常写法要原样留着，否则排查时看不出访问的是谁。

@@ -34,12 +34,20 @@ const settings = {
   imageHosts: [],
 }
 
+const schema = {
+  ok: true,
+  fingerprint: 'ab'.repeat(32),
+  migrations: [{ id: '001' }],
+  applied: [{ id: '001', appliedAt: '2026-12-01T00:00:00Z' }],
+  storedFingerprint: 'ab'.repeat(32),
+}
+
 let patches: Record<string, unknown>[]
 
 beforeEach(() => {
   patches = []
   // 弹窗默认是关着的（`SettingsDialog` 关着时返回 null），这里把它打开
-  useUiStore.setState({ settingsOpen: true })
+  useUiStore.setState({ settingsOpen: true, trashOpen: false })
   server.use(
     http.get('/api/settings', () => HttpResponse.json({ settings })),
     http.patch('/api/settings', async ({ request }) => {
@@ -53,6 +61,9 @@ beforeEach(() => {
     }),
     http.get('/api/commands', () => HttpResponse.json({ entries: [], total: 0, lastAutoFetch: null })),
     http.get('/api/tags', () => HttpResponse.json({ tags: [] })),
+    // 第 3 批：「数据」组会读回收站与结构指纹（`GET /api/schema`）
+    http.get('/api/trash', () => HttpResponse.json({ items: [] })),
+    http.get('/api/schema', () => HttpResponse.json(schema)),
   )
 })
 
@@ -291,5 +302,28 @@ describe('现在跑一轮', () => {
     expect(client.getQueryState(queryKeys.project(1))?.isInvalidated).toBe(true)
     expect(client.getQueryState(queryKeys.statusBatch([1]))?.isInvalidated).toBe(true)
     expect(client.getQueryState(queryKeys.autoFetch)?.isInvalidated).toBe(true)
+  })
+})
+
+/**
+ * 第 3 批的「数据」组挂在设置里。细节（导出/导入/回收站/指纹）由
+ * `DataSection.test.tsx` 盯住；这里只钉「它确实被挂进了设置弹窗」以及
+ * 回收站入口打开的是全局 store 状态（弹窗本身由 App 唯一挂载）。
+ */
+describe('数据组', () => {
+  it('设置里多出「数据」组：导出、导入、回收站入口与结构指纹都在', async () => {
+    renderDialog()
+
+    expect(screen.getByRole('heading', { name: '数据' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '导出 JSON' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '导出 Markdown' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '导入 JSON…' })).toBeTruthy()
+    // 结构指纹：截短显示、title 带全量
+    expect(await screen.findByTitle(schema.fingerprint)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /回收站/ }))
+    expect(useUiStore.getState().trashOpen).toBe(true)
+    // 打开回收站不关掉设置：关掉回收站还应该回到这里
+    expect(useUiStore.getState().settingsOpen).toBe(true)
   })
 })

@@ -1,5 +1,6 @@
 import { buildApp } from './app.ts'
 import { config } from './config.ts'
+import { SchemaCompatibilityError } from './db/schema.ts'
 import { cancelActivities, waitForIdle } from './lib/activity.ts'
 import { cancelAutoFetch, startAutoFetch, stopAutoFetch } from './lib/auto-fetch.ts'
 import { createLifecycle, type Lifecycle } from './lib/lifecycle.ts'
@@ -11,10 +12,25 @@ import { cancelAllTasks } from './lib/tasks.ts'
   「真正被调用时」再取值，不会有初始化顺序问题（请求只会在 listen 之后到达）。
 */
 let lifecycle: Lifecycle
-const { app, db } = buildApp({
-  onShutdown: ({ cancelTasks }) =>
-    lifecycle.shutdown({ cancelTasks, reason: 'POST /api/shutdown' }),
-})
+let built: ReturnType<typeof buildApp>
+try {
+  built = buildApp({
+    onShutdown: ({ cancelTasks }) =>
+      lifecycle.shutdown({ cancelTasks, reason: 'POST /api/shutdown' }),
+  })
+} catch (err) {
+  /*
+    数据库结构不兼容（库由更新版本创建 / 已应用迁移的内容被改过）时，`openDatabase`
+    会抛 `SchemaCompatibilityError`。这时候还没有 app 可以打日志，也**不该**甩一屏
+    堆栈让用户去猜——那句话本身已经写清了原因和下一步；打一行、退出即可。
+  */
+  if (err instanceof SchemaCompatibilityError) {
+    console.error(`启动失败：${err.message}`)
+    process.exit(1)
+  }
+  throw err
+}
+const { app, db } = built
 lifecycle = createLifecycle({
   stopAutoFetch,
   cancelAllTasks,
