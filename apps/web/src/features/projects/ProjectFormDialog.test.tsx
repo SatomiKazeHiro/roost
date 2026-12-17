@@ -547,4 +547,61 @@ describe('记录 · 编辑 / 预览', () => {
     const name = await screen.findByLabelText('名称')
     expect(document.activeElement).toBe(name)
   })
+
+  /**
+   * 每仓控制（第 2 批）：暂停 / 归档在「编辑资料」里可改，并随 PATCH 提交。
+   * 新建时不给这两位（刚加进来的仓库默认都要参与检查与显示）。
+   */
+  it('编辑时：暂停自动检查 / 归档可勾选并随 PATCH 提交；新建时不出现', async () => {
+    const project = {
+      id: 5,
+      name: 'canvas-editor',
+      path: 'D:/repos/canvas-editor',
+      remoteUrl: null,
+      category: 'tools',
+      record: '',
+      addedAt: '2026-10-01T00:00:00Z',
+      sortOrder: 1,
+      isOwn: false,
+      paused: false,
+      archived: false,
+      tags: [],
+      latestCheck: null,
+      lastAttempt: null,
+    }
+    const patches: Record<string, unknown>[] = []
+    server.use(
+      http.get('/api/categories', () => HttpResponse.json({ categories: builtinCategoryList() })),
+      http.get('/api/projects/5', () => HttpResponse.json({ project })),
+      http.patch('/api/projects/5', async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>
+        patches.push(body)
+        return HttpResponse.json({ project: { ...project, ...body } })
+      }),
+    )
+    useUiStore.setState({ formOpen: true, editingId: 5 })
+    renderDialog()
+
+    // 先等表单被详情灌满（编辑态有一拍「先渲染、再灌表单」），再点开关
+    await waitFor(() =>
+      expect((screen.getByLabelText('名称') as HTMLInputElement).value).toBe('canvas-editor'),
+    )
+    const paused = (await screen.findByLabelText('暂停自动检查')) as HTMLInputElement
+    const archived = screen.getByLabelText('归档（默认隐藏）') as HTMLInputElement
+    expect(paused.checked).toBe(false)
+    expect(archived.checked).toBe(false)
+    fireEvent.click(paused)
+    fireEvent.click(archived)
+    fireEvent.click(screen.getByText('保存改动'))
+
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toMatchObject({ paused: true, archived: true })
+  })
+
+  it('新建时不出现「检查与显示」（paused/archived 只编辑时才有）', async () => {
+    renderDialog()
+    await screen.findByLabelText('名称')
+    expect(screen.queryByLabelText('暂停自动检查')).toBeNull()
+    expect(screen.queryByLabelText('归档（默认隐藏）')).toBeNull()
+  })
 })

@@ -1,8 +1,9 @@
 import cors from '@fastify/cors'
 import Fastify from 'fastify'
-import { ZodError } from 'zod'
+import { ZodError, z } from 'zod'
 import type { Scheduler } from '@git-nest/core/git'
 import { openDatabase, type DB } from './db/index.ts'
+import { listActivities } from './lib/activity.ts'
 import { HttpError, toErrorBody } from './lib/errors.ts'
 import { bindSettings, useScheduler } from './lib/git.ts'
 import { allowedOrigins } from './lib/origins.ts'
@@ -26,6 +27,12 @@ import { imageRoutes } from './routes/image.ts'
   imageCacheDir?: string
   /** 进度流的心跳间隔（测试注入用：默认 25 秒没法在用例里等） */
   sseHeartbeatMs?: number
+  /**
+   * 关停钩子：`POST /api/shutdown` 收到后**异步**调用（不能在请求处理里 await，
+   * 否则会等自己去关掉正在处理的这个请求）。index.ts 用它接上真正的关停流程；
+   * 不传时接口只回 202，不执行任何动作（测试 / 嵌入场景）。
+   */
+  onShutdown?: (opts: { cancelTasks: boolean }) => void | Promise<void>
 }
 
 export function buildApp(options: AppOptions = {}) {
@@ -99,6 +106,43 @@ export function buildApp(options: AppOptions = {}) {
     }
   })
 
+  /**
+   * 统一活动视图：现在有哪些长动作在跑。
+   *
+   * 运行中的 check/apply 由 `lib/tasks.ts` 在 createTask 时登记（与任务中心共用 id），
+   * auto-fetch / scan / confirm-rewrite 各自在执行期间登记（见 `lib/activity.ts`）。
+   * 关窗保护只读这一个接口来回答「还有 N 个任务在运行」，不再靠猜。
+   */
+  app.get('/api/activity', async () => {
+    const active = listActivities()
+    return { active, count: active.length }
+  })
+
+  /**
+   * 优雅关停：**立即回 202，再异步触发**注入的 onShutdown。
+   *
+   * 为什么不在请求处理里 await：关停流程里会 `app.close()`，而 `app.close()` 要等
+   * 这个请求结束——在处理器里 await 它就是互相等待，请求永远回不来、服务也永远
+   * 关不掉。也不在这里直接 `process.exit`：怎么停（先取消任务、等正在跑的收尾、
+   * 关库）由 index.ts 决定；测试注入别的实现时也不该被真退出。
+   */
+  app.post('/api/shutdown', async (req, reply) => {
+    const { cancelTasks = true } = shutdownSchema.parse(req.body ?? {})
+    const onShutdown = options.onShutdown
+    if (onShutdown) {
+      setImmediate(() => {
+        try {
+          void Promise.resolve(onShutdown({ cancelTasks })).catch((err: unknown) => {
+            app.log.error(err, '关停钩子出错')
+          })
+        } catch (err) {
+          app.log.error(err, '关停钩子出错')
+        }
+      })
+    }
+    return reply.code(202).send({ ok: true })
+  })
+
   app.register(projectRoutes(db), { prefix: '/api' })
   app.register(tagRoutes(db), { prefix: '/api' })
   app.register(categoryRoutes(db), { prefix: '/api' })
@@ -151,6 +195,12 @@ export function buildApp(options: AppOptions = {}) {
  * GET/HEAD/OPTIONS 不在里头：它们本来就该可跨站读（而且没有副作用）。
  */
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+/**
+ * `POST /api/shutdown` 的 body。`cancelTasks` 缺省 true：关窗确认后的标准路径要取消
+ * 任务；没有活动任务、只是要停服时前端会显式传 false。
+ */
+const shutdownSchema = z.object({ cancelTasks: z.boolean().optional() })
 
 /**
  * better-sqlite3 的 UNIQUE 约束错误。

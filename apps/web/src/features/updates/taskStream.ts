@@ -5,7 +5,14 @@ import { ApiError, api, apiUrl } from '@/lib/api'
 export interface TaskItem {
   projectId: number
   name: string
-  state: 'pending' | 'running' | 'done' | 'failed'
+  /**
+   * 排队中 / 进行中 / 已有结果 / 跑失败 / 被取消。
+   *
+   * `cancelled` 是服务端取消任务时给**还没轮到**的项打上的状态：已经开始的
+   * 那一项会跑完（服务端不中途杀 git 子进程），剩下没启动的立刻标 cancelled。
+   * 它既不是成功也不是失败——界面不能把取消伪装成「已完成」或「更新失败」。
+   */
+  state: 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
   result?: UpdateReport | PullResult
   error?: string
 }
@@ -13,20 +20,41 @@ export interface TaskItem {
 export interface TaskSnapshot {
   id: string
   kind: 'check' | 'apply'
-  status: 'running' | 'done' | 'failed'
+  /** `cancelled` = 用户取消后收尾（已跑完的项保留结果，没轮到的项标 cancelled） */
+  status: 'running' | 'done' | 'failed' | 'cancelled'
   total: number
   done: number
+  /**
+   * 用户已经点了取消，但任务还在等正在跑的那一项结束。
+   * 任务中心据此把按钮置灰并显示「正在取消…」，避免重复点。
+   */
+  cancelRequested: boolean
   items: TaskItem[]
   summary?: Record<string, number>
   /** 因为「自己写的项目」默认不参与而没查的项目 */
   skipped?: string[]
   error?: string
+  /** 任务创建时间（毫秒）。任务中心按它显示相对时间 */
+  createdAt: number
+  /** 结束时间（毫秒）；运行中为 undefined。任务中心用 id + finishedAt 记住「已处理过」 */
+  finishedAt?: number
 }
 
 type StreamEvent =
   | { type: 'started' }
   | { type: 'item'; item: TaskItem; done?: number }
-  | { type: 'finished'; summary: Record<string, number> }
+  /**
+   * 任务收尾。`cancelled: true` 表示这一轮是被取消的（服务端 `finish(task, summary,
+   * { cancelled: true })`），此时任务状态是 `cancelled` 而不是 `done`；
+   * 老服务端不带这个字段，按原语义当 `done` 处理。
+   */
+  | {
+      type: 'finished'
+      summary: Record<string, number>
+      total?: number
+      done?: number
+      cancelled?: boolean
+    }
   | { type: 'error'; message: string }
   /**
    * 心跳。**必须是个真事件**：服务端每 25s 推一条，唯一的用途是让下面的
@@ -47,20 +75,44 @@ export function isPull(r: TaskItem['result']): r is PullResult {
 /**
  * 开一轮检查。
  *
- * `includeOwn` 是**调用方的显式意图**，不传就让服务端按设置决定：批量面板不传
- * （照旧读设置里那个「自己的项目也参与检查」），详情页对单个项目点「检查」时传
- * true——那一个项目是用户点名要查的，不该被批量默认挡掉。
+ * 第 2 批起检查范围不再有 `includeOwn`：默认检查所有有 remote 的仓库（自己的也查），
+ * 暂停/归档由服务端按项目标志判断。带 ids = 手动点名（含暂停项目也照查）。
  */
-export function startCheck(ids?: number[], includeOwn?: boolean) {
-  return api.post<TaskSnapshot>('/updates/check', {
-    ...(ids ? { ids } : {}),
-    ...(includeOwn === undefined ? {} : { includeOwn }),
-  })
+export function startCheck(ids?: number[]) {
+  return api.post<TaskSnapshot>('/updates/check', ids ? { ids } : {})
 }
 
 export function startApply(ids: number[]) {
   return api.post<TaskSnapshot>('/updates/apply', { ids })
 }
+
+/**
+ * 任务列表（任务中心轮询用）：服务端保留运行中 + 最近结束的，新→旧，最多 20 条。
+ *
+ * 与 `startCheck` / `startApply` 放在一起：任务相关的线上契约只在这一处。
+ */
+export function fetchTasks() {
+  return api.get<{ tasks: TaskSnapshot[] }>('/tasks')
+}
+
+/**
+ * 请求取消一个任务。
+ *
+ * 服务端语义是**协作式取消**：没启动的项立刻标 cancelled，正在跑的那一项会跑完
+ * 再收尾（不中途杀 git 子进程，避免留下半完成的工作区）。所以返回的快照可能仍是
+ * `running` + `cancelRequested: true`，任务中心要等下一轮轮询才看到 `cancelled`。
+ */
+export function cancelTask(taskId: string) {
+  return api.post<{ task: TaskSnapshot }>(`/tasks/${encodeURIComponent(taskId)}/cancel`, {})
+}
+
+/**
+ * 任务列表的查询键。
+ *
+ * 它本该和其他根一起住在 `lib/queryKeys.ts`，但本轮写范围只覆盖任务中心这几个
+ * 文件；键名先钉在这里（`['tasks']`），合并后如需统一收口可直接挪过去，行为不变。
+ */
+export const TASK_QUERY_KEY = ['tasks'] as const
 
 /**
  * 断流后的重连策略。
@@ -258,7 +310,21 @@ export function useUpdateTask(onFinished?: () => void, options: UpdateTaskOption
             // 它不承载任何状态，所以到此为止（也不该触发一次无意义的重渲染）
             return
           } else if (event.type === 'finished') {
-            current = { ...current, status: 'done', summary: event.summary, done: current.total }
+            /*
+              取消也走 `finished` 收尾：`cancelled: true` 时任务状态是「已取消」，
+              不是「已完成」。否则取消掉的检查会在界面上显示成绿色完成，等于把
+              「被取消」说成「查过了」。
+            */
+            current = {
+              ...current,
+              status: event.cancelled ? 'cancelled' : 'done',
+              summary: event.summary,
+              // 结束即全部项都有了归宿（跑完的 + 被取消的），done 默认为 total；
+              // 服务端若在事件里带 done 则以它为准
+              done: event.done ?? event.total ?? current.total,
+              finishedAt: Date.now(),
+              ...(event.cancelled ? { cancelRequested: true } : {}),
+            }
           } else if (event.type === 'error') {
             current = { ...current, status: 'failed', error: event.message }
           } else if (event.type === 'closed') {
@@ -284,7 +350,7 @@ export function useUpdateTask(onFinished?: () => void, options: UpdateTaskOption
     busy,
     error,
     connected,
-    startCheck: (ids?: number[], includeOwn?: boolean) => run(() => startCheck(ids, includeOwn)),
+    startCheck: (ids?: number[]) => run(() => startCheck(ids)),
     startApply: (ids: number[]) => run(() => startApply(ids)),
     reset: () => {
       close()

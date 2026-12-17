@@ -624,3 +624,41 @@ describe('ProjectRow · 待确认改写告警', () => {
     expect(screen.queryByText('待确认改写')).toBeNull()
   })
 })
+
+/**
+ * 每仓控制（第 2 批）：暂停与归档的状态必须在行内一眼可见。
+ *
+ * - 暂停：仍在清单、仍可手动勾选/更新，只是自动检查会跳过它；
+ * - 归档：默认隐藏；显示归档时也不给勾选与更新（不参与批量）。
+ */
+describe('ProjectRow · 暂停与归档', () => {
+  const noop = () => {}
+
+  it('已暂停：显示「已暂停」chip，但手动更新与勾选仍可用', () => {
+    const { container } = renderRow(status({ behind: 2 }), { attention: 'ready', paused: true }, {
+      onUpdate: noop,
+      onToggleSelect: noop,
+    })
+
+    expect(container.textContent).toContain('已暂停')
+    expect(screen.getByRole('button', { name: '更新' })).toBeTruthy()
+    expect(screen.getByRole('checkbox')).toBeTruthy()
+    // title 里说清「暂停只挡自动检查，手动仍可更新」
+    const row = container.querySelector('tr.row-link')
+    expect(row?.getAttribute('title')).toContain('已暂停自动检查')
+  })
+
+  it('已归档：显示「已归档」chip；即使 attention 还是 ready 也不给更新与勾选', () => {
+    const { container } = renderRow(
+      status({ behind: 2 }),
+      { attention: 'ready', archived: true },
+      { onUpdate: noop, onToggleSelect: noop },
+    )
+
+    expect(container.textContent).toContain('已归档')
+    expect(screen.queryByRole('button', { name: '更新' })).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    const row = container.querySelector('tr.row-link')
+    expect(row?.getAttribute('title')).toContain('已归档')
+  })
+})

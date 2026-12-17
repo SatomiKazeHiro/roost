@@ -20,14 +20,27 @@ import type { LastUpdateAttempt, PullResult, UpdateReport } from '@git-nest/core
  * `features/projects` 与 `features/status` 都要用它，而 `lib` 不反向依赖 feature。
  */
 
-/** 一次 apply（`pull --ff-only`）在界面上的阶段。名称与服务端 outcome 对齐。 */
-export type UpdatePhase = 'updating' | 'updated' | 'already_up_to_date' | 'skipped' | 'failed'
+/**
+ * 一次 apply（`pull --ff-only`）在界面上的阶段。名称与服务端 outcome 对齐。
+ *
+ * `cancelled` 不在 core 的 `PullOutcome` 里（那是服务端对一次 pull 的结论）；
+ * 它描述的是**任务项被用户取消**：任务取消时还没轮到 / 正在排队的仓库没有
+ * 任何 outcome，服务端把它们标成 `item.state = 'cancelled'`。它既不是成功
+ * 也不是失败——不能显示「已更新」，也不该涂成告警红。
+ */
+export type UpdatePhase =
+  | 'updating'
+  | 'updated'
+  | 'already_up_to_date'
+  | 'skipped'
+  | 'failed'
+  | 'cancelled'
 
 export interface UpdateState {
   phase: UpdatePhase
   /**
    * 是不是**失败**。只有 `phase === 'failed'` 时为 true；
-   * `skipped` 不是失败（判颜色/重试时要用 phase，不要只拿 text 猜）。
+   * `skipped` / `cancelled` 都不是失败（判颜色/重试时要用 phase，不要只拿 text 猜）。
    */
   failed: boolean
   /**
@@ -45,6 +58,7 @@ export const UPDATE_PHASE_LABEL: Record<UpdatePhase, string> = {
   already_up_to_date: '已是最新',
   skipped: '已跳过',
   failed: '更新失败',
+  cancelled: '已取消',
 }
 
 export function updatePhaseLabel(phase: UpdatePhase): string {
@@ -63,6 +77,8 @@ export const UPDATE_PHASE_TONE: Record<UpdatePhase, string> = {
   already_up_to_date: 'text-ink-3',
   skipped: 'text-amber',
   failed: 'text-signal-bad',
+  // 取消是用户自己的决定，不指责、也不表扬：中性灰（与「更新中」同档）
+  cancelled: 'text-ink-3',
 }
 
 /**
@@ -76,7 +92,12 @@ export const UPDATE_PHASE_TONE: Record<UpdatePhase, string> = {
 export function updateStateSentence(state: UpdateState): string {
   const label = updatePhaseLabel(state.phase)
   if (state.phase === 'updating') return label
+  if (state.phase === 'cancelled') {
+    // text 缺省就是「已取消」；只有调用方给了不同原因时才补成「已取消：…」，避免叠两遍
+    return state.text && state.text !== label ? `${label}：${state.text}` : label
+  }
   if (state.phase === 'updated' || state.phase === 'already_up_to_date') {
+    // 这两档的 text 本身就是结果句（「已更新 2 个提交」「已是最新」）
     return state.text || label
   }
   return state.text ? `${label}：${state.text}` : label
@@ -95,7 +116,7 @@ export function updatePhaseReason(state: UpdateState): string | null {
  */
 export interface UpdateTaskItemLike {
   projectId: number
-  state: 'pending' | 'running' | 'done' | 'failed'
+  state: 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
   result?: PullResult | UpdateReport | undefined
   error?: string | undefined
 }
@@ -107,6 +128,7 @@ export interface UpdateTaskLike {
 }
 
 const UPDATING_STATE: UpdateState = { phase: 'updating', failed: false, text: '更新中…' }
+const CANCELLED_STATE: UpdateState = { phase: 'cancelled', failed: false, text: '已取消' }
 
 /** 把 `PullResult.summary` 里的「跳过：/失败：」前缀剥掉，得到纯原因句。 */
 function stripResultPrefix(summary: string, prefix: '跳过：' | '失败：'): string {
@@ -158,6 +180,7 @@ function stateOfPullResult(result: PullResult): UpdateState {
  *
  * 规则（与 docs/BUSINESS-REVIEW.md §3.2 对齐）：
  * - `pending` / `running` → `updating`；
+ * - `cancelled`（任务被取消时还没轮到它）→ `cancelled`，不是失败也不是成功；
  * - 任务项 `failed`（抛异常，没有 PullResult）→ `failed`，原因是 `item.error`；
  * - `done` 且有 `PullResult` → 严格按 `outcome` 映射，**不靠 text 猜**；
  * - `done` 却没有可识别的 `PullResult` → `failed`（拿不到结果不能显示已更新）。
@@ -167,11 +190,22 @@ function stateOfPullResult(result: PullResult): UpdateState {
 export function updateStateOfItem(item: UpdateTaskItemLike | null | undefined): UpdateState | null {
   if (!item) return null
   if (item.state === 'pending' || item.state === 'running') return UPDATING_STATE
+  if (item.state === 'cancelled') return CANCELLED_STATE
   if (item.state === 'failed') {
     return { phase: 'failed', failed: true, text: item.error?.trim() || '更新失败' }
   }
   const result = item.result
-  if (result && 'outcome' in result) return stateOfPullResult(result)
+  if (result && 'outcome' in result) {
+    /*
+      `PullOutcome` 只有四类；但任务取消时服务端可能把 `outcome: 'cancelled'`
+      留在结果里（任务契约允许）。它和 `item.state === 'cancelled'` 是同一件事，
+      必须映射成已取消——落进下面的 default 会变成「更新失败」，把用户的取消
+      说成一次失败。
+    */
+    const outcome: string = result.outcome
+    if (outcome === 'cancelled') return CANCELLED_STATE
+    return stateOfPullResult(result)
+  }
   return { phase: 'failed', failed: true, text: '没有拿到更新结果' }
 }
 

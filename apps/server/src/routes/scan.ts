@@ -1,13 +1,16 @@
 import path from 'node:path'
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
-import { MAX_SCAN_RESULTS } from '@git-nest/core'
+import { MAX_SCAN_RESULTS, tagNameSchema } from '@git-nest/core'
 import type { DB } from '../db/index.ts'
 import { badRequest, conflict } from '../lib/errors.ts'
 import { getRemoteUrl, scan } from '../lib/git.ts'
 import { dirExists, toAbsolutePath } from '../lib/paths.ts'
 import { insertProject, nextSortOrder, pathExists } from '../repos/projects.ts'
+import { isAssignableCategory } from '../repos/categories.ts'
+import { setProjectTags } from '../repos/tags.ts'
 import { readSettings, writeSettings } from '../lib/settings.ts'
+import { startActivity } from '../lib/activity.ts'
 
 const trimmed = z.string().trim()
 
@@ -33,6 +36,11 @@ const scanSchema = z.object({
 const importSchema = z.object({
   paths: z.array(trimmed.min(1)).min(1).max(MAX_BATCH),
   category: trimmed.max(60).optional(),
+  /**
+   * 导入时显式设置的标签（第 2 批）。与 `PUT /projects/:id/tags` 同一个名字约束、
+   * 同一套「按需创建」；不传 = 不加标签（新项目本来也没有旧标签可留）。
+   */
+  tagNames: z.array(tagNameSchema).max(20).optional(),
 })
 
 
@@ -55,35 +63,46 @@ export const scanRoutes = (db: DB): FastifyPluginAsync => async (fastify) => {
     // 走 lib/git.ts 的 scan()：它会把 server 的 scheduler 与设置里的超时一起传下去，
     // 免得扫描绕开并发上限。上限**显式**传（不用 core 的缺省值），
     // 这样「扫描列出的数量」与「导入能吃的数量」是同一个常量，改一处两边同时变。
-    const result = await scan(abs, {
-      maxDepth: depth ?? 1,
-      maxResults: MAX_SCAN_RESULTS,
-      trackedPaths: tracked.keys(),
-    })
+    //
+    // 扫描可能要跑好几秒（每个候选都要起 git 进程）：登记成一条活动，关窗确认与
+    // 关停流程才看得见它。结束（含异常）在 finally 里注销，否则活动视图会留幽灵。
+    const activity = startActivity({ kind: 'scan', label: '扫描目录' })
+    try {
+      const result = await scan(abs, {
+        maxDepth: depth ?? 1,
+        maxResults: MAX_SCAN_RESULTS,
+        trackedPaths: tracked.keys(),
+      })
 
-    return {
-      dir: result.dir,
-      // 上限信息一起报出去：界面要说清「只列了前 N 个」（悄悄截断等于说假话）
-      candidates: result.candidates,
-      truncated: result.truncated,
-      found: result.found
-        // 按路径排，保证两次扫描的顺序一致，方便用户比对
-        .sort((a, b) => a.dir.localeCompare(b.dir))
-        .map((repo) => {
-          const hit = tracked.get(repo.dir.toLowerCase())
-          return {
-            ...repo,
-            projectId: hit?.id ?? null,
-            projectName: hit?.name ?? null,
-            projectCategory: hit?.category ?? null,
-          }
-        }),
+      return {
+        dir: result.dir,
+        // 上限信息一起报出去：界面要说清「只列了前 N 个」（悄悄截断等于说假话）
+        candidates: result.candidates,
+        truncated: result.truncated,
+        found: result.found
+          // 按路径排，保证两次扫描的顺序一致，方便用户比对
+          .sort((a, b) => a.dir.localeCompare(b.dir))
+          .map((repo) => {
+            const hit = tracked.get(repo.dir.toLowerCase())
+            return {
+              ...repo,
+              projectId: hit?.id ?? null,
+              projectName: hit?.name ?? null,
+              projectCategory: hit?.category ?? null,
+            }
+          }),
+      }
+    } finally {
+      activity.finish()
     }
   })
 
   fastify.post('/projects/import', async (req) => {
-    const { paths, category } = importSchema.parse(req.body ?? {})
+    const { paths, category, tagNames } = importSchema.parse(req.body ?? {})
     const cat = category ?? ''
+    if (cat && !isAssignableCategory(db, cat)) {
+      throw badRequest(`没有这个分类：${cat}`)
+    }
     const created: { id: number; name: string; path: string }[] = []
     const skipped: { path: string; reason: string }[] = []
 
@@ -140,6 +159,7 @@ export const scanRoutes = (db: DB): FastifyPluginAsync => async (fastify) => {
           record: '',
           sortOrder: nextSortOrder(db, cat),
         })
+        if (tagNames !== undefined) setProjectTags(db, id, tagNames)
         created.push({ id, name: candidate.name, path: candidate.path })
       }
     })

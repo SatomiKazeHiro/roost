@@ -165,36 +165,18 @@ describe('POST /api/updates/check', () => {
     expect(task.items[0].state).toBe('done')
   })
 
-  it('自己写的项目默认不参与检查，并说明跳过了谁', async () => {
+  it('自己写的项目也照常参与检查（is_own 不再是跳过依据）', async () => {
     const { origin, clone } = makeOriginWithClone('own', 0)
-    // 分类随便填一个合法值：现在它**不带任何行为**，跳过只认那个布尔
     const id = await addProject('my-own', clone, 'tools', true)
     commitIn(origin, '远程提交')
 
-    const res = await startCheck([id])
-    // 全是自己的项目 → 直接拒绝，而不是跑一遍再告诉你没结果
-    expect(res.statusCode).toBe(400)
-
-    // 打开设置后再试
-    await app.inject({
-      method: 'PATCH',
-      url: '/api/settings',
-      headers: json,
-      payload: { includeOwn: true },
-    })
     const ok = await startCheck([id])
+    expect(ok.statusCode).toBe(202)
     const task = await waitForTask(ok.json().id)
     expect(task.items[0].result.status).toBe('behind')
-
-    await app.inject({
-      method: 'PATCH',
-      url: '/api/settings',
-      headers: json,
-      payload: { includeOwn: false },
-    })
   })
 
-  it('混合勾选时只查别人的，并列出跳过的', async () => {
+  it('混合勾选时自己的与别人的都查，一个不跳过', async () => {
     const mine = makeOriginWithClone('mixed-mine', 0)
     const theirs = makeOriginWithClone('mixed-theirs', 0)
     const mineId = await addProject('mine', mine.clone, 'tools', true)
@@ -205,9 +187,12 @@ describe('POST /api/updates/check', () => {
     const res = await startCheck([mineId, theirsId])
     const task = await waitForTask(res.json().id)
 
-    expect(task.items).toHaveLength(1)
-    expect(task.items[0].projectId).toBe(theirsId)
-    expect(res.json().skipped).toEqual(['mine（我自己的）'])
+    expect(task.items).toHaveLength(2)
+    expect(task.items.map((i: { projectId: number }) => i.projectId)).toEqual([
+      mineId,
+      theirsId,
+    ])
+    expect(res.json().skipped).toEqual([])
   })
 
   it('不是仓库的目录 → not_a_repo，不影响其他仓库', async () => {
@@ -700,7 +685,7 @@ describe('任务与设置', () => {
 
   it('设置能读能改', async () => {
     const before = await app.inject({ method: 'GET', url: '/api/settings' })
-    expect(before.json().settings).toMatchObject({ includeOwn: false, concurrency: 4 })
+    expect(before.json().settings).toMatchObject({ concurrency: 4 })
 
     const patched = await app.inject({
       method: 'PATCH',

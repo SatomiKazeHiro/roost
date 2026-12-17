@@ -9,6 +9,7 @@
  * | 选目录 | 只能**手输**路径 | 能开系统目录选择框 |
  * | 打开外链 | 交给新标签页 | 交给系统默认浏览器（shell 插件） |
  * | 打开目录 | 没有文件管理器 → 不画 | 系统文件管理器（自定义命令） |
+ * | 关窗 | 没有真窗口可关（也不画按钮） | 监听原生关窗事件 `onCloseRequested` |
  *
  * 这些差异如果散在组件里（每个调用点各写一次 `if (window.__TAURI__)`），结果一定
  * 是**某处漏了**：漏在浏览器里只是少一个按钮（没人发现），漏在桌面壳里就是点了
@@ -28,6 +29,9 @@
  * 3. **不静默兜底**：能力缺了就是缺了——`capabilities()` 说 false，界面不画那个控件；
  *    真被调用到而不可用，**抛 `PlatformError`**。返回值里的 `null` 只有一个含义：
  *    **用户点了取消**。把「不可用」也做成 `null`，等于把故障伪装成正常操作。
+ *
+ *    （唯一的例外是 `onWindowCloseRequested`：原生关窗监听是「有则更好」的保护，
+ *    旧壳没有它时返回 `null`，让自绘关闭按钮仍能工作；见该函数说明。）
  */
 
 /** 哪一项能力。错误里带着它，界面才知道该说哪句话。 */
@@ -48,12 +52,37 @@ export class PlatformError extends Error {
   }
 }
 
+/**
+ * 原生关窗事件（Tauri v2 的 `tauri://close-requested`，Alt+F4 / 任务栏关闭 / 系统菜单
+ * 都会触发）。调 `preventDefault()` 即取消这次关闭——窗口不会消失，等调用方决定
+ * 什么时候真正关。
+ */
+export type CloseRequestEvent = { preventDefault(): void }
+
+/**
+ * 原生关窗回调。可以同步也可以异步（Tauri 的 `onCloseRequested` 会等它返回）；
+ * 但**想拦截就必须在第一个 `await` 之前同步调 `preventDefault()`**——那之后
+ * Tauri 已经根据事件的 preventDefault 状态决定要不要销毁窗口了。
+ */
+export type CloseRequestHandler = (event: CloseRequestEvent) => void | Promise<void>
+
+/**
+ * `onCloseRequested` 的返回值。Tauri v2 是 `Promise<取消监听函数>`；旧壳/其他实现
+ * 可能直接回一个函数。兼容这两种，调用方拿到的一定是「可调用的取消函数」或 `null`。
+ */
+type CloseRequestRegistration = (() => void) | Promise<(() => void) | void> | void
+
 /** 桌面窗口能做的三件事。**方法而不是布尔量**：见下面 `currentWindow()` 的说明。 */
 export interface DesktopWindow {
   minimize: () => Promise<void>
   toggleMaximize: () => Promise<void>
   close: () => Promise<void>
   startDragging: () => Promise<void>
+  /**
+   * 拦截原生关窗。**可选**：旧壳没有它，`currentWindow()` 不能把它当成必备项，
+   * 否则整个标题栏（最小化 / 最大化 / 关闭三枚按钮）在旧壳里会直接消失。
+   */
+  onCloseRequested?: (handler: CloseRequestHandler) => CloseRequestRegistration
 }
 
 /** 当前环境能做什么。每一项都可以单独缺，界面按它决定画不画。 */
@@ -75,6 +104,8 @@ interface TauriWindowModule {
   toggleMaximize?: () => Promise<void>
   close?: () => Promise<void>
   startDragging?: () => Promise<void>
+  /** 兼容「方法直接挂在模块对象上」的旧形态；v2 的窗口实例从 getCurrentWindow() 拿。 */
+  onCloseRequested?: (handler: CloseRequestHandler) => CloseRequestRegistration
 }
 
 interface OpenDialogOptions {
@@ -123,18 +154,30 @@ function openDirectoryVia(): ((options: OpenDialogOptions) => Promise<unknown>) 
 }
 
 /**
+ * 当前窗口对象本身（不校验它有哪些方法）。
+ *
+ * 拆出来是为了让 `onWindowCloseRequested` 只关心 `onCloseRequested` 在不在：
+ * 原生关窗保护和窗口控件是两件事，不该因为某个控件方法缺失就一起失效。
+ * 两种形态都认（v2 的 `getCurrentWindow()` 与「对象上直接挂方法」）。
+ */
+function currentWindowObject(): Partial<DesktopWindow> | null {
+  const w = tauri()?.window
+  if (!w) return null
+  const win = typeof w.getCurrentWindow === 'function' ? w.getCurrentWindow() : w
+  return win ?? null
+}
+
+/**
  * 「现在是不是跑在桌面窗口里」→ 返回那三枚方法。
  *
  * 返回的是**方法**而不是布尔量：窗口还没初始化好时全局对象可能已经在，但方法还没挂上，
  * 只判断「有没有这个对象」会得到一个假的肯定。
  *
- * 两种形态都认（v2 的 `getCurrentWindow()` 与「对象上直接挂方法」），因为换壳/换版本
- * 时这里不该成为第二处要改的地方。
+ * 只要求 minimize / toggleMaximize / close 三枚（标题栏真的会画的那些）；
+ * `onCloseRequested` 是后来加的可选项，**不能**进这个必需清单。
  */
 function currentWindow(): DesktopWindow | null {
-  const w = tauri()?.window
-  if (!w) return null
-  const win = typeof w.getCurrentWindow === 'function' ? w.getCurrentWindow() : w
+  const win = currentWindowObject()
   if (!win) return null
   const needed = ['minimize', 'toggleMaximize', 'close'] as const
   return needed.every((k) => typeof win[k] === 'function') ? (win as DesktopWindow) : null
@@ -143,6 +186,39 @@ function currentWindow(): DesktopWindow | null {
 /** 窗口控件能不能显示。没有真窗口可控制时返回 null，调用方自己决定画不画。 */
 export function desktopWindow(): DesktopWindow | null {
   return currentWindow()
+}
+
+/**
+ * 订阅原生关窗事件（Alt+F4 / 任务栏关闭 / 系统菜单）。返回取消监听函数。
+ *
+ * 三种「没有」都返回 `null`，让调用方退回到「只保护自绘关闭按钮」：
+ * 1. 浏览器里开发（没有 `__TAURI__`）；
+ * 2. 旧壳没有 `onCloseRequested`（能力是后加的，不能假设它一定在，否则旧壳整条
+ *    标题栏会消失）；
+ * 3. 订阅失败（例如 capability 漏了 `core:event:default`）——**不能把界面搞挂**：
+ *    自绘关闭按钮仍走 `appClose` 守卫，原生关窗退化为 Tauri 默认关闭行为。
+ *
+ * 兼容 `onCloseRequested` 返回 Promise（Tauri v2）或直接返回取消函数（旧实现）。
+ * 注意：Tauri v2 的 `onCloseRequested` 在回调**没有** `preventDefault()` 时会自己
+ * 调 `window.destroy()` 收尾（需要 capability 里的 `core:window:allow-destroy`）；
+ * 这不是我们的责任，但写 capability 时必须知道这一条。
+ */
+export async function onWindowCloseRequested(
+  handler: CloseRequestHandler,
+): Promise<(() => void) | null> {
+  const win = currentWindowObject()
+  const register = win?.onCloseRequested
+  if (!win || typeof register !== 'function') return null
+  try {
+    const result = await register.call(win, handler)
+    if (typeof result === 'function') return result
+    // 订阅成功但没给取消函数（极旧的壳）：给一个空操作，卸载时照常调用即可
+    return () => {}
+  } catch (cause) {
+    // 不抛：注册监听失败的最坏结果是 Alt+F4 不经过确认；不能因此让标题栏/界面崩溃
+    console.warn('[platform] 监听原生关窗事件失败，Alt+F4 不会经过关窗保护：', cause)
+    return null
+  }
 }
 
 /**

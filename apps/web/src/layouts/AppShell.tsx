@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { CloseGuard } from '@/components/CloseGuard'
 import { TitleBar } from '@/components/TitleBar'
 import { Sider } from './Sider'
 
@@ -24,6 +25,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="app">
       <TitleBar />
+      {/*
+        关窗保护只挂这一份：注册守卫并监听原生关窗（Alt+F4），确认框也由它渲染。
+        不订阅 store、平时渲染 null，所以放在外壳里不会影响布局或数据请求。
+      */}
+      <CloseGuard />
       <div className="body">
         <Sider />
         <main className="content">{children}</main>

@@ -43,6 +43,8 @@ export interface ListParams {
   sort?: ProjectSort | null
   /** 排序方向；null/不传 = 该键的默认方向（见 `DEFAULT_SORT_DIR`） */
   dir?: SortDir | null
+  /** '1' = 显示已归档；不传 = 默认隐藏归档（暂停项目仍显示） */
+  includeArchived?: '1' | null
 }
 
 export const queryKeys = {

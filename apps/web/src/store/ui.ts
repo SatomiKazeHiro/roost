@@ -54,6 +54,14 @@ interface UiState {
   settingsOpen: boolean
   /** 命令日志弹窗开着吗。它是排查工具不是设置——入口在左侧导航条，与设置解耦 */
   commandsLogOpen: boolean
+  /**
+   * 任务中心弹窗开着吗。
+   *
+   * 它和设置/日志一样是**全局弹窗**：入口在工具条，但任务可能来自行内更新、
+   * 批量更新、顶部「检查更新」或关窗前的取消流程，不属于任何一页。所以打开状态
+   * 住在 store 里，由组合根（`App.tsx`）唯一渲染一份，不在调用处各挂一个。
+   */
+  tasksOpen: boolean
   /** 扫描目录弹窗开着吗。它原来是设置里的一段，现在是独立的一个 */
   scanOpen: boolean
   setQuery: (q: string) => void
@@ -75,6 +83,13 @@ interface UiState {
    */
   filterPanelOpen: boolean
   toggleFilterPanel: () => void
+  /**
+   * 「显示归档」：归档项目默认从主列表隐藏；打开这个开关才把它们列出来
+   * （可恢复 / 编辑）。它是一项**视图开关**，不进 `filters`、也不算「有筛选」——
+   * 否则点「清掉筛选」会把用户刚打开的归档又藏回去。
+   */
+  showArchived: boolean
+  setShowArchived: (v: boolean) => void
   openCreate: () => void
   openEdit: (id: number) => void
   closeForm: () => void
@@ -82,6 +97,10 @@ interface UiState {
   closeSettings: () => void
   openCommandsLog: () => void
   closeCommandsLog: () => void
+  /** 打开任务中心（入口：工具条的「任务」、顶部「检查更新」后自动打开） */
+  openTasks: () => void
+  /** 关闭任务中心；任务本身继续在服务端跑，不会被关掉 */
+  closeTasks: () => void
   /** 扫描目录弹窗。它原来住在设置里，现在是独立的一个（工具条那枚按钮直接开它） */
   openScan: () => void
   closeScan: () => void
@@ -103,8 +122,10 @@ export const useUiStore = create<UiState>((set) => ({
   formOpen: false,
   settingsOpen: false,
   commandsLogOpen: false,
+  tasksOpen: false,
   scanOpen: false,
   filterPanelOpen: true,
+  showArchived: false,
 
   setQuery: (q) => set((s) => ({ filters: { ...s.filters, q } })),
   setCategory: (category) =>
@@ -123,6 +144,7 @@ export const useUiStore = create<UiState>((set) => ({
     })),
   clearFilters: () => set({ filters: emptyFilters }),
   toggleFilterPanel: () => set((s) => ({ filterPanelOpen: !s.filterPanelOpen })),
+  setShowArchived: (v) => set({ showArchived: v }),
 
   openCreate: () => set({ formOpen: true, editingId: null }),
   openEdit: (editingId) => set({ formOpen: true, editingId }),
@@ -131,6 +153,8 @@ export const useUiStore = create<UiState>((set) => ({
   closeSettings: () => set({ settingsOpen: false }),
   openCommandsLog: () => set({ commandsLogOpen: true }),
   closeCommandsLog: () => set({ commandsLogOpen: false }),
+  openTasks: () => set({ tasksOpen: true }),
+  closeTasks: () => set({ tasksOpen: false }),
   openScan: () => set({ scanOpen: true }),
   closeScan: () => set({ scanOpen: false }),
 }))

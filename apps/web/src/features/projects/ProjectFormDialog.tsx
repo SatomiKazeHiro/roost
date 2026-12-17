@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { CircleQuestionMark } from 'lucide-react'
 import { createProjectSchema } from '@git-nest/core'
 import { useCategories } from '@/features/categories/queries'
 import { categoryIcon } from '@/features/categories/icons'
@@ -19,6 +20,8 @@ interface FormState {
   name: string
   path: string
   isOwn: boolean
+  paused: boolean
+  archived: boolean
   category: string
   remoteUrl: string
   record: string
@@ -28,6 +31,8 @@ const blank: FormState = {
   name: '',
   path: '',
   isOwn: false,
+  paused: false,
+  archived: false,
   category: '',
   remoteUrl: '',
   record: '',
@@ -88,6 +93,8 @@ export function ProjectFormDialog() {
         name: editing.name,
         path: editing.path,
         isOwn: editing.isOwn,
+        paused: editing.paused ?? false,
+        archived: editing.archived ?? false,
         category: editing.category,
         remoteUrl: editing.remoteUrl ?? '',
         record: editing.record,
@@ -129,7 +136,11 @@ export function ProjectFormDialog() {
 
     if (editingId) {
       update.mutate(
-        { id: editingId, patch: { ...payload, path: parsed.data.path } },
+        {
+          id: editingId,
+          // 暂停 / 归档只出现在编辑里（新建的项目默认都要参与检查与显示）
+          patch: { ...payload, paused: form.paused, archived: form.archived, path: parsed.data.path },
+        },
         {
           onSuccess: () => {
             const tagsChanged = tagNames.join() !== editing?.tags.map((t) => t.name).join()
@@ -270,13 +281,13 @@ export function ProjectFormDialog() {
         </Field>
 
         {/*
-          这是整个「自己的项目」机制的唯一入口。放在分类**之前**是因为它更重要：
-          分类只是分组标签，错了不影响任何行为；这个勾错了，批量检查会漏掉
-          （或多跑）你真正在意的仓库。
+          「自己的项目」只作展示与筛选（第 2 批起不再决定检查范围：默认检查所有有
+          remote 的仓库）。真正控制「跳不跳过」的是下面的暂停/归档；这里仍保留勾选，
+          方便在过滤面板里只看自己的项目。
         */}
         <Field
           label="这是我自己写的项目"
-          hint="批量检查默认跳过它们（自己的项目自己清楚）。要在批量里带上，去设置里打开「自己的项目也参与检查」。"
+          hint="只作展示与筛选，不影响检查范围——现在默认检查所有有 remote 的仓库。要跳过自动检查用「暂停」、从主列表收起来用「归档」（编辑已有项目时可见）。"
           hintPlacement="tooltip"
         >
           {(id) => (
@@ -292,6 +303,56 @@ export function ProjectFormDialog() {
             </label>
           )}
         </Field>
+
+        {/*
+          ## 每仓控制（第 2 批）
+
+          「暂停」与「归档」是两件事：
+          - 暂停：仍在清单、仍可手动同步/更新，只是自动检查与默认批量检查跳过；
+          - 归档：默认从主列表隐藏、不参与自动/批量，但记录/标签/分类都保留、可恢复。
+          放在编辑资料里，行内点铅笔与详情页都到得了；批量入口在清单勾选后的
+          「批量设置…」。新建时不给——刚加进来的仓库默认两项都关。
+        */}
+        {editingId ? (
+          /*
+            这里不用 `Field`：它把 label 的 `htmlFor` 指向第一个可聚焦控件，而这一格
+            是**一组**复选框（两个独立开关）；让整组共用一个 `htmlFor` 既语义不对，
+            点组标题也只会切换第一个。用普通的组标签 + 两个自带 label 的复选框。
+          */
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-1">
+              <span className="text-[12px] font-medium text-ink-2">检查与显示</span>
+              <span
+                title="暂停只跳过自动检查（仍可手动同步/更新）；归档会默认隐藏、不参与自动/批量，但记录保留、可恢复。"
+                tabIndex={0}
+                className="flex cursor-help items-center text-ink-3 hover:text-ink-2"
+                aria-label="暂停与归档的说明"
+              >
+                <CircleQuestionMark size={12} aria-hidden className="-translate-y-px" />
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={form.paused}
+                  onChange={(e) => setForm((f) => ({ ...f, paused: e.target.checked }))}
+                  className="list-check"
+                />
+                <span className="text-[13px] text-ink">暂停自动检查</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={form.archived}
+                  onChange={(e) => setForm((f) => ({ ...f, archived: e.target.checked }))}
+                  className="list-check"
+                />
+                <span className="text-[13px] text-ink">归档（默认隐藏）</span>
+              </label>
+            </div>
+          </div>
+        ) : null}
 
         {/*
           ## 为什么是**下拉**，不是原来那一排 chip，也不是更早的文本框

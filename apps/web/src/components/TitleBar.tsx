@@ -1,4 +1,5 @@
 import { FolderGit2, Minus, Square, X } from 'lucide-react'
+import { requestAppClose } from '@/lib/appClose'
 import { desktopWindow, type DesktopWindow } from '@/lib/platform'
 
 /**
@@ -58,7 +59,12 @@ function WindowControls({ win }: { win: DesktopWindow }) {
       <Control label="最大化 / 还原" onClick={() => void win.toggleMaximize()}>
         <Square size={11} aria-hidden />
       </Control>
-      <Control label="关闭" danger onClick={() => void win.close()}>
+      {/*
+        关窗必须走 `requestAppClose()`：有任务时先确认、确认后取消任务并优雅停服，
+        与原生关窗（Alt+F4）走同一条守卫（见 `lib/appClose.ts` / `components/CloseGuard.tsx`）。
+        直接 `win.close()` 会绕过整个流程，重新回到「硬杀 sidecar」。
+      */}
+      <Control label="关闭" danger onClick={() => void requestAppClose()}>
         <X size={14} aria-hidden />
       </Control>
     </div>

@@ -25,12 +25,14 @@ import { useProject } from '@/features/projects/queries'
 import { RemoteRow } from '@/features/projects/RemoteRow'
 import { ProjectLogo } from '@/features/projects/ProjectLogo'
 import { RecordView } from '@/features/projects/RecordView'
+import { CommitList } from '@/features/projects/CommitList'
 import { ReadmeView } from '@/features/readme/ReadmeView'
 
-/** 详情栏的两页。**标签栏本身是通用件**（`components/TabBar`），这份表是这一页的数据。 */
+/** 详情栏的三页。**标签栏本身是通用件**（`components/TabBar`），这份表是这一页的数据。 */
 const TABS = [
   { key: 'overview', label: '概览' },
   { key: 'readme', label: 'README' },
+  { key: 'commits', label: '提交' },
 ] as const
 
 export function ProjectDetailPage() {
@@ -41,8 +43,8 @@ export function ProjectDetailPage() {
   // 分类名从配置里读（用户自己加的那些，静态表里没有）
   const categories = useCategories()
   /*
-    联网同步**这一个**仓库：syncOne(id)。用户点名要查它，所以显式带上「我自己的」，
-    不被批量默认挡掉。结果不进任何报告面板——状态卡与推荐本身就读 repo_state，
+    联网同步**这一个**仓库：syncOne(id)。用户点名要查它（暂停的项目也照查）。
+    结果不进任何报告面板——状态卡与推荐本身就读 repo_state，
     跑完失效一次就都新了。**与清单的行内按钮共用同一个 hook**（eatures/updates/sync.ts）。
     检查与更新是两种任务：`syncing` 只认 `sync.checking`（apply 不显示「同步中」），
     `updateState` 只描述本仓库的 apply 结果（check 任务返回 null）。
@@ -70,7 +72,7 @@ export function ProjectDetailPage() {
     **切换不改 URL**（理由见 `TabBar`）。换个项目时这个组件重挂载，
     于是自然回到概览——这正是该有的行为。
   */
-  const [tab, setTab] = useState<'overview' | 'readme'>('overview')
+  const [tab, setTab] = useState<'overview' | 'readme' | 'commits'>('overview')
   const validId = Number.isFinite(projectId) ? projectId : null
   const { data: project, isPending, error } = useProject(validId)
   // 状态提到页面这一层：missing 的提示要出现在页面最上面，不只是状态面板里
@@ -141,8 +143,10 @@ export function ProjectDetailPage() {
           也不在标签栏里面——两件事都没丢。
 
           「远程」原来在概览页第一行：它也是「这是哪一份」的凭据，而且 README 页
-          同样需要它，所以并进这一组。`RemoteRow` 自己会在地址不是网页（SSH 形式）
-          或没有 remote 时整行不出——这里不额外包一层判断。
+          同样需要它，所以并进这一组。地址优先取**实时读到的** `status.remoteUrl`
+          （仓库实际的 origin），读不到/还没读回来时才退回库里导入时的快照——
+          这样后来 `git remote add` 的 SSH 来源也能核对到；确实是网页 URL 才给外链，
+          SSH/本地路径由 `RemoteRow` 显示为只读文本 + 复制。没有 remote 时整行不出。
 
           路径后面那枚文件夹图标在系统文件管理器里打开这个目录（只在桌面壳里画；
           目录不在了就禁用）。路径本身保持可选中/可复制，不做成按钮。
@@ -162,7 +166,7 @@ export function ProjectDetailPage() {
           <p className="text-[11px] leading-4 text-ink-3">
             加入清单于 {formatRelative(project.addedAt)}
           </p>
-          <RemoteRow url={project.remoteUrl} />
+          <RemoteRow url={status?.isRepo ? status.remoteUrl : project.remoteUrl} />
         </div>
 
         {/*
@@ -226,6 +230,20 @@ export function ProjectDetailPage() {
         className="min-h-0 flex-1 overflow-hidden"
       >
         <ReadmeView projectId={project.id} />
+      </div>
+      {/*
+        「提交」页：只在这里需要时读 `/projects/:id/log`（`active`）。三个 panel
+        都挂在 DOM 里，保持 `aria-controls` 指向真实元素；未选中时 `hidden`。
+      */}
+      <div
+        role="tabpanel"
+        id="panel-commits"
+        aria-labelledby="tab-commits"
+        tabIndex={0}
+        hidden={tab !== 'commits'}
+        className="min-h-0 flex-1 overflow-hidden"
+      >
+        <CommitList projectId={project.id} active={tab === 'commits'} />
       </div>
 
       {/* 「编辑资料」弹窗挂在窗口外壳上（整个应用只此一份），这里不再挂。 */}
@@ -300,14 +318,20 @@ function OverviewPanel({
         */}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
           {/*
-            「我自己的」是这个项目最重要的一条元信息——它决定批量检查会不会
-            跳过它。分类可以为空，这一项不行：勾上了却看不出来，等于没勾。
+            「我自己的」现在只作展示/筛选（不再决定检查范围——默认检查所有有
+            remote 的仓库）。勾上了却看不出来，等于没勾，所以仍然显示这枚 chip。
           */}
           {project.isOwn ? (
             <>
               <span className="text-[11px] text-ink-3">身份</span>
               <Chip>我自己的</Chip>
             </>
+          ) : null}
+          {project.archived ? (
+            <Chip>已归档</Chip>
+          ) : null}
+          {project.paused ? (
+            <Chip>自动检查已暂停</Chip>
           ) : null}
           <span className="text-[11px] text-ink-3">分类</span>
           <Chip>{categoryName}</Chip>

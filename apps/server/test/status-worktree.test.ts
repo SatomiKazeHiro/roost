@@ -104,7 +104,7 @@ describe('GET /api/status/worktree', () => {
       dirtyTracked: 0,
       dirtyUntracked: 1,
     })
-  })
+  }, 20_000)
 
   it('目录不在了 / 不是仓库 → worktree=null（未知，不当作干净也不当作脏）', async () => {
     const repo = makeRepo('vanished')

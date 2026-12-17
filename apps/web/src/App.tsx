@@ -9,6 +9,7 @@ import { ProjectFormDialog } from '@/features/projects/ProjectFormDialog'
 import { ScanDialog } from '@/features/scan/ScanDialog'
 import { SettingsDialog } from '@/features/settings/SettingsDialog'
 import { CommandsLogDialog } from '@/features/diagnostics/CommandsLogDialog'
+import { TaskCenter } from '@/features/updates/TaskCenter'
 
 export function App() {
   /*
@@ -63,6 +64,8 @@ export function App() {
       <ScanDialog />
       <SettingsDialog />
       <CommandsLogDialog />
+      {/* 任务中心同样全应用只有这一份：入口在工具条，但任务可能来自任意页面 / 入口。 */}
+      <TaskCenter />
     </>
   )
 }

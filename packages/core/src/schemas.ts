@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { isCategoryIconKey } from './category-icons.ts'
+import { MAX_BATCH_IDS } from './limits.ts'
 import { ATTENTION_VALUES, type Attention } from './types.ts'
 
 const trimmed = z.string().trim()
@@ -19,7 +20,7 @@ export const createProjectSchema = z.object({
   name: trimmed.min(1, '名称不能为空').max(120, '名称过长'),
   // 上限与 updateProjectSchema.path / scanSchema.dir 一致：同一个字段三条路一个口径
   path: trimmed.min(1, '本地路径不能为空').max(400, '路径过长'),
-  // 「这是我自己写的项目」：批量检查默认跳过。默认值 false（别人的项目才是主体）
+  // 「这是我自己写的项目」：现在只作展示/筛选，不再决定检查范围（默认检查所有有 remote 的仓库）
   isOwn: z.boolean().default(false),
   /*
     分类。**这里只校验形状，不校验存在性**——分类从编译期枚举变成了
@@ -41,6 +42,10 @@ export const updateProjectSchema = z
     path: trimmed.min(1, '本地路径不能为空').max(400).optional(),
     category: trimmed.max(60).optional(),
     isOwn: z.boolean().optional(),
+    /** 暂停自动检查（不影响手动同步/更新） */
+    paused: z.boolean().optional(),
+    /** 归档（默认隐藏、不参与自动/批量） */
+    archived: z.boolean().optional(),
     // .optional() 必须在 transform **外面**：transform 挂在外层时，zod 会对
     // 「根本没提交的键」也执行它，把 undefined 变成 null 并把键物化进输出，
     // 于是只改 name 的 PATCH 会连带把 remoteUrl 写成 NULL（下面的 refine 也会失效）。
@@ -82,7 +87,37 @@ export const listProjectsQuerySchema = z.object({
    * 链接 / 老调用不会因为多了这个参数就换了顺序。
    */
   dir: z.enum(['asc', 'desc']).optional(),
+  /**
+   * `1` = 把已归档的也列出来。默认不列——归档就是「从主列表隐藏」；
+   * 显式要「显示归档」时才带上它。暂停的项目默认仍在列表里。
+   */
+  includeArchived: z.enum(['1']).optional(),
 })
+
+/**
+ * 清单批量手动设置（第 2 批）。
+ *
+ * 分类与标签**只由用户显式选值**，不做任何「按目录名猜分类」的推断（已拍板）。
+ * `tagNames` 是**整体替换**该项目的标签集合（与 `PUT /projects/:id/tags` 同义），
+ * 不是增量添加——批量设置必须行为明确，否则「设标签」会变成「越设越多」。
+ * `ids` 去重后上限与批量 check/apply 同一个 `MAX_BATCH_IDS`。
+ */
+export const batchProjectsSchema = z
+  .object({
+    ids: z.array(z.number().int().positive()).min(1).max(MAX_BATCH_IDS),
+    category: trimmed.max(60).optional(),
+    tagNames: z.array(tagNameSchema).max(20).optional(),
+    paused: z.boolean().optional(),
+    archived: z.boolean().optional(),
+  })
+  .refine(
+    (v) =>
+      v.category !== undefined ||
+      v.tagNames !== undefined ||
+      v.paused !== undefined ||
+      v.archived !== undefined,
+    { message: '没有要修改的字段' },
+  )
 
 export const createTagSchema = z.object({
   name: tagNameSchema,

@@ -4,6 +4,13 @@ import { Check, Download, Eraser, Trash2 } from 'lucide-react'
 import { MAX_SCAN_RESULTS } from '@git-nest/core'
 import { ApiError } from '@/lib/api'
 import { Button } from '@/components/ui'
+import { Select } from '@/components/Select'
+import { useCategories } from '@/features/categories/queries'
+import { categoryLabelOf } from '@/features/categories/label'
+import { TagPicker } from '@/features/projects/TagPicker'
+import { useTags } from '@/features/tags/queries'
+import { startCheck } from '@/features/updates/taskStream'
+import { useUiStore } from '@/store/ui'
 import { useImport, type ScanResponse, type ScannedRepoWithProject } from './scanQueries'
 
 /**
@@ -31,8 +38,15 @@ export function ScanResults({
   onRemove: (repo: ScannedRepoWithProject) => void
 }) {
   const importRepos = useImport()
+  const openTasks = useUiStore((s) => s.openTasks)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [confirmingImport, setConfirmingImport] = useState(false)
+  /*
+    导入时的分类 / 标签（第 2 批）：扫描一次可能加几十个仓库，逐个编辑分类不现实。
+    这里只给**显式选/填**的入口，绝不按目录名猜分类（已拍板）。
+  */
+  const [category, setCategory] = useState('')
+  const [tagNames, setTagNames] = useState<string[]>([])
 
   const toggle = (p: string) =>
     setPicked((prev) => {
@@ -69,19 +83,36 @@ export function ScanResults({
     }
     setConfirmingImport(false)
     importRepos.mutate(
-      { paths: [...picked], category: '' },
+      { paths: [...picked], category, tagNames },
       {
         onSuccess: (res) => {
           const msg =
             res.created.length > 0
               ? `已添加 ${res.created.length} 个`
               : '没有新的可添加'
-          onNotice(
-            res.skipped.length > 0
-              ? `${msg}；跳过 ${res.skipped.length} 个（${res.skipped[0]?.reason}…）`
-              : msg,
-          )
+          const suffix = res.skipped.length > 0
+            ? `；跳过 ${res.skipped.length} 个（${res.skipped[0]?.reason}…）`
+            : ''
+          onNotice(`${msg}${suffix}`)
           setPicked(new Set())
+          /*
+            导入后直接给结论：新加的仓库立刻入队一次检查，并打开任务中心看进度 /
+            四类结果。不自动拉（更新仍必须由用户勾选触发）；检查只 fetch
+            refs/remotes/*，不碰工作区。
+          */
+          const createdIds = res.created.map((c) => c.id)
+          if (createdIds.length > 0) {
+            onNotice(`${msg}${suffix}；正在自动检查这 ${createdIds.length} 个仓库…`)
+            void startCheck(createdIds)
+              .then(() => openTasks())
+              .catch((e: unknown) => {
+                onNotice(
+                  `${msg}${suffix}；自动检查没能启动：${
+                    e instanceof ApiError ? e.message : '服务端没有应答'
+                  }`,
+                )
+              })
+          }
         },
         onError: (e) => onNotice(e instanceof ApiError ? e.message : '添加失败'),
       },
@@ -148,7 +179,20 @@ export function ScanResults({
       ) : null}
 
       {picked.size > 0 ? (
-        <footer className="flex flex-wrap items-center gap-2 border-t border-line-soft px-3 py-2">
+        <footer className="flex flex-col gap-2 border-t border-line-soft px-3 py-2">
+          {/*
+            导入时的分类 / 标签：只对**还没在清单里的**这批生效。已跟踪的灰色行
+            不受影响（它们不在导入集合里），所以这里不显示「会覆盖旧项目」的暗示。
+          */}
+          <div className="flex flex-wrap items-start gap-3">
+            <ImportOptions
+              category={category}
+              onCategoryChange={setCategory}
+              tagNames={tagNames}
+              onTagNamesChange={setTagNames}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
           {confirmingImport && overThreshold ? (
             <>
               <span className="text-[12.5px] text-signal-ahead">
@@ -181,9 +225,55 @@ export function ScanResults({
               </Button>
             </>
           )}
+          </div>
         </footer>
       ) : null}
     </div>
+  )
+}
+
+/**
+ * 导入选项（分类 / 标签）。
+ *
+ * 单独成组件只为一件事：分类与标签都要读接口（`/categories`、`/tags`），而
+ * **只有勾了仓库准备导入时才需要它们**。挂在父组件里会让每次扫描结果（哪怕
+ * 什么都没勾）都白打两条请求——扫描弹窗的测试也会因此多出未 mock 的请求。
+ */
+function ImportOptions({
+  category,
+  onCategoryChange,
+  tagNames,
+  onTagNamesChange,
+}: {
+  category: string
+  onCategoryChange: (v: string) => void
+  tagNames: string[]
+  onTagNamesChange: (v: string[]) => void
+}) {
+  const categories = useCategories()
+  const { data: tags = [] } = useTags()
+  return (
+    <>
+      <div className="w-44 shrink-0">
+        <p className="mb-1 text-[11.5px] text-ink-3">导入时的分类（可选）</p>
+        <Select
+          aria-label="导入分类"
+          className="w-full"
+          options={categories.map((c) => ({
+            value: c.key,
+            label: categoryLabelOf(categories, c.key),
+          }))}
+          value={category}
+          onChange={onCategoryChange}
+          placeholder="未分类"
+          clearable
+        />
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="mb-1 text-[11.5px] text-ink-3">导入时的标签（可选，会加到每个新仓库上）</p>
+        <TagPicker tags={tags} value={tagNames} onChange={onTagNamesChange} />
+      </div>
+    </>
   )
 }
 

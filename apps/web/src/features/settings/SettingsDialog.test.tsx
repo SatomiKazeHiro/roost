@@ -26,7 +26,6 @@ function makeClient() {
 }
 
 const settings = {
-  includeOwn: false,
   gitTimeoutMs: 120_000,
   concurrency: 4,
   confirmThreshold: 20,

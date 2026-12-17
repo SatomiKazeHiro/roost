@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { ATTENTION_VALUES, builtinCategoryList, type ProjectListItem } from '@git-nest/core'
@@ -49,6 +49,7 @@ function renderPanel() {
 
 beforeEach(() => {
   useUiStore.getState().clearFilters()
+  useUiStore.setState({ showArchived: false })
 })
 
 describe('FilterPanel · 分类那一行', () => {
@@ -268,5 +269,46 @@ describe('FilterPanel · 仓库状态那一组', () => {
 
     expect(sum, '各桶计数加不等于总数 = 有状态没被任何桶装着').toBe(total)
     expect(total).toBe(ATTENTION_VALUES.length)
+  })
+})
+
+/**
+ * 「显示归档」开关（第 2 批）：归档默认不出现；打开后列表查询带上
+ * `includeArchived=1`（计数也随之包含归档），关掉又回到默认口径。
+ * 它是视图开关，不进 filters ——「清掉筛选」不该把它又藏回去。
+ */
+describe('FilterPanel · 显示归档', () => {
+  it('默认关闭；勾上后带 includeArchived=1 重新取数，且不算「有筛选」', async () => {
+    const requested: string[] = []
+    server.use(
+      http.get('/api/categories', () => HttpResponse.json({ categories: builtinCategoryList() })),
+      http.get('/api/projects', ({ request }) => {
+        requested.push(new URL(request.url).search)
+        return HttpResponse.json({ projects: [project('tools')], total: 1 })
+      }),
+    )
+    renderPanel()
+    await screen.findByRole('button', { name: /可更新/ })
+    expect(requested).toHaveLength(1)
+    expect(requested[0]).not.toContain('includeArchived')
+
+    const toggle = screen.getByLabelText('显示归档') as HTMLInputElement
+    expect(toggle.checked).toBe(false)
+    fireEvent.click(toggle)
+    await waitFor(() => expect(requested.some((q) => q.includes('includeArchived=1'))).toBe(true))
+    expect(useUiStore.getState().showArchived).toBe(true)
+    // 它不是 filters 里的筛选条件
+    expect(useUiStore.getState().filters).toEqual({
+      q: '',
+      category: null,
+      tag: null,
+      own: null,
+      attention: null,
+      sort: null,
+      dir: null,
+    })
+
+    fireEvent.click(screen.getByLabelText('显示归档'))
+    await waitFor(() => expect(useUiStore.getState().showArchived).toBe(false))
   })
 })

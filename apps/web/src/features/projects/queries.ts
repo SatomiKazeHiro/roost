@@ -36,6 +36,8 @@ function toQuery(params: ListParams) {
   if (params.sort) search.set('sort', params.sort)
   // 方向只在有排序键时才有意义；单独发一个 dir 服务端也会忽略（它走 default 那支）
   if (params.sort && params.dir) search.set('dir', params.dir)
+  // 归档默认隐藏；只有显式勾了「显示归档」才带 `includeArchived=1`
+  if (params.includeArchived === '1') search.set('includeArchived', '1')
   const qs = search.toString()
   return qs ? `?${qs}` : ''
 }
@@ -56,12 +58,15 @@ export function useProject(id: number | null) {
   })
 }
 
- interface ProjectPayload {
+interface ProjectPayload {
   name: string
   path: string
   category: string
   remoteUrl: string | null
   record: string
+  /** 仅编辑时用：暂停自动检查 / 归档（新建时服务端忽略这两位） */
+  paused?: boolean
+  archived?: boolean
 }
 
 export function useCreateProject() {
@@ -86,6 +91,22 @@ export function useRemoveProject() {
   const invalidate = useInvalidate()
   return useMutation({
     mutationFn: (id: number) => api.del<{ removed: number }>(`/projects/${id}`),
+    onSuccess: invalidate,
+  })
+}
+
+/** 清单批量手动设置（第 2 批）：分类 / 标签（整体替换）/ 暂停 / 归档。 */
+export function useBatchProjects() {
+  const invalidate = useInvalidate()
+  return useMutation({
+    mutationFn: (input: {
+      ids: number[]
+      category?: string
+      tagNames?: string[]
+      paused?: boolean
+      archived?: boolean
+    }) =>
+      api.post<{ updated: number[]; missing: number[] }>('/projects/batch', input),
     onSuccess: invalidate,
   })
 }

@@ -41,7 +41,7 @@ export function useScan() {
 export function useImport() {
   const invalidate = useInvalidate()
   return useMutation({
-    mutationFn: (input: { paths: string[]; category: string }) =>
+    mutationFn: (input: { paths: string[]; category: string; tagNames?: string[] }) =>
       api.post<{ created: { id: number; name: string }[]; skipped: { path: string; reason: string }[] }>(
         '/projects/import',
         input,

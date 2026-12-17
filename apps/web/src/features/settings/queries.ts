@@ -10,7 +10,6 @@ import { api } from '@/lib/api'
 import { queryKeys } from '@/lib/queryKeys'
 
 export interface Settings {
-  includeOwn: boolean
   gitTimeoutMs: number
   concurrency: number
   confirmThreshold: number

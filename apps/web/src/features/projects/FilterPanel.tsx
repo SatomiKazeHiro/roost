@@ -28,7 +28,15 @@ export function FilterPanel() {
     跟着当前筛选变的话，「可更新 12」会在你筛完别的东西之后悄悄换成另一个数，
     而那个数看着仍然像是在报告全量的情况。
   */
-  const { data: projects } = useProjects({ category: null, tag: null, q: '' })
+  const showArchived = useUiStore((s) => s.showArchived)
+  const setShowArchived = useUiStore((s) => s.setShowArchived)
+  // 计数跟着「显示归档」开关走：关着时归档不在主列表里，就不该被算进「全部仓库」
+  const { data: projects } = useProjects({
+    category: null,
+    tag: null,
+    q: '',
+    includeArchived: showArchived ? '1' : undefined,
+  })
   // 分类名单从配置里来（内置四个 + 用户自己加的）；接口没回来时它退回内置四个，
   // 所以下面那两处用它的地方不会闪空
   const allCategories = useCategories()
@@ -248,6 +256,26 @@ export function FilterPanel() {
           />
         ))}
       </Group>
+
+      {/*
+        归档默认从主列表隐藏；这是它唯一的显示入口（「显示归档」是视图开关，
+        不进 filters，点「清掉筛选」不会把它又藏回去）。归档的项目仍可编辑、
+        可恢复（「批量设置…」或在编辑资料里取消勾选），记录/标签都不丢。
+      */}
+      <div className="border-t border-line-soft pt-3">
+        <label className="flex cursor-pointer items-center gap-2 px-1 text-[12.5px] text-ink-2">
+          <input
+            type="checkbox"
+            className="list-check"
+            checked={showArchived}
+            onChange={(e) => setShowArchived(e.target.checked)}
+          />
+          显示归档
+        </label>
+        <p className="mt-1 px-1 text-[11.5px] leading-4 text-ink-3">
+          归档的项目不参与自动/批量检查与更新，默认隐藏；记录、标签、分类都保留。
+        </p>
+      </div>
     </div>
   )
 }

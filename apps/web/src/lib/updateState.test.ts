@@ -122,6 +122,32 @@ describe('updateStateOfItem · 四类 outcome 严格映射', () => {
     }
   })
 
+  it('任务项被取消（state=cancelled）→ cancelled / failed=false，既不装成功也不报失败', () => {
+    const state = updateStateOfItem({ projectId: 1, state: 'cancelled' })!
+    expect(state).toMatchObject({ phase: 'cancelled', failed: false, text: '已取消' })
+    expect(state.phase).not.toBe('updated')
+    expect(state.phase).not.toBe('failed')
+    expect(updatePhaseLabel(state.phase)).toBe('已取消')
+    expect(updateStateSentence(state)).toBe('已取消')
+    // 取消没有「原因句」要行内展开（行内已经显示「已取消」了）
+    expect(updatePhaseReason(state)).toBeNull()
+  })
+
+  it('结果里带 outcome=cancelled（服务端契约允许）→ cancelled，不能落成「更新失败」', () => {
+    const state = updateStateOfItem({
+      projectId: 1,
+      state: 'done',
+      result: { ...pull(), outcome: 'cancelled' } as unknown as PullResult,
+    })!
+    expect(state).toMatchObject({ phase: 'cancelled', failed: false, text: '已取消' })
+    expect(updateStateSentence(state)).not.toContain('更新失败')
+  })
+
+  it('cancelled 状态若带原因，完整句补成「已取消：…」且不重复结果词', () => {
+    const state: UpdateState = { phase: 'cancelled', failed: false, text: '任务被取消时还没轮到它' }
+    expect(updateStateSentence(state)).toBe('已取消：任务被取消时还没轮到它')
+  })
+
   it('任务项抛异常（state=failed）→ failed，优先用 item.error', () => {
     const state = updateStateOfItem({
       projectId: 1,
@@ -202,16 +228,29 @@ describe('updateStateForProject · stateOf 只描述 apply 任务', () => {
     expect(updateStateForProject(null, 1)).toBeNull()
     expect(updateStateForProject(undefined, 1)).toBeNull()
   })
+
+  it('apply 任务里被取消的项也映射成 cancelled（不是 null、不是已更新）', () => {
+    const task = {
+      kind: 'apply' as const,
+      items: [{ projectId: 1, state: 'cancelled' as const }],
+    }
+    expect(updateStateForProject(task, 1)).toEqual({
+      phase: 'cancelled',
+      failed: false,
+      text: '已取消',
+    })
+  })
 })
 
 describe('文案与颜色：失败 / 跳过 / 成功分得开', () => {
-  it('五个 phase 的按钮短句齐全且互不相同', () => {
+  it('六个 phase 的按钮短句齐全且互不相同', () => {
     expect(UPDATE_PHASE_LABEL).toEqual({
       updating: '更新中…',
       updated: '已更新',
       already_up_to_date: '已是最新',
       skipped: '已跳过',
       failed: '更新失败',
+      cancelled: '已取消',
     })
   })
 
@@ -221,6 +260,13 @@ describe('文案与颜色：失败 / 跳过 / 成功分得开', () => {
     expect(UPDATE_PHASE_TONE.updated).toContain('signal-ok')
     expect(UPDATE_PHASE_TONE.failed).not.toBe(UPDATE_PHASE_TONE.skipped)
     expect(UPDATE_PHASE_TONE.skipped).not.toBe(UPDATE_PHASE_TONE.updated)
+  })
+
+  it('取消用中性灰：不共用失败红，也不冒充跳过琥珀或已更新绿', () => {
+    expect(UPDATE_PHASE_TONE.cancelled).toBe('text-ink-3')
+    expect(UPDATE_PHASE_TONE.cancelled).not.toBe(UPDATE_PHASE_TONE.failed)
+    expect(UPDATE_PHASE_TONE.cancelled).not.toBe(UPDATE_PHASE_TONE.skipped)
+    expect(UPDATE_PHASE_TONE.cancelled).not.toBe(UPDATE_PHASE_TONE.updated)
   })
 
   it('sentence 针对四类完成结果都给完整句，且不重复结果词', () => {

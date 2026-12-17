@@ -100,7 +100,7 @@ async function waitForTask(taskId: string) {
 }
 
 describe('POST /api/updates/check · 不给 ids', () => {
-  it('检查全部非自己写的项目（自己的一个都不查）', async () => {
+  it('检查全部项目（自己的也查；不再有 isOwn 跳过）', async () => {
     const { clone: mineDir } = makeOriginWithClone('mine', 0)
     const { clone: theirsDir } = makeOriginWithClone('theirs', 0)
     const mineId = await addProject('mine', mineDir, true)
@@ -116,9 +116,11 @@ describe('POST /api/updates/check · 不给 ids', () => {
 
     const task = await waitForTask(started.json().id)
     expect(task.status).toBe('done')
-    // 「全部」= 非自己写的那些：别人的在、自己的不在（这才是这条用例要说的事）
-    expect(task.items.map((i: { projectId: number }) => i.projectId)).toEqual([theirsId])
-    expect(task.items.some((i: { projectId: number }) => i.projectId === mineId)).toBe(false)
+    // 「全部」= 所有项目：自己的与别人的都在
+    expect(task.items.map((i: { projectId: number }) => i.projectId)).toEqual([
+      mineId,
+      theirsId,
+    ])
     expect(task.items.every((i: { state: string }) => i.state === 'done')).toBe(true)
   })
 })

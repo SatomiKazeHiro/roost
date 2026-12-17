@@ -19,9 +19,15 @@ import { useRemoveProject } from './queries'
 export function RemoveDialog({
   project,
   onClose,
+  onRemoved,
 }: {
   project: ProjectListItem
   onClose: () => void
+  /**
+   * 移除成功之后的通知（打开清单页的批量选择集时要靠它回收已选项）。
+   * 可选：扫描结果页那个调用点没有选择集，不需要传。
+   */
+  onRemoved?: (id: number) => void
 }) {
   const remove = useRemoveProject()
   const [banner, setBanner] = useState<string | null>(null)
@@ -43,7 +49,11 @@ export function RemoveDialog({
       loading={remove.isPending}
       onConfirm={() =>
         remove.mutate(project.id, {
-          onSuccess: onClose,
+          onSuccess: () => {
+            // 先回收选择集再关门：失败/取消时绝不能动选择集，成功才通知
+            onRemoved?.(project.id)
+            onClose()
+          },
           onError: (e) => setBanner(e instanceof ApiError ? e.message : '移除失败'),
         })
       }

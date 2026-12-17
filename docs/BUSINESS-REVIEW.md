@@ -378,6 +378,48 @@
    - `pnpm typecheck` 三包通过；`pnpm test` **96 文件 / 1002 用例全绿**；`pnpm check:encoding`、相对链接、`git diff --check` 通过。
    - 边界：确认动作需要一次联网检查（拿到当时上游并重算）；离线时确认会失败、告警保留，可重试。`unrelated` 确认后仍不能自动更新（这是 git 语义，不是遗漏）。旧库没有 `rewrite_alerts` 历史，升级后从下一次改写开始记录。
 
+### 第 2 批落地：30–200 仓库的日常闭环（2026-12-18）
+
+> **范围**：§8「第 2 批」全部条目与已拍板的 §10 第 5、6 条落地：批量选择/一键更新、任务中心、顶部检查任务化、关窗确认与优雅关闭、默认检查所有有 remote 的仓库 + 每仓暂停/归档、导入/批量分类标签与导入后自动检查、SSH remote 展示、完整提交列表。仍是个人本机工具；不做多用户/后台常驻/远程访问。
+
+1. **批量选择与一键更新**
+   - 表头新增三态「全选当前可更新的仓库」（全选 / 部分 / 未选；只增删当前筛选里 `attention=ready`、工作区不脏、无待确认改写、未归档的行，保留其它已选）。
+   - 工具条「更新全部可更新（N）」一键对当前筛选里的全部可更新项发起 apply；有勾选时同时给「更新选中的 X 个」。目标超过 `confirmThreshold`（默认 20）先确认一次，确认后执行的是**弹出来那一刻记下的 ids**。
+   - 选择集跨筛选保留，工具条显示「其中 M 个在当前筛选外」并可「清掉筛选外」；移出清单后回收该 id；apply 结束后成功项（`updated` / `already_up_to_date`）自动移出，`skipped` / `failed` 保留，可直接再点更新重试。批量汇总保留四类 + 新增「已取消」。
+   - 顶部原「刷新」（阻塞跑 auto-fetch）替换为「**检查更新**」：创建检查任务（有进度、可取消、逐仓结果进任务中心），失败原因在按钮旁可见；auto-fetch 状态仍照旧显示。新增「任务」入口。
+2. **任务中心（进度 / 取消 / 重试 / 结果）**
+   - 服务端：`GET /api/tasks`（运行中 + TTL 内最近 20 条，新→旧）、`POST /api/tasks/:id/cancel`；`Task.status` 新增 `cancelled`，未开始的项为 `cancelled`。取消语义：**排队的立即作废；正在跑的那一项跑完**（不半路掐写工作区/refs 的 git 进程），任务收尾为 `cancelled`、`summary.cancelled` 计数、SSE `finished` 带 `cancelled:true`；重复取消幂等。
+   - `runCheck` 改为有界 worker 池（并发 = 设置里的 concurrency）；`runApply` 串行、每项前检查取消；auto-fetch 也改为有界池并支持取消排队项；scan / confirm-rewrite 执行期间登记为活动，供关窗判断与等待。
+   - 前端任务中心：运行中显示进度、逐项状态与取消（取消中禁用并显示「正在取消…」）；结束后列逐项结果（检查七桶 / 更新四类 + 取消、原因可见）；「重试未成功 (N)」只带上未成功的 ids（apply：失败/跳过/已取消/未跑；check：失败/取消/带 error）；只在任务从运行中变为结束（或运行中任务消失/首次见到已结束任务）时失效清单/详情/状态，不每次轮询都刷。
+3. **关窗确认与优雅关闭（已拍板 §10 第 6 条）**
+   - 新增统一活动视图 `GET /api/activity`（运行中的 check/apply 任务、auto-fetch、scan、confirm-rewrite）；`POST /api/shutdown {cancelTasks}` 先立即回 202，再异步执行关停：停定时器 → 取消任务/自动检查 → 等活动归零（上限 8s）→ **先 `db.close()` 再 `app.close()`** → `process.exit(0)`；`POST /api/shutdown`、SIGINT、SIGTERM 共用同一个幂等关停编排（`lib/lifecycle.ts`）。
+   - 自绘标题栏关闭按钮与原生关窗（Alt+F4 / 任务栏 / 系统菜单）走同一条守卫（`lib/appClose.ts` + `components/CloseGuard.tsx`；平台差异只在 `lib/platform.ts`）：读 `/api/activity`；无活动任务 → 不弹窗，直接 `shutdown {cancelTasks:false}` → 等健康检查停 → 关窗；有活动任务 → 只弹一次 ConfirmDialog（数量 + 活动名 + 后果），取消不关、任务继续，确认 → `shutdown {cancelTasks:true}` → 等停（上限约 10s）→ 关窗。守卫/请求/健康检查任何失败都放行关窗（Rust 的 `ExitRequested` 仍兜底终止），不把用户困在窗口里；重复关窗不叠弹窗。
+   - capability 补 `core:event:default` 与 **`core:window:allow-destroy`**（Tauri v2 的 `onCloseRequested` 被拦截后，放行要靠 JS `destroy()`；缺后者会「确认了却关不掉窗口」）。
+   - 真机便携版验证（见第 7 条）覆盖：无任务原生关窗优雅退出；有任务原生关窗弹一次确认、点取消窗口/任务都还在、再关确认后取消任务 → 8s 内活动未归零（挂起的 fetch 无法中断）→ 超时后仍以 exit 0 退出、DB 无 `-wal`/`-shm` 残留、无 sidecar 残留。
+4. **检查范围与每仓控制（已拍板 §10 第 5 条）**
+   - **删除 `includeOwn`**：设置接口/界面不再有「自己的项目也参与检查」；`isOwn` 保留为展示与筛选标签，不再决定检查范围。默认检查所有有 remote 的仓库（自己的也查）。
+   - 新表 `project_flags`（migration `009`，一对一追加；不改旧表，已有数据不重建）：`paused`（暂停自动检查）与 `archived`（归档）。**暂停**：仍在清单、仍可手动勾选/更新、显式点名照查，只被 auto-fetch 与默认批量检查跳过；**归档**：默认从主列表隐藏（过滤面板「显示归档」可看），不参与自动检查、批量检查、批量更新（显式点名也不执行，直接打接口会说明原因），记录/标签/分类保留，可恢复。
+   - 行内/详情以「已暂停 / 已归档」徽标标出；暂停/归档在「编辑资料」里可改，也可在「批量设置…」里批量改。默认列表查询隐藏归档（`includeArchived=1` 才带出）。
+   - auto-fetch 候选改为「未暂停、未归档的项目」，**不再用库里的 `remote_url` 当闸**：候选是否查由各仓库实际的 git config 决定（导入时 remote_url 为空、后来 `git remote add` 的仓库也能被自动检查）；`summary` 的 checked/skipped/failed 按「有远程结论 / 没有 remote 或上游 / 出错」如实计数。
+5. **导入与批量分类/标签（只手动，不按目录猜）**
+   - 扫描结果页勾选后可显式选「导入时的分类」与「导入时的标签」；导入成功立刻对新建的仓库发起一次检查并打开任务中心（不自动更新），失败原因可见。
+   - 新增 `POST /api/projects/batch`：`{ids, category?, tagNames?, paused?, archived?}` 一个事务里改完；标签是**整体替换**（与 `PUT /projects/:id/tags` 同义）；分类校验存在性；不存在的 id 在 `missing` 里如实返回。清单勾选后「批量设置…」弹窗默认全部「不修改」，只提交用户显式动过的字段。
+   - `/projects/import` 接受 `category` 与 `tagNames`；非法分类在写库前拒绝。扫描导入不再固定写空分类。
+6. **SSH 来源与提交列表**
+   - `RemoteRow`：https 仍是外链；SSH（`git@host:repo` / `ssh://`）、本地路径等显示为**只读等宽文本 + 复制**，绝不冒充可点链接；SSH 标「远程（SSH）」。
+   - 详情新增「提交」页：当前分支最近 200 个提交（短号、主题、refs、作者、时间），**切到该页才请求** `/projects/:id/log`；空历史与读失败分开说。
+7. **验证**
+   - 新增服务端 `task-center.test.ts`（28 条：任务列表/取消 check/取消 apply/SSE cancelled/activity/auto-fetch 取消与重置/scan/confirm 活动/shutdown/lifecycle 顺序/幂等/超时/closeDb 异常等）、`scope-batch.test.ts`（5 条：isOwn 不再跳过、暂停/归档范围、auto-fetch 实际 remote 候选与计数、batch 分类/标签/暂停/归档/恢复/missing/非法值、import 分类+标签）；更新 updates/updates-batch-all 对旧 isOwn 跳过的断言。
+   - 新增/扩展 web 测试：`ProjectsPage.selection`（16）、`TaskCenter`（17）、`ListToolbar`（18）、`FilterPanel`（10）、`CloseGuard`（12）、`appClose`（14）、`platform`（24）、`RemoteRow`（6）、`CommitList`（3）、`BatchEditDialog`（4）、`ScanResults`（3）、ProjectRow（+2）、ProjectFormDialog（+2）、updateState（22）等。
+   - `pnpm typecheck` 三包通过；`pnpm test` **108 文件 / 1140 用例全绿**（`status-worktree` 在整机满载时曾超默认 5s，已把该重 git 用例超时放宽到 20s）；`pnpm check:encoding`、相对链接、`git diff --check` 通过。
+   - 便携版重建（`pnpm desktop:portable`，约 99.4 MB）后做了真实窗口 E2E（WebView2 远程调试 + `CloseMainWindow` 模拟原生关窗）：无任务 → 不弹窗，`POST /api/shutdown {cancelTasks:false}` → sidecar 退出 code=0 → 窗口关闭；有挂起中的检查任务 → 原生关窗弹一次确认，点「取消」窗口与任务都还在，再关窗点「仍要关闭」→ `shutdown {cancelTasks:true}` → 8s 超时日志 → sidecar 退出 code=0 → 窗口关闭，无 `git-nest`/`git-nest-server` 残留，数据目录只有 `git-nest.db`（无 WAL/SHM）。
+8. **边界与已知限制**
+   - 取消是协作式的：排队项立即作废；正在运行的 git 子进程不中断（避免半完成写入）。scan / confirm-rewrite 也无法中途打断，关停最多等 8s 后超时继续；超时由壳兜底终止，可能留下极短命中的子进程。需要立即关窗时，最多等约 10s。
+   - 关停 drain 期间不额外拒绝其它本地客户端新发起的任务（单用户本机工具；关窗流程自己不会再发）。
+   - 选择集自动清理只跟随清单页自己的 apply 进度流；从任务中心「重试未成功」或详情页发起的更新不会回收清单页的选择集（清单与行结果会刷新）。全部成功时选择集清空、工具条汇总随之消失，逐行结果与任务中心仍保留。
+   - 归档/暂停是每仓标志；归档项目仍可从详情链接/深链打开与确认改写告警，只是不参与批量。
+   - 旧库升级：migration `009` 只追加 `project_flags` 表，旧项目默认未暂停、未归档；旧设置里的 `includeOwn` 键被忽略（不再读取/写入）；`isOwn` 数据保留。
+
 ---
 
 ## 9. 值得保留的设计（不要回退）

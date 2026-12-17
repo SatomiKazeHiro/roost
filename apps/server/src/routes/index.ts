@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from 'fastify'
 import type { ZodType } from 'zod'
 import { detectProjectType } from '@git-nest/core/git'
 import {
+  batchProjectsSchema,
   createCategorySchema,
   createProjectSchema,
   createTagSchema,
@@ -25,6 +26,7 @@ import {
   insertProject,
   listProjects,
   pathExists,
+  setProjectFlags,
   updateProject,
 } from '../repos/projects.ts'
 import { createTag, listTags, setProjectTags, tagUsageCount, deleteTag } from '../repos/tags.ts'
@@ -52,7 +54,8 @@ export const projectRoutes = (db: DB): FastifyPluginAsync => {
   const app: FastifyPluginAsync = async (fastify) => {
     fastify.get('/projects', async (req) => {
       const q = parse(listProjectsQuerySchema, req.query ?? {})
-      const projects = listProjects(db, q)
+      // `includeArchived` 在 schema 里是 '1' 字符串（查询参数）；repo 层要布尔
+      const projects = listProjects(db, { ...q, includeArchived: q.includeArchived === '1' })
       /*
         顺手把 logo 结论算好（只算 README 指纹变了的那些，见 `lib/logo-scan.ts`）。
         放在列表这一趟里，而不是让每一行自己去请求：前端要靠一个布尔决定
@@ -70,6 +73,39 @@ export const projectRoutes = (db: DB): FastifyPluginAsync => {
         // 只要把它换成真实的 COUNT，前后端都不用再动别的地方。
         total: projects.length,
       }
+    })
+
+    /**
+     * 清单批量手动设置（第 2 批）：分类 / 标签 / 暂停 / 归档。
+     *
+     * 分类与标签只由用户显式选值（不做按目录猜分类）；标签是**整体替换**。
+     * 在一个事务里改完，避免「分类改了、标签没改」的半截状态。不存在的 id
+     * 不报 400（选择集可能刚被移出/归档），在 `missing` 里如实报出来。
+     */
+    fastify.post('/projects/batch', async (req) => {
+      const input = parse(batchProjectsSchema, req.body)
+      const ids = [...new Set(input.ids)]
+      if (input.category !== undefined && !isAssignableCategory(db, input.category)) {
+        throw badRequest(`没有这个分类：${input.category}`)
+      }
+      const existing = ids.filter((id) => getProject(db, id) !== null)
+      const missing = ids.filter((id) => !existing.includes(id))
+
+      const tx = db.transaction(() => {
+        for (const id of existing) {
+          if (input.category !== undefined) updateProject(db, id, { category: input.category })
+          if (input.tagNames !== undefined) setProjectTags(db, id, input.tagNames)
+          if (input.paused !== undefined || input.archived !== undefined) {
+            setProjectFlags(db, id, {
+              ...(input.paused !== undefined ? { paused: input.paused } : {}),
+              ...(input.archived !== undefined ? { archived: input.archived } : {}),
+            })
+          }
+        }
+      })
+      tx()
+      clearStatusCache()
+      return { updated: existing, missing }
     })
 
     fastify.get('/projects/:id', async (req) => {

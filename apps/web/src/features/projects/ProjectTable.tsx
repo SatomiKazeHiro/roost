@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { groupBy, orderBy } from 'es-toolkit'
 import { ArrowDown, ArrowUp, LoaderCircle } from 'lucide-react'
 import {
@@ -40,6 +40,8 @@ export function ProjectTable({
   updateOf,
   selectedIds,
   onToggleSelect,
+  updatableIds,
+  onSelectAllUpdatable,
 }: {
   projects: ProjectListItem[] | undefined
   /** 批量状态。**可能缺**（读失败时整列就是空的），所以每一列都要能显示「—」 */
@@ -55,6 +57,17 @@ export function ProjectTable({
   /** 已勾选的仓库（批量更新用） */
   selectedIds?: Set<number>
   onToggleSelect?: (id: number) => void
+  /**
+   * 当前筛选里**可更新**的仓库（按列表顺序）。表头全选只作用于这些——
+   * 资格口径与 `ProjectRow` 的勾选框一致（ready 且不脏、无待确认改写），
+   * 由页面按同一份状态算好传进来，组件不自己重算。
+   */
+  updatableIds?: number[]
+  /**
+   * 表头全选 / 取消全选当前可更新项。点击时由页面决定是「加进选择集」还是
+   * 「从选择集拿走这些」——组件只负责三态显示与把点击交出去。
+   */
+  onSelectAllUpdatable?: () => void
 }) {
   const sort = useUiStore((s) => s.filters.sort)
 
@@ -99,7 +112,11 @@ export function ProjectTable({
 
   return (
     <table className="list-table">
-      <ColumnHeader />
+      <ColumnHeader
+        {...(updatableIds ? { updatableIds } : {})}
+        {...(selectedIds ? { selectedIds } : {})}
+        {...(onSelectAllUpdatable ? { onSelectAllUpdatable } : {})}
+      />
       <tbody>
         {groups.flatMap((group) =>
           group.items.map((p) => (
@@ -168,6 +185,10 @@ function EmptyList() {
  * 但真正保证对齐的是 `table-fixed`：浏览器按第一行的列宽统一分配，
  * 表头与数据行不需要「手工保持一致」。
  *
+ * 第一格（`col-select`）是**全选当前可更新项**的入口：只对当前筛选里可更新的
+ * 那些生效，三态（全选 / 部分 / 未选）；没有可更新项时保持空 `<th>`（不摆一个
+ * 按了也没用的框）。行内勾选框仍只出现在可更新的行上（见 `ProjectRow`）。
+ *
  * 列的取舍（都是用户提的）：
  * - **没有「记录」列**：那是要写长的一段东西，一列里塞个摘要没有意义；
  *   它只在「编辑资料」弹窗里编辑，详情页只读展示（原来还试过「摘要」「备注」两列，都撤了）。
@@ -177,11 +198,66 @@ function EmptyList() {
  * - 右边这几列（落后 / 远程更新 / 推荐 / 上次检查）**统一右对齐**：
  *   它们都是"一个短值"，混着左右对齐看着就乱。
  */
-function ColumnHeader() {
+function ColumnHeader({
+  updatableIds,
+  selectedIds,
+  onSelectAllUpdatable,
+}: {
+  updatableIds?: number[]
+  selectedIds?: Set<number>
+  onSelectAllUpdatable?: () => void
+}) {
+  const selectable = updatableIds ?? []
+  const allSelected = selectable.length > 0 && selectable.every((id) => selectedIds?.has(id) === true)
+  const someSelected = selectable.some((id) => selectedIds?.has(id) === true)
+  const indeterminate = someSelected && !allSelected
+  const selectAllRef = useRef<HTMLInputElement>(null)
+  /*
+    `indeterminate` 不是 HTML 属性，只能在 DOM 节点上设——必须走 ref + effect，
+    写成 `indeterminate={...}` 这样的 JSX 属性不会生效。
+  */
+  useEffect(() => {
+    if (selectAllRef.current) selectAllRef.current.indeterminate = indeterminate
+  }, [indeterminate])
+
   return (
     <thead className="tr-tint column-header sticky top-0 z-[5]">
       <tr className="border-b border-line text-[11px] text-ink-3">
-        <th className="col-select" aria-label="勾选" />
+        <th className="col-select" aria-label="勾选">
+          {selectable.length > 0 && onSelectAllUpdatable ? (
+            <input
+              ref={selectAllRef}
+              type="checkbox"
+              className="list-check cursor-pointer"
+              checked={allSelected}
+              onChange={onSelectAllUpdatable}
+              aria-label="全选当前可更新的仓库"
+              title={
+                allSelected
+                  ? `取消选中当前筛选里全部可更新的仓库（${selectable.length} 个）；其它已选不受影响`
+                  : `只选当前筛选里可更新的仓库（${selectable.length} 个）；不可更新的行不会被选中`
+              }
+              /*
+                `.list-check` 关掉了浏览器原生外观，而 `index.css` 里还没有
+                `:indeterminate` 的规则（那份样式不在本批改动范围）。不补一下的话
+                「部分选中」看起来和「未选」一模一样；这里内联画一道横杠，与
+                `:checked` 的对勾同一套观感。等共享样式补上后可以删掉这段。
+              */
+              style={
+                indeterminate
+                  ? {
+                      borderColor: 'var(--color-accent)',
+                      backgroundColor: 'var(--color-accent)',
+                      backgroundImage:
+                        "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M4 8h8'/%3E%3C/svg%3E\")",
+                      backgroundSize: '100% 100%',
+                      backgroundRepeat: 'no-repeat',
+                    }
+                  : undefined
+              }
+            />
+          ) : null}
+        </th>
         <SortableTh label="仓库" sortKey="name" hint="按名称排序" className="col-repo" />
         {/* 分支与操作没有排序键，所以是纯文字：**点了没反应的控件比没有更糟**。 */}
         <th className="col-branch">当前分支</th>

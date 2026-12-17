@@ -30,6 +30,10 @@ interface ProjectRow {
   record: string
   added_at: string
   sort_order: number
+  /** 来自 `project_flags`（COALESCE 成 0）；暂停自动检查 */
+  paused: number
+  /** 来自 `project_flags`；归档（默认隐藏、不参与自动/批量） */
+  archived: number
 }
 
 /** 带上了 `attention` 的行（下面 ATTENTION_SQL 的别名） */
@@ -43,7 +47,8 @@ type ProjectRowWithAttention = ProjectRow & { attention: Attention }
  * 见 `docs/软件定位.md` §3。
  */
 const STATE_JOIN = `LEFT JOIN repo_state c ON c.project_id = p.id
-  LEFT JOIN rewrite_alerts ra ON ra.project_id = p.id AND ra.acknowledged_at IS NULL`
+  LEFT JOIN rewrite_alerts ra ON ra.project_id = p.id AND ra.acknowledged_at IS NULL
+  LEFT JOIN project_flags pf ON pf.project_id = p.id`
 
 /**
  * `attention` 的判定。读 `repo_state` 的列（不再是 `detail` 里的 JSON）。
@@ -76,6 +81,8 @@ const toProject = (r: ProjectRow): Project => ({
   remoteUrl: r.remote_url,
   // SQLite 没有布尔：0/1 存，出去就是 boolean
   isOwn: r.is_own === 1,
+  paused: r.paused === 1,
+  archived: r.archived === 1,
   category: r.category,
   record: r.record,
   addedAt: r.added_at,
@@ -94,11 +101,17 @@ const toProject = (r: ProjectRow): Project => ({
   sort?: ProjectSort
   /** 排序方向；不传用 `DEFAULT_SORT_DIR` 里该键的默认方向（与加这个参数之前一致） */
   dir?: SortDir
+  /** true = 连已归档的也列出来；默认隐藏归档（暂停的项目默认仍显示） */
+  includeArchived?: boolean
 }
 
 export function listProjects(db: DB, opts: ListProjectsOptions = {}): ProjectListItem[] {
   const where: string[] = []
   const params: Record<string, string> = {}
+
+  // 归档 = 默认从主列表隐藏；只有显式「显示归档」才把它们带出来。
+  // 暂停不隐藏：它只是不参加自动检查，仍在清单里，可手动同步/更新。
+  if (!opts.includeArchived) where.push('COALESCE(pf.archived, 0) = 0')
 
   // `!== undefined` 而不是真值判断：**空串是一个合法的筛选值**（「只看没有分类的
   // 那些」）。用真值判断的话 category='' 会被当成「没这个筛选」而整段跳过，
@@ -194,7 +207,8 @@ export function listProjects(db: DB, opts: ListProjectsOptions = {}): ProjectLis
 
   const rows = db
     .prepare(
-      `SELECT p.*, ${ATTENTION_SQL} AS attention FROM projects p
+      `SELECT p.*, COALESCE(pf.paused, 0) AS paused, COALESCE(pf.archived, 0) AS archived,
+              ${ATTENTION_SQL} AS attention FROM projects p
        ${STATE_JOIN}
        ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
        ORDER BY ${orderBy}`,
@@ -226,7 +240,8 @@ export function getProject(db: DB, id: number): ProjectDetail | null {
   // 详情栏那个药丸读的是同一份 attention，所以这里也得带同一段 SQL
   const row = db
     .prepare(
-      `SELECT p.*, ${ATTENTION_SQL} AS attention FROM projects p
+      `SELECT p.*, COALESCE(pf.paused, 0) AS paused, COALESCE(pf.archived, 0) AS archived,
+              ${ATTENTION_SQL} AS attention FROM projects p
        ${STATE_JOIN}
        WHERE p.id = @id`,
     )
@@ -304,9 +319,66 @@ export function updateProject(db: DB, id: number, patch: Record<string, unknown>
       params[key] = typeof patch[key] === 'boolean' ? (patch[key] ? 1 : 0) : patch[key]
     }
   }
-  if (sets.length === 0) return false
-  const info = db.prepare(`UPDATE projects SET ${sets.join(', ')} WHERE id = @id`).run(params)
-  return info.changes > 0
+  let changed = false
+  if (sets.length > 0) {
+    const info = db.prepare(`UPDATE projects SET ${sets.join(', ')} WHERE id = @id`).run(params)
+    changed = info.changes > 0
+  }
+  // 暂停 / 归档住在 `project_flags`（不在 projects 列里）：单独 upsert。
+  // 只改这两个标志时也要让调用方知道「确实更新了」，所以不能提前 return false。
+  if ('paused' in patch || 'archived' in patch) {
+    const flags = setProjectFlags(db, id, {
+      ...(typeof patch.paused === 'boolean' ? { paused: patch.paused } : {}),
+      ...(typeof patch.archived === 'boolean' ? { archived: patch.archived } : {}),
+    })
+    changed = changed || flags
+  }
+  return changed
+}
+
+/** 每仓控制标志（`project_flags`）。没有这一行 = 两个都 false，不要求插入时建行。 */
+export interface ProjectFlags {
+  paused: boolean
+  archived: boolean
+}
+
+export function getProjectFlags(db: DB, id: number): ProjectFlags {
+  const row = db
+    .prepare('SELECT paused, archived FROM project_flags WHERE project_id = ?')
+    .get(id) as { paused: number; archived: number } | undefined
+  return { paused: row?.paused === 1, archived: row?.archived === 1 }
+}
+
+/**
+ * 设置暂停 / 归档（未传的那一位保持原值）。
+ * 返回 false 只表示项目不存在；值没变也算成功（幂等）。
+ */
+export function setProjectFlags(
+  db: DB,
+  id: number,
+  patch: { paused?: boolean; archived?: boolean },
+): boolean {
+  const exists = db.prepare('SELECT id FROM projects WHERE id = ?').get(id)
+  if (!exists) return false
+  const current = getProjectFlags(db, id)
+  const next = {
+    paused: patch.paused ?? current.paused,
+    archived: patch.archived ?? current.archived,
+  }
+  db.prepare(
+    `INSERT INTO project_flags (project_id, paused, archived, updated_at)
+     VALUES (@id, @paused, @archived, @at)
+     ON CONFLICT(project_id) DO UPDATE SET
+       paused = excluded.paused,
+       archived = excluded.archived,
+       updated_at = excluded.updated_at`,
+  ).run({
+    id,
+    paused: next.paused ? 1 : 0,
+    archived: next.archived ? 1 : 0,
+    at: new Date().toISOString(),
+  })
+  return true
 }
 
 export function deleteProject(db: DB, id: number): boolean {

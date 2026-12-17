@@ -28,9 +28,9 @@ export function useSync() {
    * 把更新中显示到检查上。在调用处同步记下意图，渲染时优先读它。
    */
   const startedKind = useRef<'check' | 'apply' | null>(null)
-  const runCheck = (ids?: number[], includeOwn?: boolean) => {
+  const runCheck = (ids?: number[]) => {
     startedKind.current = 'check'
-    return startCheck(ids, includeOwn)
+    return startCheck(ids)
   }
   const runApply = (ids: number[]) => {
     startedKind.current = 'apply'
@@ -67,10 +67,10 @@ export function useSync() {
     /** apply（更新）任务进行中；与 `busy` 等价，新代码优先用这个 */
     updating,
     error,
-    /** 同步全部（服务端按设置跳过「我自己的」） */
+    /** 检查全部（默认所有有 remote 的仓库；暂停/归档由服务端按每仓标志跳过） */
     syncAll: () => runCheck(),
-    /** 同步**指定的一个**：用户点名要它，所以显式带上「我自己的」 */
-    syncOne: (id: number) => runCheck([id], true),
+    /** 同步**指定的一个**：用户点名要它（暂停的项目也照查） */
+    syncOne: (id: number) => runCheck([id]),
     /** 更新**指定的一个**：只 ff-only，只动这一个仓库 */
     updateOne: (id: number) => runApply([id]),
     /** 批量更新：一次把勾选的几个都快进（仍然是逐个串行、只 ff-only） */

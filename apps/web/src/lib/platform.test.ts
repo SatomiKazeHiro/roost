@@ -5,6 +5,7 @@ import {
   canPickDirectory,
   capabilities,
   desktopWindow,
+  onWindowCloseRequested,
   openDirectory,
   openExternal,
   pickDirectory,
@@ -182,5 +183,87 @@ describe('打开本地目录', () => {
     expect((err as PlatformError).capability).toBe('open-directory')
     expect((err as PlatformError).message).toContain('目录不存在')
     expect((err as PlatformError).cause).toBe(boom)
+  })
+})
+
+describe('原生关窗事件（关窗保护用）', () => {
+  /** 造一个带三枚控件 + 可选 onCloseRequested 的窗口。 */
+  function tauriWindow(extra: Record<string, unknown> = {}) {
+    return {
+      minimize: vi.fn(),
+      toggleMaximize: vi.fn(),
+      close: vi.fn(),
+      ...extra,
+    }
+  }
+
+  it('浏览器里没有窗口：返回 null（自绘关闭按钮仍可用）', async () => {
+    await expect(onWindowCloseRequested(() => {})).resolves.toBeNull()
+  })
+
+  it('旧壳没有 onCloseRequested：返回 null，但标题栏的三枚控件照常判定为可用', async () => {
+    const win = tauriWindow()
+    installTauri({ window: { getCurrentWindow: () => win } })
+
+    // 这一条是回归：onCloseRequested 不能被塞进 currentWindow() 的必需清单，
+    // 否则旧壳里整条标题栏（含关闭按钮）都会消失。
+    expect(desktopWindow()).toBe(win)
+    expect(capabilities().windowControls).toBe(true)
+    await expect(onWindowCloseRequested(() => {})).resolves.toBeNull()
+  })
+
+  it('v2 形态：onCloseRequested 返回 Promise<取消函数>，事件原样交给守卫', async () => {
+    const unlisten = vi.fn()
+    const captured: {
+      handler: ((event: { preventDefault(): void }) => void | Promise<void>) | null
+    } = { handler: null }
+    const onCloseRequested = vi.fn(
+      (handler: (event: { preventDefault(): void }) => void | Promise<void>) => {
+        captured.handler = handler
+        return Promise.resolve(unlisten)
+      },
+    )
+    const win = tauriWindow({ onCloseRequested })
+    installTauri({ window: { getCurrentWindow: () => win } })
+
+    const handler = vi.fn()
+    const off = await onWindowCloseRequested(handler)
+    expect(off).toBe(unlisten)
+    expect(onCloseRequested).toHaveBeenCalledTimes(1)
+
+    const event = { preventDefault: vi.fn() }
+    captured.handler?.(event)
+    expect(handler).toHaveBeenCalledWith(event)
+
+    off?.()
+    expect(unlisten).toHaveBeenCalledTimes(1)
+  })
+
+  it('兼容直接返回取消函数的旧实现（不是 Promise）', async () => {
+    const unlisten = vi.fn()
+    const win = tauriWindow({ onCloseRequested: vi.fn(() => unlisten) })
+    installTauri({ window: { getCurrentWindow: () => win } })
+
+    await expect(onWindowCloseRequested(() => {})).resolves.toBe(unlisten)
+  })
+
+  it('订阅成功却没返回取消函数：给一个空操作，卸载时照常调用不出错', async () => {
+    const win = tauriWindow({ onCloseRequested: vi.fn(() => undefined) })
+    installTauri({ window: { getCurrentWindow: () => win } })
+
+    const off = await onWindowCloseRequested(() => {})
+    expect(typeof off).toBe('function')
+    expect(() => off?.()).not.toThrow()
+  })
+
+  it('订阅失败（如漏了 core:event:default）：优雅返回 null 并留一条日志，不把界面搞挂', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const win = tauriWindow({
+      onCloseRequested: vi.fn().mockRejectedValue(new Error('event.listen not allowed')),
+    })
+    installTauri({ window: { getCurrentWindow: () => win } })
+
+    await expect(onWindowCloseRequested(() => {})).resolves.toBeNull()
+    expect(warn).toHaveBeenCalled()
   })
 })

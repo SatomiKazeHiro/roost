@@ -38,19 +38,6 @@ export function GitSection() {
       ) : null}
 
       <SettingRow
-        name="自己的项目也参与检查"
-        desc="默认只检查你追踪的别人的仓库"
-        note="在「编辑资料」里勾了「这是我自己写的项目」的，默认会被跳过"
-      >
-        <Toggle
-          label="参与检查"
-          checked={settings.includeOwn}
-          disabled={save.isPending}
-          onChange={(v) => update({ includeOwn: v })}
-        />
-      </SettingRow>
-
-      <SettingRow
         name="README 图片"
         desc="查看 README 时，经本机代理加载里面的图片"
         note="只取白名单主机（GitHub / shields 等），无 Cookie 与 Referer，落盘缓存；默认关＝打开仓库不向外部发任何请求"

@@ -7,7 +7,6 @@ export const handlers = [
   http.get('/api/settings', () =>
     HttpResponse.json({
       settings: {
-        includeOwn: false,
         gitTimeoutMs: 120_000,
         concurrency: 4,
         confirmThreshold: 20,

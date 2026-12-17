@@ -2,6 +2,7 @@ import type { DB } from '../db/index.ts'
 import { readSettings } from './settings.ts'
 import { syncRepo } from './sync.ts'
 import { pruneUpdateChecks } from '../repos/updates.ts'
+import { startActivity } from './activity.ts'
 
 /**
  * 自动 fetch —— **保持远程状态新鲜，但绝不碰工作区**。
@@ -25,10 +26,20 @@ import { pruneUpdateChecks } from '../repos/updates.ts'
 export const FIRST_DELAY_MS = 30_000
 /** 之后每隔这么久跑一轮 */
 export const INTERVAL_MS = 30 * 60_000
+/** 真正问到了远程结论的状态（其余 no_remote / no_upstream / not_a_repo 计 skipped）。 */
+const REMOTE_CONCLUSIONS = new Set(['behind', 'diverged', 'up_to_date', 'ahead'])
 
 let timer: NodeJS.Timeout | null = null
 /** 正在进行的那一轮。定时器与手动触发共用它，避免同一时间跑两遍。 */
 let inFlight: Promise<AutoFetchSummary> | null = null
+/**
+ * 这一轮是否已经被要求取消。**每轮开始重置**，上一轮的取消不会误伤下一轮。
+ *
+ * 取消只拦「还没启动的仓库」：已经发出去的 fetch 让它跑完（与 check/apply 同一条
+ * 语义——半路掐掉 git 子进程可能留下半完成状态）。没有它的话，关停时自动检查
+ * 会把排队中的所有仓库逐个启动，服务退不掉。
+ */
+let cancelRequested = false
 /**
  * 下一轮排定的触发时刻（ms）。只由 `startAutoFetch` / `stopAutoFetch` 管：
  * 没启动定时器（测试、构建、`buildApp` 注入 app 时）它就是 `null`。
@@ -39,8 +50,9 @@ export interface AutoFetchSummary {
   at: string
   /** 参与本轮的项目数 */
   projects: number
-  /** 其中真的 fetch 了且有结论的 */
+  /** 其中真的问到了远程结论的（behind / up_to_date / ahead / diverged） */
   checked: number
+  /** 没问成远程结论的常态（没有 remote / 没有上游 / 不是仓库） */
   skipped: number
   failed: number
 }
@@ -97,15 +109,45 @@ export function runAutoFetch(db: DB): Promise<AutoFetchSummary> {
   return inFlight
 }
 
+/**
+ * 请求取消正在跑的那一轮自动检查（关停流程用）。
+ *
+ * 返回 false = 当前没有在跑的轮次（调用方不用等）；true = 已标记取消，
+ * 排队中的仓库不会再启动，已发出的 fetch 会跑完。
+ */
+export function cancelAutoFetch(): boolean {
+  if (inFlight === null) return false
+  cancelRequested = true
+  return true
+}
+
+/** 现在有没有一轮自动检查在跑（活动视图 / 关停流程用，与 `autoFetchStatus().running` 同源）。 */
+export function isAutoFetchRunning(): boolean {
+  return inFlight !== null
+}
+
 async function doAutoFetch(db: DB): Promise<AutoFetchSummary> {
-  const { includeOwn } = readSettings(db)
+  // 新一轮：清掉上一轮留下的取消标记（取消只对当时那一轮生效）
+  cancelRequested = false
+  const { concurrency } = readSettings(db)
+  /*
+    ## 自动检查的范围（第 2 批拍板）
+
+    - **默认检查所有有 remote 的仓库**：不再按 `is_own` 跳过，也不拿库里的
+      `remote_url` 当候选——那是导入那一刻的快照，用户后来 `git remote add`
+      或换了 remote，库里不会知道。候选由每个仓库**实际的 git config**决定：
+      有得抓就查，没 remote 的由 `analyze` 报 `no_remote` 并计入 skipped；
+    - **暂停**（`paused`）与**归档**（`archived`）不参与自动检查；
+    - 暂停/归档的仓库不进入本轮，也不占「projects」计数——它们不是这一轮的候选。
+  */
   const rows = db
     .prepare(
-      `SELECT id, name, path, is_own AS isOwn FROM projects
-       WHERE remote_url IS NOT NULL AND remote_url <> ''
-       ORDER BY id`,
+      `SELECT p.id, p.name, p.path FROM projects p
+       LEFT JOIN project_flags pf ON pf.project_id = p.id
+       WHERE COALESCE(pf.paused, 0) = 0 AND COALESCE(pf.archived, 0) = 0
+       ORDER BY p.id`,
     )
-    .all() as { id: number; name: string; path: string; isOwn: number }[]
+    .all() as { id: number; name: string; path: string }[]
 
   const summary: AutoFetchSummary = {
     at: new Date().toISOString(),
@@ -115,43 +157,78 @@ async function doAutoFetch(db: DB): Promise<AutoFetchSummary> {
     failed: 0,
   }
 
-  const targets = rows.filter((row) => {
-    // 与批量检查同一条口径：personal 默认不联网。设置页可以打开。
-    if (!includeOwn && row.isOwn) {
-      summary.skipped += 1
-      return false
-    }
-    summary.projects += 1
-    return true
-  })
+  const targets = rows
+  summary.projects = targets.length
 
   /*
-    **并发交给 scheduler，不再一条一条 await**。
-    原来是严格串行的 `for … await`：既让设置页的「并发上限」对这个后台轮次完全无效，
-    又让 `POST /api/auto-fetch`（同步等整轮）在仓库多的时候挂上几分钟。
-    `analyze` 内部自己按仓库排队并限流，所以这里直接 Promise.all 就是对的
-    ——但**不能**再套一层 scheduler.map，那会对同一个 path 自锁（见 README 的坑）。
+    自动检查也是「关窗时还要等它收尾」的活动之一：注册一条，done 随每个仓库完成推进。
+    固定 id：同一时间只有一轮（inFlight 合流），不需要区分。
   */
-  await Promise.all(
-    targets.map(async (row) => {
-      try {
-        // 状态与流水都由 `syncRepo` 写（唯一入口）。label 进命令日志
-        // ——用户要能看出这些进程是谁起的。
-        const report = await syncRepo(db, row, { label: 'auto-fetch' })
-        if (report.error) summary.failed += 1
-        else summary.checked += 1
-      } catch {
-        // 单个仓库炸了不该中断整轮；错误本身已经记进日志与检查历史
-        summary.failed += 1
+  const activity = startActivity({
+    id: 'auto-fetch',
+    kind: 'auto-fetch',
+    label: '自动检查',
+    total: targets.length,
+    done: 0,
+  })
+
+  try {
+    /*
+      **有界 worker 池**，不是 Promise.all 一次把全部目标交给 scheduler。
+
+      原来 Promise.all 会把所有 target 的 syncRepo 同时塞进 analyze 的排队队列：
+      关停时 `cancelAutoFetch` 只能拦住「还没进 scheduler」的，而实际上全部都进去了，
+      排队的那批照样会逐个启动，关窗就退不掉。池子大小取设置里的并发（与 scheduler
+      上限同一个值），没拿到 worker 的仓库还留在队列里，取消时才拦得住。
+
+      `analyze` 内部自己按仓库排队并限流，所以这里直接调 syncRepo 是对的
+      ——但**不能**再套一层 scheduler.map，那会对同一个 path 自锁（见 README 的坑）。
+    */
+    const workerCount = Math.min(Math.max(1, concurrency), targets.length)
+    let next = 0
+    let done = 0
+    const worker = async () => {
+      while (true) {
+        // 取消后不再启动排队的仓库；已经开跑的由下面的 await 跑完
+        if (cancelRequested) return
+        const index = next
+        next += 1
+        const row = targets[index]
+        if (!row) return
+        try {
+          // 状态与流水都由 `syncRepo` 写（唯一入口）。label 进命令日志
+          // ——用户要能看出这些进程是谁起的。
+          const report = await syncRepo(db, row, { label: 'auto-fetch' })
+          /*
+            计数口径 = 面板上那句话的字面意思：
+            - 有远程结论（behind / up_to_date / ahead / diverged）→ checked；
+            - 带 error → failed；
+            - 其余（no_remote / no_upstream / not_a_repo…）→ skipped。
+            这样「projects = checked + skipped + failed」在 UI 上能对得上。
+          */
+          if (report.error) summary.failed += 1
+          else if (REMOTE_CONCLUSIONS.has(report.status)) summary.checked += 1
+          else summary.skipped += 1
+        } catch {
+          // 单个仓库炸了不该中断整轮；错误本身已经记进日志与检查历史
+          summary.failed += 1
+        }
+        done += 1
+        activity.update({ done })
       }
-    }),
-  )
+    }
+    await Promise.all(Array.from({ length: workerCount }, () => worker()))
 
-  // 这一轮又给每个仓库写了一行；给表加个上限，别让它无限长
-  pruneUpdateChecks(db)
+    // 这一轮又给每个仓库写了一行；给表加个上限，别让它无限长
+    pruneUpdateChecks(db)
 
-  lastRun = summary
-  return summary
+    lastRun = summary
+    return summary
+  } finally {
+    // 正常结束、取消、异常都要注销：否则活动视图会永远多一条「自动检查」，
+    // 关停时的 waitForIdle 只能白等到超时
+    activity.finish()
+  }
 }
 
 /**
@@ -242,5 +319,6 @@ export function stopAutoFetch(): void {
 export function resetAutoFetchForTests(): void {
   stopAutoFetch()
   inFlight = null
+  cancelRequested = false
   lastRun = null
 }

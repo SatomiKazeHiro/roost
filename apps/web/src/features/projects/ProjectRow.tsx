@@ -131,7 +131,8 @@ export function ProjectRow({
     本次会话已经有结果时（例如刚更新完 attention 已变 synced），结果本身要保住可见——
     否则「已更新 2 个提交 / 已是最新」只闪一下就消失。此时不再给按钮，只报结果。
   */
-  const canUpdate = p.attention === 'ready' && !worktreeBlocked && !rewritePending
+  const canUpdate =
+    p.attention === 'ready' && !worktreeBlocked && !rewritePending && !p.archived
   /*
     整行 title：目录没了 / 待确认改写各自要指一条下一步。两个都成立时都写上——
     取其一会让用户以为另一件事不存在。没有它们时保持 undefined（不占 title）。
@@ -141,6 +142,12 @@ export function ProjectRow({
       gone ? '目录不在了。点「编辑资料」可以把它指到新位置。' : null,
       rewritePending
         ? '上游历史被改写或仓库被替换，更新已暂停；打开详情点「我已确认，继续」'
+        : null,
+      p.archived
+        ? '已归档：默认从主列表隐藏、不参与自动/批量检查与更新；可在「编辑资料」里恢复。'
+        : null,
+      p.paused
+        ? '已暂停自动检查：auto-fetch 与默认批量检查会跳过它；仍可手动同步/更新。'
         : null,
     ]
       .filter(Boolean)
@@ -172,7 +179,11 @@ export function ProjectRow({
           给「别拉」「要你决定」的行一个勾选框，等于让人挑一堆点下去必然失败的东西。
           待确认改写同样排除：告警未解除前服务端不会放行更新。
         */}
-        {onToggleSelect && p.attention === 'ready' && !worktreeBlocked && !rewritePending ? (
+        {onToggleSelect &&
+        p.attention === 'ready' &&
+        !worktreeBlocked &&
+        !rewritePending &&
+        !p.archived ? (
           <input
             type="checkbox"
             className="list-check cursor-pointer"
@@ -226,6 +237,27 @@ export function ProjectRow({
               >
                 {p.name}
               </Link>
+              {/*
+                每仓控制的状态（第 2 批）：暂停 / 归档都必须一眼看得见，
+                否则「为什么它没被自动检查」「为什么少了几行」会变成猜谜。
+                归档只在打开「显示归档」时才会出现在表里。
+              */}
+              {p.archived ? (
+                <span
+                  className="shrink-0 rounded-[2px] border border-line px-1 py-px font-mono text-[10.5px] text-ink-3"
+                  title="归档：默认隐藏，不参与自动/批量检查与更新；记录仍保留"
+                >
+                  已归档
+                </span>
+              ) : null}
+              {p.paused ? (
+                <span
+                  className="shrink-0 rounded-[2px] border border-line px-1 py-px font-mono text-[10.5px] text-ink-3"
+                  title="暂停自动检查：auto-fetch 与默认批量检查跳过；仍可手动同步/更新"
+                >
+                  已暂停
+                </span>
+              ) : null}
             </span>
             <span
               className="mt-px block truncate font-mono text-[11.5px] text-ink-3"

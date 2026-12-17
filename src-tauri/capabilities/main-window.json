@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
-  "description": "主窗口本身需要的权限。只声明界面真的会用到的那几条——v2 的默认是「全部拒绝」，多给一条就是多一个洞。",
+  "description": "主窗口本身需要的权限。只声明界面真的会用到的那几条——v2 的默认是「全部拒绝」，多给一条就是多一个洞。core:event:default 用于监听 tauri://close-requested（关窗确认）；core:window:allow-destroy 是 Tauri 的 onCloseRequested 在回调未 preventDefault 时收尾窗口所需（缺它则放行后窗口关不掉）。",
   "windows": ["main"],
   "permissions": [
     "core:window:default",
@@ -9,6 +9,8 @@
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",
     "core:window:allow-start-dragging",
+    "core:window:allow-destroy",
+    "core:event:default",
     "dialog:allow-open",
     "shell:allow-open",
     "allow-app-mounted",

@@ -1,8 +1,31 @@
 import { buildApp } from './app.ts'
 import { config } from './config.ts'
-import { startAutoFetch, stopAutoFetch } from './lib/auto-fetch.ts'
+import { cancelActivities, waitForIdle } from './lib/activity.ts'
+import { cancelAutoFetch, startAutoFetch, stopAutoFetch } from './lib/auto-fetch.ts'
+import { createLifecycle, type Lifecycle } from './lib/lifecycle.ts'
+import { cancelAllTasks } from './lib/tasks.ts'
 
-const { app, db } = buildApp()
+/*
+  先声明 lifecycle：buildApp 的 onShutdown 要引用它（POST /api/shutdown 异步调用），
+  而 lifecycle 的依赖又要引用 buildApp 返回的 app/db——两个闭包互相引用，都由
+  「真正被调用时」再取值，不会有初始化顺序问题（请求只会在 listen 之后到达）。
+*/
+let lifecycle: Lifecycle
+const { app, db } = buildApp({
+  onShutdown: ({ cancelTasks }) =>
+    lifecycle.shutdown({ cancelTasks, reason: 'POST /api/shutdown' }),
+})
+lifecycle = createLifecycle({
+  stopAutoFetch,
+  cancelAllTasks,
+  cancelAutoFetch,
+  cancelActivities,
+  waitForIdle,
+  closeApp: () => app.close(),
+  closeDb: () => db.close(),
+  exit: (code) => process.exit(code),
+  log: (message) => app.log.info(message),
+})
 
 try {
   await app.listen({ port: config.port, host: config.host })
@@ -33,13 +56,18 @@ function isLoopbackHost(host: string): boolean {
 // 只写在真正的入口里，不在 buildApp 里启动——测试注入 app 时不该有后台联网。
 startAutoFetch(db)
 
+/*
+  关窗保护（POST /api/shutdown）与 Ctrl-C / SIGTERM 走**同一条**关停路径：
+  停定时器 → 取消任务（含排队项与 auto-fetch 排队仓库）→ 等正在跑的收尾（最多 8s）
+  → 关库 → 关 HTTP → 退出。lifecycle 内部保证幂等，重复信号 / 先关窗再 Ctrl-C
+  都只会执行一次。
+
+  **先关库再关 HTTP**：关窗保护在 /api/health 失败后只垫 200ms 就关窗，Rust 随即
+  强杀 sidecar；而 HTTP 一断开 health 就失败。DB 必须先于这个信号完成 WAL 收尾。
+*/
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
     app.log.info(`收到 ${signal}，正在关闭…`)
-    stopAutoFetch()
-    void app.close().then(() => {
-      db.close()
-      process.exit(0)
-    })
+    void lifecycle.shutdown({ cancelTasks: true, reason: signal })
   })
 }

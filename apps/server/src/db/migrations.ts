@@ -26,7 +26,7 @@ export const migrations = [
         path        TEXT NOT NULL UNIQUE,          -- 本地绝对路径，仅存本地 DB，不外泄
         remote_url  TEXT,                          -- origin URL，可为空（纯本地项目）
         category    TEXT NOT NULL DEFAULT '',      -- 自由字符串，只管分组与筛选，不带行为
-        is_own      INTEGER NOT NULL DEFAULT 0,    -- 我自己写的项目：批量检查默认跳过（0/1）
+        is_own      INTEGER NOT NULL DEFAULT 0,    -- 我自己写的项目：只作展示/筛选（检查范围由 paused/archived 决定）
         record      TEXT NOT NULL DEFAULT '',      -- 你自己写的那段（怎么找到的、想法）
         added_at    TEXT NOT NULL,                 -- ISO 时间
         sort_order  INTEGER NOT NULL DEFAULT 0
@@ -263,6 +263,38 @@ export const migrations = [
 
       CREATE INDEX idx_rewrite_alerts_pending
         ON rewrite_alerts(project_id) WHERE acknowledged_at IS NULL;
+    `,
+  },
+  {
+    id: '009_project_flags',
+    /*
+      每仓控制（第 2 批）：暂停自动检查 / 归档。
+
+      ## 为什么是独立表而不是给 projects 加列
+
+      `001` 里的 `projects` 是主体表，仓库的迁移约定是「加新表追加 migration；
+      改旧表结构就删库重建」。用户已经有真实数据（记录/标签/分类/历史），
+      为了两个布尔值删库不可接受；`ALTER TABLE ADD COLUMN` 又违背这份文件头
+      的约定。追加一张**一对一的新表**两头都不牺牲：旧库直接建新表即可，
+      没有这一行的项目按 `paused=0, archived=0` 处理（COALESCE）。
+
+      ## 两个标志的语义（已拍板）
+
+      - `paused`：留在清单里、仍可手动同步/更新；auto-fetch 与默认批量检查跳过；
+      - `archived`：默认从主列表隐藏（`includeArchived=1` 可看），不参与自动检查、
+        批量检查、批量更新；记录/标签/分类都保留，可恢复。
+
+      `is_own` 不在这张表里：它不再是「跳过检查」的依据，只作展示与筛选。
+    */
+    sql: `
+      CREATE TABLE project_flags (
+        project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+        paused     INTEGER NOT NULL DEFAULT 0,
+        archived   INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE INDEX idx_project_flags_archived ON project_flags(archived);
     `,
   },
 ] as const
