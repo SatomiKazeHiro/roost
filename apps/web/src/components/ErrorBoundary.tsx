@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { Link } from 'react-router'
+import { clientLog } from '@/lib/clientLog'
 
 /**
  * 渲染期异常的兜底。
@@ -27,8 +28,13 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
-    // 本机工具没有上报服务，留在控制台供排查
+    // 控制台留给本地调试；同时送进客户端日志（写进服务端 logs/app.log，诊断包会带上），
+    // 这样用户报「页面白屏 / 崩了」时，开发者能从诊断包里看到错误消息、栈与组件栈。
     console.error('渲染出错：', error, info.componentStack)
+    clientLog('error', 'render.error', error.message, {
+      stack: error.stack,
+      componentStack: info.componentStack,
+    })
   }
 
   override render(): ReactNode {

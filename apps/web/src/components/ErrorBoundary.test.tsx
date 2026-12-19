@@ -1,6 +1,9 @@
-import { describe, expect, it, vi, afterEach } from 'vitest'
+import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
+import { http, HttpResponse } from 'msw'
+import { server } from '@/test/mocks/server'
+import { flushClientLogs, resetClientLog } from '@/lib/clientLog'
 import { ErrorBoundary } from './ErrorBoundary'
 
 /**
@@ -10,7 +13,30 @@ import { ErrorBoundary } from './ErrorBoundary'
  * 这里钉住「炸了要给出可读的降级界面 + 回清单的入口」。
  */
 
-afterEach(() => {
+interface ReportBody {
+  level?: string
+  event?: string
+  message?: string
+  detail?: unknown
+}
+
+let reports: ReportBody[] = []
+
+beforeEach(() => {
+  reports = []
+  resetClientLog()
+  server.use(
+    http.post('/api/client-log', async ({ request }) => {
+      reports.push((await request.json()) as ReportBody)
+      return HttpResponse.json({ ok: true })
+    }),
+  )
+})
+
+afterEach(async () => {
+  // 让本轮入队的上报落地 / 清空，别把定时器和队列带进下一个用例
+  await flushClientLogs()
+  resetClientLog()
   vi.restoreAllMocks()
 })
 
@@ -69,5 +95,35 @@ describe('ErrorBoundary', () => {
       </MemoryRouter>,
     )
     expect(screen.getByText('一切正常')).toBeTruthy()
+  })
+
+  it('渲染错误同时上报 render.error：消息、错误栈与组件栈都带上，控制台日志保留', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    render(
+      <MemoryRouter>
+        <ErrorBoundary>
+          <Boom />
+        </ErrorBoundary>
+      </MemoryRouter>,
+    )
+
+    // 降级界面照旧
+    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(screen.getByText(/这一页崩了/)).toBeTruthy()
+    // 原有控制台日志保留
+    expect(consoleError).toHaveBeenCalled()
+
+    await flushClientLogs()
+    const report = reports.find((item) => item.event === 'render.error')
+    expect(report).toMatchObject({
+      level: 'error',
+      event: 'render.error',
+      message: '渲染炸了',
+    })
+    expect(report?.detail).toMatchObject({
+      stack: expect.any(String),
+      componentStack: expect.any(String),
+    })
   })
 })

@@ -29,8 +29,10 @@ export {
   resetGitSpawnCount,
   recentCommands,
   clearCommandLog,
+  setCommandObserver,
   DEFAULT_TIMEOUT_MS,
   type CommandLogEntry,
+  type CommandObserver,
   type GitResult,
   type RunOptions,
 } from './runner.ts'

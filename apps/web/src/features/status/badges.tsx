@@ -129,7 +129,7 @@ export function AttentionBadge({
    * 同一行不能同时给出两个行动。
    *
    * **不随 `checkedAt` 降级措辞**：告警是持久事实，不会因为时间久了变成
-   * 「上次看是……」——它只由用户确认解除（见 `docs/BUSINESS-REVIEW.md` §10）。
+   * 「上次看是……」——它只由用户确认解除（见 `docs/REVIEW.md` §1）。
    */
   rewritePending?: boolean
 }) {

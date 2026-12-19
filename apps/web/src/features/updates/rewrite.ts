@@ -9,7 +9,7 @@ import { useInvalidateRepoState } from '@/lib/invalidate'
  * ## 为什么它必须是一个显式动作
  *
  * `rewritten` / `unrelated` 告警产生后**不会自己消失**：下一轮检查、自动 fetch、
- * 切分支、换 remote 都不清除它（`docs/BUSINESS-REVIEW.md` §10 第 4 条）。服务端
+ * 切分支、换 remote 都不清除它（`docs/REVIEW.md` §1）。服务端
  * 更新闸也会一直关着，直到用户点下这个确认——因为「告警自己消失」是最坏的一种
  * 假绿：界面重新出现「可更新」，而用户从没机会知道上游历史被改写过。
  *

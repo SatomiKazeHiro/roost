@@ -10,7 +10,7 @@ import { readBaseline, readPendingAlert } from '../src/repos/repo-state.ts'
 /**
  * P0 第 1 批：rewritten / unrelated 告警的持久化、更新闸与「我已确认，继续」。
  *
- * 验收口径（docs/BUSINESS-REVIEW.md §10 第 4 条 / §11 第 1 条）：
+ * 验收口径（docs/REVIEW.md §1 红线与告警约定）：
  * - 告警只由用户确认解除：下一轮检查、auto-fetch、切分支都不清；
  * - 确认前服务端更新闸一直关闭（直接 POST apply 也不动工作区）；
  * - 确认后基线推进到当时上游、更新可执行；再次改写需要重新确认；

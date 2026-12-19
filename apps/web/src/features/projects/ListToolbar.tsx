@@ -97,7 +97,7 @@ export function Toolbar({
         顶部动作。添加 / 扫描仍是纯图标（最常用、图标本身认得出）；「检查更新」与
         「任务」带可见文字：前者取代了原来那枚图标叫「刷新」的 auto-fetch 按钮——
         它现在创建任务、有进度与逐仓结果，也不再和「更新全部」混淆；后者是任务中心
-        的入口，纯图标认不出来（docs/BUSINESS-REVIEW.md §4.1）。
+        的入口，纯图标认不出来（docs/REVIEW.md §2）。
       */}
       <Button variant="primary" onClick={openCreate} title="添加项目">
         <FolderPlus size={14} aria-hidden />

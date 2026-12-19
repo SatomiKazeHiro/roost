@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { http, HttpResponse } from 'msw'
+import { server } from '@/test/mocks/server'
 import {
   PlatformError,
   canOpenDirectory,
@@ -10,6 +12,7 @@ import {
   openExternal,
   pickDirectory,
 } from './platform'
+import { flushClientLogs, resetClientLog } from './clientLog'
 
 /**
  * 平台模块的语义。这里钉的是**两种环境下的返回值含义**，尤其这一条：
@@ -28,8 +31,11 @@ function installTauri(value: unknown) {
   else g.__TAURI__ = value
 }
 
-afterEach(() => {
+afterEach(async () => {
   installTauri(undefined)
+  // 原生关窗监听失败会上报一条 warn：先发完再清，避免带进下一个用例
+  await flushClientLogs()
+  resetClientLog()
   vi.restoreAllMocks()
 })
 
@@ -258,6 +264,13 @@ describe('原生关窗事件（关窗保护用）', () => {
 
   it('订阅失败（如漏了 core:event:default）：优雅返回 null 并留一条日志，不把界面搞挂', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const reports: Record<string, unknown>[] = []
+    server.use(
+      http.post('/api/client-log', async ({ request }) => {
+        reports.push((await request.json()) as Record<string, unknown>)
+        return HttpResponse.json({ ok: true })
+      }),
+    )
     const win = tauriWindow({
       onCloseRequested: vi.fn().mockRejectedValue(new Error('event.listen not allowed')),
     })
@@ -265,5 +278,15 @@ describe('原生关窗事件（关窗保护用）', () => {
 
     await expect(onWindowCloseRequested(() => {})).resolves.toBeNull()
     expect(warn).toHaveBeenCalled()
+
+    // 控制台之外再留一条客户端日志（warn），诊断包里能看到是原生关窗监听失效
+    await flushClientLogs()
+    expect(reports).toContainEqual(
+      expect.objectContaining({
+        level: 'warn',
+        event: 'close.native_listen_failed',
+        message: expect.stringContaining('event.listen not allowed'),
+      }),
+    )
   })
 })

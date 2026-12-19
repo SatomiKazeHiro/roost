@@ -271,7 +271,7 @@ export interface LastUpdateAttempt {
  * 一条**待用户确认**的改写告警（`rewritten` 作者 force push / `unrelated` 删库重建）。
  *
  * 它一旦产生就**只由用户点「我已确认，继续」解除**：下一轮检查、自动 fetch、
- * 切分支、换 remote 都不会把它清掉（见 `docs/BUSINESS-REVIEW.md` §10）——
+ * 切分支、换 remote 都不会把它清掉（见 `docs/REVIEW.md` §1）——
  * 告警自己消失是最坏的一种假绿。
  */
 export interface RewriteAlert {

@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { http, HttpResponse } from 'msw'
 import { server } from '@/test/mocks/server'
 import { requestAppClose } from '@/lib/appClose'
+import { flushClientLogs, resetClientLog } from '@/lib/clientLog'
 import { AppShell } from '@/layouts/AppShell'
 import { CloseGuard, waitForServiceStop } from './CloseGuard'
 
@@ -85,8 +86,18 @@ function activity(count: number, labels: string[] = []) {
   )
 }
 
-afterEach(() => {
+interface ReportBody {
+  level?: string
+  event?: string
+  message?: string
+  detail?: unknown
+}
+
+afterEach(async () => {
   delete (globalThis as { __TAURI__?: unknown }).__TAURI__
+  // 失败 / 超时路径都会上报客户端日志：先发完再清，避免带进下一个用例
+  await flushClientLogs()
+  resetClientLog()
   vi.restoreAllMocks()
 })
 
@@ -131,9 +142,14 @@ describe('CloseGuard：无活动任务', () => {
   it('关停请求失败（HTTP 500）：不假装成功、不再等健康检查，直接放行关窗', async () => {
     installTauriWindow()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const reports: ReportBody[] = []
     let healthCalls = 0
     server.use(
       activity(0),
+      http.post('/api/client-log', async ({ request }) => {
+        reports.push((await request.json()) as ReportBody)
+        return HttpResponse.json({ ok: true })
+      }),
       http.post('/api/shutdown', () =>
         HttpResponse.json({ code: 'boom', message: '关不掉了' }, { status: 500 }),
       ),
@@ -151,6 +167,23 @@ describe('CloseGuard：无活动任务', () => {
     expect(closeMock).toHaveBeenCalledTimes(1)
     expect(healthCalls).toBe(0)
     expect(warn).toHaveBeenCalled()
+
+    // 失败路径留痕：API 层记一条 api.response，关窗流程再记一条 close.shutdown_failed
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await flushClientLogs()
+    expect(reports.map((report) => report.event)).toEqual(
+      expect.arrayContaining(['api.response', 'close.shutdown_failed']),
+    )
+    expect(reports).toContainEqual(
+      expect.objectContaining({
+        level: 'error',
+        event: 'close.shutdown_failed',
+        message: expect.stringContaining('关不掉了'),
+      }),
+    )
+    expect((reports.find((report) => report.event === 'close.shutdown_failed')?.detail as
+      | { cancelTasks?: boolean }
+      | undefined)?.cancelTasks).toBe(false)
   })
 })
 
@@ -401,6 +434,14 @@ describe('CloseGuard：读不到活动 / 原生关窗 / 重复请求', () => {
 
 describe('waitForServiceStop', () => {
   it('健康检查一直 200：到上限返回 timeout（调用方照常放行，不困住用户）', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const reports: ReportBody[] = []
+    server.use(
+      http.post('/api/client-log', async ({ request }) => {
+        reports.push((await request.json()) as ReportBody)
+        return HttpResponse.json({ ok: true })
+      }),
+    )
     let calls = 0
     server.use(
       http.get('/api/health', () => {
@@ -413,6 +454,17 @@ describe('waitForServiceStop', () => {
 
     expect(result).toBe('timeout')
     expect(calls).toBeGreaterThan(0)
+
+    // 超时也放行，但不能静默：控制台与客户端日志各留一条，方便诊断「为什么窗口关得慢」
+    expect(warn).toHaveBeenCalled()
+    await flushClientLogs()
+    expect(reports).toContainEqual(
+      expect.objectContaining({
+        level: 'warn',
+        event: 'close.wait_timeout',
+        detail: { timeoutMs: 60 },
+      }),
+    )
   })
 
   it('健康检查失败：等收尾宽限后返回 stopped', async () => {

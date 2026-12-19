@@ -1,4 +1,5 @@
 export * from './types.ts'
+export * from './version.ts'
 export * from './category-label.ts'
 export * from './category-icons.ts'
 export * from './schemas.ts'

@@ -1,354 +1,189 @@
 # src-tauri —— Tauri 2 桌面壳
 
-这一层是壳，不是应用本体。界面在 `apps/web`，API 在 `apps/server`（Node）。
+壳只管窗口、sidecar、数据根与两条壳能力；界面在 `apps/web`，API 在 `apps/server`（Node）。**当前只正式支持 Windows 便携版**
+（`dist/git-nest-portable/`）；安装版未启用，macOS/Linux 未验证。定位/设计/评审见
+[`软件定位`](../docs/软件定位.md)、[`DESIGN`](../docs/DESIGN.md)、[`REVIEW`](../docs/REVIEW.md)；日志与排查见 `DESIGN.md` §14 与根 README。
 
-## 现在能做什么
+## 1. 架构与运行时布局
 
-| 命令 | 作用 | 前置 |
+```
+开发：Tauri(debug) ─ Vite 36378 + API 36379（beforeDevCommand: pnpm dev；debug 壳不拉 sidecar）
+发布：git-nest.exe（内嵌前端）─拉起─ git-nest-server.exe（随包 Node 运行时）
+        └─ binaries/node-resources/git-nest-server/index.mjs（服务本体）
+             └─ node_modules/{better-sqlite3, bindings, file-uri-to-path}
+数据根：<exe 目录>/git-nest-data/
+```
+
+便携产物 `dist/git-nest-portable/`：`git-nest.exe`、`git-nest-server.exe`、
+`binaries/node-resources/git-nest-server/`（`index.mjs`、`run.cjs`、`node_modules/`）；`git-nest-data/` 首次启动创建、重装保留。
+
+- 布局唯一描述 `scripts/lib/runtime-layout.mjs`（装配/冒烟共用，安装版复用）；`build-sidecar.mjs` 每次重建 `src-tauri/binaries/`。
+- `externalBin` 落 exe 旁并去掉 `-<triple>`；`resources` 保留 glob 前缀（`binaries/node-resources/...`）；`launcher_path()` /
+  `sidecar_exe_name()` 与 `tauri.conf.json`、布局脚本三处一致。
+
+## 2. 数据根与运行时目录
+
+**数据永远在 exe 旁**：`<exe 目录>/git-nest-data/`；`GIT_NEST_DATA_DIR` 是唯一显式覆盖。**没有退回系统目录那一档**——旧行为
+（不可写就悄悄退 `%LOCALAPPDATA%`）已验证失败并放弃：数据跑偏，本机 WebView2 在 C 盘也建不起 environment。
+
+- 可写探测 `probe_writable_dir` 真写文件再删；不能看权限位或 `create_dir_all`（已存在只读目录会假成功，ACL 拒绝常被属性面板掩盖）。
+- 写不进就中止（`choose_data_root`，纯函数有 Rust 单测）：报错给三条出路；日志系统未起，故 stderr + 尽力写
+  `<exe>/git-nest-startup-error.log`（再 `%TEMP%`）+ `rfd` 对话框 + panic（`panic_on_no_data_root`）。
+- `WEBVIEW2_USER_DATA_FOLDER=<数据根>/EBWebView` 必须在**建窗前**设（`prepare_webview2_data_dir`）：本机默认 C 盘会
+  `WindowsError(0x8000FFFF)`，换 D 盘（换**卷**）才正常（`%TEMP%` 也在 C 盘）；设失败记日志、回退默认。
+
+```
+<exe 目录>/git-nest-data/
+  git-nest.db（+ -wal/-shm）  EBWebView/  logs/（壳 git-nest.log + 服务端日志）
+  exports/  backups/  image-cache/  diagnostics/（诊断包；日志与诊断细节见 DESIGN §14）
+```
+
+DB/EBWebView/logs 由壳创建，其余服务端按需。开发态：debug 壳数据在 `src-tauri/target/debug/git-nest-data/`，API 用仓库
+`data/git-nest.db`。安装：便携版是当前交付；NSIS 配 `installMode:"currentUser"`（落
+`%LOCALAPPDATA%\git-nest\`）但未启用、未真装；MSI per-machine 默认 Program Files（只读，与 exe 旁数据冲突），不交付、启用前须先定数据根。
+
+## 3. 环境变量
+
+| 变量 | 谁读 | 作用 / 默认 |
 |---|---|---|
-| `pnpm desktop:gen` | 从 `packages/core` 生成 `gen/app.config.json`（`devUrl` 在那里，端口只有 core 一份定义） | 无 |
-| `pnpm desktop:icons` | 生成占位图标（已存在则跳过，`--force` 覆盖） | 无 |
-| `pnpm desktop:sidecar` | 把 `apps/server` 打成可分发的 sidecar 产物 | 无 |
-| `pnpm desktop:check` | `cargo check`（壳能不能编译） | Rust 工具链 |
-| `pnpm desktop:dev` | **一条命令**：Tauri 通过 `beforeDevCommand` 拉起 API + Vite，再开窗口 | Rust 工具链 |
-| `pnpm desktop:release` | 编 release（不装配便携目录，不作为交付物） | 无 |
-| `pnpm desktop:portable` | 编 release + 装配便携目录 → `dist/git-nest-portable/`（**当前发布形态**） | 无 |
-| `pnpm desktop:build` | Tauri 安装器（MSI/NSIS）；**当前不启用**，留给未来安装版 | 无 |
+| `GIT_NEST_DATA_DIR` | 壳 | 显式数据根（最高优先）；未设 = `<exe>/git-nest-data` |
+| `GIT_NEST_DB` | 服务端 | 数据库路径；壳传 `path_for_child(<数据根>/git-nest.db)`；开发默认 `data/git-nest.db` |
+| `GIT_NEST_PORT` | 服务端 | API 端口；壳传 `ports::API_PORT`；默认 36379 |
+| `GIT_NEST_HOST` | 服务端 | 监听地址，默认 `127.0.0.1`；非回环会告警（无鉴权） |
+| `GIT_NEST_CORS` | 服务端 | 允许来源；壳传 webview origin；开发默认 `http://localhost:36378` |
+| `GIT_NEST_TAURI_ORIGIN` | 服务端 | webview 来源白名单；默认 `tauri://localhost,http://tauri.localhost,https://tauri.localhost` |
+| `GIT_NEST_EXPORTS_DIR` / `GIT_NEST_BACKUPS_DIR` | 服务端 | 导出 / 备份目录；默认 `<DB 目录>/exports`、`/backups` |
+| `GIT_NEST_API` | Vite | dev 代理目标；默认 `http://127.0.0.1:36379` |
+| `GIT_NEST_PORTABLE_OUT` / `GIT_NEST_TARGET_TRIPLE` | `build-portable` | 便携输出 / 目标 triple；默认 `dist/git-nest-portable` / `rustc --print host-tuple` |
 
-### 人能看见的那一步
+日志/诊断环境变量见 `DESIGN.md` §14 与根 README。
 
-```bash
-pnpm desktop:dev
-```
+## 4. 构建、命令与验证
 
-应该看到：一个标题为 `git-nest` 的窗口（1280×840，居中）打开，里面是**真实界面**
-（左栏分类、项目列表、顶部标题栏），和你在浏览器里看到的一样。
-这一条命令会由 Tauri 自动拉起 `pnpm dev`（API 36379 + Vite 36378），debug 壳不拉 sidecar；
-Ctrl+C 或关窗退出时，Tauri 负责收掉 dev 子进程。
-
-只想在浏览器/API 层调试时，仍可单独 `pnpm dev`（打开 http://localhost:36378），但这不是主要开发方式。
-不要在 `desktop:dev` 运行时另开一个 `pnpm dev`（会抢 36378/36379，`strictPort` 直接报错）。
-
-### 单实例：第二次启动只把已有窗口叫出来
-
-同一 Windows 用户会话里只允许一个 git-nest 在跑（`tauri-plugin-single-instance`，`lib.rs` 里
-**第一个注册**的插件）：
-
-- 再次双击 `git-nest.exe`（或开始菜单快捷方式）：第二个进程**不建窗、不初始化日志、不拉
-  sidecar**，只把参数与工作目录交给已有实例，然后立刻退出；
-- 已有实例收到后把主窗口 `unminimize` → `show` → `set_focus`：最小化的窗口会还原并到前台；
-- 拿不到主窗口（比如用户刚好把窗关了）只记日志、不 panic——不会弹出第二个窗口，也不会
-  起第二个 sidecar。
-
-怎么确认它生效：看**已有实例**的 `<数据根>\logs\git-nest.log`：
-
-```
-收到第二个实例的启动请求（参数 …，工作目录 …）：显示并聚焦已有主窗口
-已把已有主窗口显示并聚焦
-```
-
-第二个实例自己不写日志（它没走到日志插件）；进程列表里应该始终只有一组
-`git-nest.exe` + `git-nest-server.exe`。
-
-**判定依据是 `tauri.conf.json` 的 `identifier`（`dev.git-nest.desktop`），不是 exe 路径**：
-
-- 同一用户会话内，便携版、`desktop:dev` 起的 debug 壳、未来的安装版**共享同一个单实例锁**，
-  即使 exe 在不同目录、版本不同也一样（没有开 `semver` feature）。
-- 所以开发时如果 `dist/git-nest-portable/git-nest.exe` 或安装版还开着，再跑 `pnpm desktop:dev`
-  会立刻退出并把那个窗口叫到前台——先关掉已运行的实例再开 dev。
-- 不同 Windows 用户/会话之间互不影响（命名互斥量是会话级的）。
-
-已知边界：数据根探测在 `tauri::Builder` 之前就会跑（见下文），所以第二个实例也会先做一次
-可写探测；正常情况（数据根可写）无副作用。若数据根**不可写**，第二实例会先弹出启动失败
-对话框，而不是去聚焦已有窗口。
-
-### 便携版（当前发布形态，直接双击就运行）
-
-```bash
-pnpm desktop:portable
-# 然后直接跑（或把整个目录拷走）：
-dist\git-nest-portable\git-nest.exe
-```
-
-**这一份目录就是当前交付物**：`git-nest.exe` + `git-nest-server.exe`（随包 Node 运行时）+
-`binaries/node-resources/**`（服务本体与原生模块）。布局由 `scripts/lib/runtime-layout.mjs`
-描述、`scripts/build-portable.mjs` 装配；它与 Tauri 安装器使用的运行时布局一致，**未来安装版
-不需要另写一套运行时**，差别只在安装位置与数据根策略。当前不默认发 MSI/NSIS。
-
-重新构建便携目录时，`dist/git-nest-portable/git-nest-data/`（如果你已经拿它跑过）会被保留；
-构建脚本只替换自己负责的运行时文件。
-
-release 档与 dev 档的**关键区别**（这也是必须单独测它的原因）：
-
-| | dev（`desktop:dev`） | release（`desktop:portable` 产物） |
-|---|---|---|
-| 界面从哪来 | vite（36378，有 HMR） | **编译期内嵌**进二进制（不需要 `pnpm dev`） |
-| 服务谁提供 | `pnpm dev`（壳**不拉** sidecar） | **壳自己拉 sidecar** |
-| 数据放哪 | API 的 `data/git-nest.db`；壳的 WebView 数据在 `target/debug/git-nest-data/` | `dist/git-nest-portable/git-nest-data/` |
-| 日志 | `target/debug/…/logs/git-nest.log` | `dist/git-nest-portable/…/logs/git-nest.log` |
-
-**注意界面是编译期内嵌的**：`tauri.conf.json` 的 `beforeBuildCommand` 会在构建前执行
-`pnpm -C apps/web build`；不要绕过 Tauri 构建、也不要拿旧的 `apps/web/dist` 当界面。
-如果改了界面却在 release 里没生效，先查 `beforeBuildCommand` 是否还在。
-
-**最快判据（不用盯屏幕）**：
-
-```powershell
-Get-Content dist\git-nest-portable\git-nest-data\logs\git-nest.log -Tail 30
-```
-
-有 `incoming request`（跟着一条 `request completed` + `statusCode:200`）= **前端真的
-打到了 sidecar**，整条链路通了。没有它、或看到 sidecar 退出/端口占用，就是那条路断了。
-这比「看窗口里有没有内容」快得多，也不需要人看。
-
-### 三层的分工（别混用）
-
-| 改什么 | 用哪条 | 代价 | 测不到什么 |
-|---|---|---|---|
-| 界面 | `pnpm desktop:dev` | 快，有 HMR | **不走 sidecar** ✗ —— 服务是 `pnpm dev` 提供的 |
-| 壳 / sidecar / 注入 / CSP / 数据目录 | `pnpm desktop:portable` + 跑 `dist/git-nest-portable/git-nest.exe` | 一轮几十秒 | 打包器本身、安装位置与权限 |
-| 安装包（未来） | `pnpm desktop:build` 后真的装一次 | 最慢 | 当前不启用；数据根方案需先定 |
-
-**当前不启用安装版**：便携版已经把「运行时能不能用」验完；未来做安装器时再验
-「打包器本身」「安装位置/权限」与数据根策略。
-
-### 为什么 dev 现在是一条命令
-
-`tauri.conf.json` 的 `beforeDevCommand` 是 `pnpm dev`：`tauri dev` 自己拉起 API + Vite，
-等 `devUrl` 就绪后再开窗口；debug 壳仍然不拉 sidecar（API 由 `pnpm dev` 提供）。
-这样开发只有一条命令，退出时也由 Tauri 收掉子进程；`pnpm dev` 仍可直接运行，用于浏览器/API 调试。
-
-debug 壳运行时不拉 sidecar，但 Tauri 构建阶段的 externalBin 校验要求 `binaries/git-nest-server-<triple>.exe`
-存在（`src-tauri/binaries/` 是 gitignored 的生成物，新克隆必缺）。所以 `desktop:dev` 仍会先跑
-`pnpm desktop:sidecar`——这是**构建前置**，不是 debug 运行时使用；产物可复用于 `desktop:portable`。
-
-这次“合并开发入口 + 显式装配便携版”的方案与踩坑记录见
-[`docs/TAURI-PITFALLS.md`](../docs/TAURI-PITFALLS.md) §五（含一次未复现的 Vite 启动观察）。
-
-### 为什么要有 `gen/app.config.json`
-
-`build.devUrl` 里的端口必须和 `DEFAULT_PORTS.web`（`packages/core/src/types.ts`）
-一致。Tauri 的配置是静态 JSON、没有插值，所以抄一遍数字就会有一个「改了 core
-忘了改它」的洞：窗口会打开**另一个**服务，或者干脆白屏。
-`src-tauri/build.rs` 因此在编译期从 core 读出端口，生成
-`gen/app.config.json`（`tauri.conf.json` 里刻意**不写** `devUrl`），
-`desktop:gen` / `desktop:dev` / `desktop:release` / `desktop:portable` / `desktop:build` 都会先跑它。
-
-`gen/` 是生成物，进 `.gitignore`；`tauri.conf.json` 是手写的、进版本库。
-
-## v2 的形态（不是 v1）
-
-| 位置 | 值 |
+| 命令 | 做什么 |
 |---|---|
-| `package.json` 的 `@tauri-apps/cli` | `^2` |
-| `Cargo.toml` 的 `tauri` / `tauri-build` / `tauri-plugin-shell` | `"2"`（`tauri-build` 在 `[build-dependencies]`） |
-| 单实例 | `Cargo.toml` 的 `tauri-plugin-single-instance = "2"`；`lib.rs` 里**第一个注册**的插件（见「单实例」） |
-| `tauri.conf.json` 的 `$schema` | `https://schema.tauri.app/config/2` |
-| 权限 | `capabilities/*.json` 的 `permissions`（v1 的 `tauri.allowlist` 在 v2 已不存在） |
+| `pnpm desktop:gen` / `icons` | 生成 `src-tauri/gen/app.config.json`（`devUrl` 从 core 派生）/ 占位图标 |
+| `pnpm desktop:sidecar` / `check` | 构建 sidecar 到 `src-tauri/binaries/` / `gen` + `sidecar` + `cargo check` |
+| `pnpm desktop:dev` | 一条命令起 API + Vite + 窗口（`tauri dev`） |
+| `pnpm desktop:release` / `portable` | release 构建（不装配、不作交付物）/ release + 装配便携目录（**当前交付**） |
+| `pnpm desktop:build` | 安装器（MSI/NSIS），**当前不启用** |
+| `node scripts/smoke-sidecar.mjs bin\|node [--no-native]` | sidecar 隔离冒烟（`--no-native` 反向对照；先 `desktop:sidecar`） |
 
-v2 的 `app.security.csp` **不是** `null`：理由见下面「CSP 为什么长这样」。
+另：`pnpm typecheck`、`pnpm test`、`cargo test --manifest-path src-tauri/Cargo.toml`、`pnpm check:encoding`。
 
-## 图标是占位的
+- **dev**：`gen` → `sidecar` → `tauri dev`；`beforeDevCommand` 在项目根拉起 `pnpm dev`，退出时 Tauri 收掉。界面 Vite 36378（HMR）、
+  服务 `pnpm dev`（壳不拉 sidecar）、DB 仓库 `data/git-nest.db`、壳数据 `target/debug/git-nest-data/`。debug 不拉 sidecar 但构建校验
+  `externalBin`，`desktop:sidecar` 不能省；**不要同时另开 `pnpm dev`**（`strictPort` 报错）。
+- **portable**：`desktop:release`（`--no-bundle`，前端由 `beforeBuildCommand` 内嵌）→ `build-portable.mjs`；只清理运行时、
+  保留 `git-nest-data/`；不绕过 `beforeBuildCommand`；不能只拷 `git-nest.exe`。界面内嵌、壳拉 sidecar、DB 与壳数据都在 `<exe>/git-nest-data/`。
+- `gen/app.config.json` 由 `build.rs` 与 `gen-tauri-dev-config.mjs` 从 core 生成，`tauri.conf.json` 刻意不写 `devUrl`；`icons/` 是占位图。
+- 验收：`typecheck`/`test`/`cargo test` → `desktop:dev` 出窗口且关窗释放端口 → `desktop:portable` → 复制到临时目录只启动 `git-nest.exe`：
+  数据在 exe 旁、日志有「已拉起 sidecar」、`/api/health` 为 `{"ok":true,"database":"ok"}`、关窗后 `git-nest-server.exe` 退出 → 冒烟
+  `bin` 通过、`--no-native` 失败。
 
-`icons/` 下六枚（`32x32.png`、`128x128.png`、`128x128@2x.png`、`icon.png`、
-`icon.ico`、`icon.icns`）由 `scripts/gen-tauri-icons.mjs` 生成——纯色方块加一条
-对角带，**不是**设计资源，只是为了满足 Tauri 打包时对图标的硬性要求。
-换美术资源时直接覆盖这几个文件即可（`--force` 会重新生成占位图，别在真图标上跑）。
+## 5. 单实例
 
-## CSP 为什么长这样
+`tauri-plugin-single-instance` 是 `lib.rs` 第一个注册的插件。第二实例在插件 `setup` 就退出：不建窗、不初始化日志、不拉 sidecar，
+只把参数与工作目录交给已有实例；已有实例 `unminimize` → `show` → `set_focus` 主窗口（拿不到只记日志、不 panic）。锁按
+`identifier`，便携版、`desktop:dev`、安装版共用：便携版还开着时 `desktop:dev` 会立刻退出并把窗口叫到前台。确认看已有实例日志的
+启动/聚焦两行记录。边界：数据根探测在 `Builder` 之前，第二实例也会先探测，不可写时先弹启动失败框；不同 Windows 用户/会话互不影响。
 
-`app.security.csp`：
+## 6. 启动、窗口与前端接线
+
+`run()`：定数据根（失败 `panic_on_no_data_root`）→ 注册单实例、日志（stderr + 数据根 `logs/git-nest.log`）、shell/dialog、两条命令 →
+`setup` 设 WebView2 → **先拉 sidecar（仅 release）** → 建窗注入、看门狗 → `ExitRequested` 取走句柄并 kill（`kill(self)` 夺所有权，故用
+`Mutex<Option<CommandChild>>` + `take()`）。
+
+- **窗口在 Rust 建**（不写 `app.windows`）只为注入时机：`initialization_script` 在页面脚本前执行，避免 `setup` 里补 `eval` 与首屏请求
+  赛跑。参数：`git-nest`、1280×840、最小 960×600、居中、可缩放、`decorations(false)`、白底。
+- **首屏就绪**：壳先拉 sidecar 再建窗；前端 `main.tsx` 挂载 React 前用 `waitForApiReady()` 轮询 `/api/health`（最多 5s，间隔 150ms），
+  避免首屏请求赶在 Node listen 之前失败（会闪错并在日志里留下假的 `api.network`）。等不到也照常挂载，让真实错误界面与上报说明问题。
+- 无系统标题栏：拖动靠 `data-tauri-drag-region`，按钮由 `TitleBar.tsx` 画；`index.html` 纯 HTML/CSS 启动壳让 HTML 一到就能拖能关、不等
+  React。**看门狗** `watch_title_bar` 等 15 秒内的 `app_mounted`（启动壳一次 + React 一次，幂等）；超时 `set_decorations(true)` 还回
+  系统标题栏。
+- **API 地址注入**：打包后无 Vite 代理，`/api` 会打到 webview 自己；壳注入
+  `globalThis.__GIT_NEST_API_BASE__ = "http://127.0.0.1:<API_PORT>"`；前端拼接统一走 `apps/web/src/lib/api.ts` 的 `apiUrl()`
+  （fetch/EventSource/图片），`apiUrl.guard.test.ts` + `apiUrl.scan.ts` 禁裸 `/api`；拿不到注入值退回相对路径；不经 IPC/ACL；不用
+  构建期 `define` 钉端口。
+- **打开目录**：`open_directory` 只接受绝对路径且 `is_dir()`，交 `open` crate，不放宽 shell open scope；自定义命令各需
+  `permissions/*.toml` + capability `allow-*`，否则编译报 `Permission allow-xxx not found`。
+
+## 7. 关窗与停服生命周期
+
+入口两条、流程一条：标题栏关闭 → `requestAppClose()`；原生关窗（Alt+F4/任务栏）→ `onWindowCloseRequested` 先同步 `preventDefault()`
+再走同一守卫。文件：`lib/appClose.ts`、`components/CloseGuard.tsx`、`lib/platform.ts`、`lib/lifecycle.ts`。
+
+- 前端：读 `GET /api/activity`（读不到直接允许关闭）；无任务 → `POST /api/shutdown {cancelTasks:false}`、等 health 失败（约 4s）后垫
+  200ms 关窗；有任务 → 只弹**一个**确认（「还有 N 个任务…」，仍要关闭/取消），确认后 `cancelTasks:true`、等 health 失败（约 10s）；
+  失败/超时都放行，由 Rust 退出兜底。`appClose.ts` 防二次 close-requested 再被拦成死循环，并发/重复关窗只跑一次守卫。原生监听需
+  `core:event:default`；Tauri 收尾需 `core:window:allow-destroy`（缺它监听能拦却关不掉）。
+- 服务端（`POST /api/shutdown` 回 202 后异步；SIGINT/SIGTERM 同路径）：`stopAutoFetch` → 取消任务（排队项作废、正在跑的一项收尾；
+  auto-fetch/scan/confirm 打标记）→ 等活动归零（上限 **8s**）→ **先 `db.close()` 再 `app.close()`** → 退出；幂等。顺序不能反：HTTP 一断
+  health 失败，Rust 可能很快 kill sidecar，DB 必须先完成 WAL 收尾。scan/confirm 的 git 调用不可中断，只能等/超时。强杀/断电不在保证内；
+  下次启动以落库事实为准。
+- 验收以发布形态为准；开发态由 Tauri 托管 Vite/API、数据在 `data/`，不算本条约验收场景。
+
+## 8. sidecar：产物、拉起与退出
+
+选型 A（Node 作 sidecar 随包）已定；B（用户自己起服务）不算应用，C（Rust 重写）不做。`build-sidecar.mjs` 用 esbuild 打成 `index.mjs`，
+拷 `better-sqlite3`（含 `.node`）/`bindings`/`file-uri-to-path`，把**构建机 Node** 复制为 `externalBin`；产物与
+构建机同平台，跨平台需在对应平台构建。`run.cjs` 是薄引导；**壳实际传 `index.mjs`**，`run.cjs` 只有冒烟 `bin` 变体在用。
+
+拉起（`spawn_api_server`，仅 release；debug 直接 `None`）：解析入口与 `git-nest-server.exe`（缺则记日志返回），经 `tauri-plugin-shell`
+的 Rust API `sidecar("git-nest-server")` 启动，argv 为入口绝对路径，env 传 `GIT_NEST_PORT`、`GIT_NEST_CORS`（`webview_origin()`）、
+`GIT_NEST_DB`（`path_for_child(<数据根>/git-nest.db)`）。持续排空 stdout/stderr 转进壳日志（管道满阻塞 Node；也留下 Node 报错），
+`Terminated` 记退出码；走 Rust API 不需 `shell:allow-execute`。限制：API 端口固定 36379，被占只在日志见 `EADDRINUSE`、界面说连不上；
+无就绪探测。冒烟复制到 `%TEMP%` 空目录、清 `NODE_PATH` 再跑（就地跑会命中仓库 `node_modules`，无鉴别力）。
+
+## 9. 能力、CSP 与安全
+
+`capabilities/main-window.json`（v2 默认全拒）只给：`core:window:default`、`allow-close/minimize/toggle-maximize/start-dragging/destroy`、
+`core:event:default`、`dialog:allow-open`、`shell:allow-open`、`allow-app-mounted`、`allow-open-directory`。没有 fs、shell execute 或通用
+shell scope；外链经 `ExternalLink` 确认后走 `plugin:shell|open`（只放行 http(s)/mailto/tel）；`shell` 插件本给 sidecar 用，只多开 open。
+
+CSP（`tauri.conf.json`）：
 
 ```
-default-src 'self';
-script-src 'self';
-style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
-font-src https://fonts.gstatic.com;
-img-src 'self' data: http://127.0.0.1:* http://localhost:*;
+default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+font-src https://fonts.gstatic.com; img-src 'self' data: http://127.0.0.1:* http://localhost:*;
 connect-src 'self' ipc: http://ipc.localhost http://localhost:* http://127.0.0.1:* ws://localhost:*
 ```
 
-逐条的理由（都是照着这个应用**实际**加载的东西写的，不是抄模板）：
+`script-src` 不放开 inline/eval；启动壳内联 `<script>` 由构建算 sha256（内联属性不算，故字体切 `all` 用脚本不用 `onload=`）；
+`style-src` 的 `'unsafe-inline'` 是 React 内联 style 需要；`img-src` 的 localhost 通配给 logo 与 README 代理图 `/api/img`，**不放
+`https:`**（绕开代理直连图床在 CSP 层失败）；`connect-src` 含 IPC、API 端口通配（`GIT_NEST_PORT` 可覆盖）与 dev `ws:`（`http:` 不匹配 `ws:`）。
+（Google Fonts 是唯一第三方请求；更严可删链接与两条字体 CSP）
 
-- `default-src 'self'`：兜底只认自己。桌面形态下页面来源是
-  `http://tauri.localhost`（Windows）/ `tauri://localhost`（macOS、Linux），
-  静态资源就是打包进去的那些。
-- `script-src 'self'`：**没有** `'unsafe-inline'`、**没有** `'unsafe-eval'`。
-  构建产物是外链 JS；`apps/web/index.html` 里那段启动壳是唯一的内联 `<script>`，
-  但 Tauri 构建时会把它的内容算成 `'sha256-…'` 加进 CSP（`tauri-codegen` 的
-  `inject_script_hashes`），所以仍然不需要放开 `'unsafe-inline'`。
-- `style-src` 需要 `'unsafe-inline'`：界面用了 React 的 `style={{…}}`（内联 style
-  属性在 CSP 里也归这一档）。这是当前代码的真实需要，不是想当然。
-  `https://fonts.googleapis.com` 是那支字体样式表（见下）。
-- `font-src https://fonts.gstatic.com`：字体文件的真正来源。
-- `img-src 'self' data: http://127.0.0.1:* http://localhost:*`：图片只允许从
-  页面自己、内联 data、**以及本机 API** 来。后一段是打包形态下两种图的
-  唯一来源：项目 logo（`/api/projects/:id/logo`）与 README 代理图
-  （`/api/img?u=…`，走 `apps/server/src/lib/image-proxy.ts` 的主机白名单 +
-  `readmeImages` 开关）。**特意不放 `https:`**：网络图必须从代理走，
-  这条是让「绕开代理直连图床」在 CSP 这一层就失败，而不是只靠应用自觉。
-- `connect-src`：`ipc:` / `http://ipc.localhost` 是 Tauri v2 自己的 IPC 通道
-  （少了它前端的 Tauri 调用全废）；`http://localhost:*` / `http://127.0.0.1:*` 是
-  **API 服务**。端口写的是**通配**而不是钉死 36379：端口可以通过 `GIT_NEST_PORT`
-  覆盖（见 README），钉死会让「改了端口」和「CSP 拦住了」同时发生，
-  而后者不会告诉你原因。
-  `ws://localhost:*` 是给 dev 形态的 vite HMR 用的：CSP 的 scheme 匹配不认
-  `http:` → `ws:`，少这一条，桌面壳里的热更新会静默失效（打包形态用不到它）。
+Origin/写闸：壳传 `GIT_NEST_CORS=webview_origin()`（Windows `http://tauri.localhost`，其余 `tauri://localhost`），服务端还认 `tauriOrigins`
+三种；带 Origin 的非白名单写请求 403；CORS `methods` 列全（默认只有 GET/HEAD/POST）；SSE 写 `reply.raw` 时按同一白名单补头（`origins.ts`）；
+服务端默认只听 `127.0.0.1`，`GIT_NEST_HOST` 非回环告警。其余见 `DESIGN.md` §9。
 
-### 一处需要你知道的取舍：远程字体
+## 10. 避坑清单
 
-`apps/web/index.html` 里有 Google Fonts（`fonts.googleapis.com` /
-`fonts.gstatic.com`）那两条链接，是**之前就有的**、刻意做成非阻塞的（首屏不等它，
-加载不到就用 `index.css` 里的回退字体）。上面这份 CSP **放行了它**，也就是保留了
-「桌面应用启动时会往外部发一个请求」这件事。
+1. **数据根与 WebView2**：数据永远 exe 旁，`GIT_NEST_DATA_DIR` 只作逃生口，不可写就中止（探测要真写文件）；建窗前设 `WEBVIEW2_USER_DATA_FOLDER`，C 盘失败时换的是**卷**（`%TEMP%` 也在 C 盘）。（`choose_data_root`/`prepare_webview2_data_dir`）
+2. **日志与 sidecar**：release 没有控制台：日志落盘、sidecar 输出排空并转发（管道满会卡死）、早期死路弹框并写 `git-nest-startup-error.log`；退出不杀子进程留 `EADDRINUSE`，句柄 `Mutex<Option<CommandChild>>`，`ExitRequested` 里 `take()` 后 kill。（`run()`、`spawn_sidecar`、`ApiServer`）
+3. **`\\?\` 路径**：`resource_dir()` 可能给 verbatim 路径，Node 拆成 `D:` 报 `EISDIR`；跨进程路径一律 `path_for_child()`，UNC/大小写要认。（`strip_verbatim_prefix`）
+4. **资源落点**：`resources` 保留 glob 前缀、`externalBin` 剥三元组后缀；布局看打包器清单（`wix/x64/main.wxs`），别从 `--no-bundle` 暂存目录推断。（`launcher_path`、`tauri.conf.json`）
+5. **CORS/Origin**：写方法预检、webview 来源、SSE 头三处最易漏；SSE 与普通接口共用 `allowedOrigins()`；另加跨站写闸。（`app.ts`、`origins.ts`）
+6. **API 地址**：前端 `apiUrl()` + 源码闸门；壳用 `initialization_script` 在页面脚本前注入；别构建期钉端口或 `setup` 里补 `eval`。（`create_main_window`、`api.ts`）
+7. **CSP**：端口通配 + `ws:`、`img-src` 不放 `https:`、内联脚本靠 hash、别用内联 `onload`；按实际加载写。（`tauri.conf.json`、`index.html`）
+8. **开发入口与单实例**：`beforeDevCommand` 在项目根执行；debug 不拉 sidecar 但构建校验仍在；不要同时开第二个 `pnpm dev`；退出清理走产品关窗路径（`taskkill` 不能替代）；重复启动只聚焦窗口（§5）。（`package.json`、`appClose.ts`）
+9. **便携装配**：不信任 `target/release`；显式装配、保留数据、源/落点常量分开；不绕过 `beforeBuildCommand`；交付前复制到临时目录单 exe 跑。（`build-portable.mjs`、`runtime-layout.mjs`）
+10. **长路径/编码/ACL**：Windows 路径超约 260 字符 git 进不去（`path_too_long`，移浅目录或开 `LongPathsEnabled`）；中文写坏混入 U+FFFD，提交前 `pnpm check:encoding`；ACL 判据见第 1 条。（`git/errors.ts`）
+11. **验证纪律**：冒烟复刻安装布局与路径来源并带反向对照；只看本次新增日志；对照只差一个变量；先最小复现。（`smoke-sidecar.mjs`）
 
-- 保留：dev 与打包后看起来一致。
-- 想要更严（桌面应用不联网取字体），删掉 `style-src` 里的
-  `https://fonts.googleapis.com` 和整条 `font-src` 即可，界面回退到系统字体，
-  其余不受影响。
+## 11. 故障排查
 
-切回 `all` 的那一下由启动壳脚本在样式表 `load` 之后做，**不是** `onload=` 属性：
-release 的 CSP 会挡内联事件属性，而 Tauri 只给 `<script>` 元素算 hash，不给属性算。
-dev 没有 CSP，所以这个差别只在打包后现形。
+- 启动失败/点了没反应：看 `<数据根>/logs/git-nest.log` 与 `<exe>/git-nest-startup-error.log`；日志与诊断包见 `DESIGN.md` §14 与根 README。
+- 界面空/连不上后端：确认 `git-nest-data/logs/` 有本次新增日志、同目录有 `git-nest-server.exe` 与 `binaries/node-resources/git-nest-server/index.mjs`；搜「已拉起 sidecar」「sidecar 退出」「EADDRINUSE」「未收到前端的存活上报」；`curl http://127.0.0.1:36379/api/health` 应为 `{"ok":true,"database":"ok"}`；出现 `incoming request` = 前端打到了 sidecar。
+- 关闭残留看日志末尾「正在关掉 sidecar」「sidecar 退出」；schema 看 `GET /api/schema`。
 
-这件事没有默认答案，所以在这里写明，而不是留在配置里让人猜。
+## 12. 验证边界
 
-### 外部链接：不在 webview 里导航
+- 已验证：Windows 便携版（临时目录单 exe 启动、数据在 exe 旁、关窗 sidecar 退出）、`desktop:dev`、sidecar 冒烟与反向对照、Rust 单测。
+- 未验证：真实 NSIS/MSI 安装卸载（安装版未启用）、MSI 数据根冲突、macOS/Linux 未构建（webview origin/Node 运行时/原生模块均平台相关）；跨平台打包、签名、自动更新不做。
+- 限制：发布形态 API 端口固定、无就绪探测/换端口（被占只在日志见 `EADDRINUSE`）；`run.cjs` 与壳入口 `index.mjs` 有文档层差异（§8）。
 
-README 与 remote 里的外链都由前端 `components/ExternalLink` 拦下来：先弹确认，再
-`invoke('plugin:shell|open', { path })`，交给系统默认浏览器（`mailto:` 交给邮件客户端）。
-所以 `capabilities/main-window.json` 里有 `shell:allow-open`；shell 插件的默认 open
-scope 只放行 `http(s)://`、`mailto:`、`tel:`，`file:` / `javascript:` 这类地址在插件
-那一层也会被拒。`shell` 插件本来就在（sidecar 用它），这里只多开了一条 open。
+## 13. 目录与代码位置
 
-### 打开本地目录
-
-详情页路径后面的文件夹图标走自定义命令 `open_directory`（`src/lib.rs`）：只接受**绝对
-路径**且 `is_dir()` 为真，再交给 `open` crate 打开系统文件管理器。**没有**把 shell 的
-open scope 放宽到本地路径——放宽等于把「打开任意文件」的权限交给页面。权限定义在
-`permissions/open-directory.toml`，capability 引用 `allow-open-directory`。
-
-## 数据放在哪：**永远在 exe 旁边**
-
-```
-<exe 所在目录>\git-nest-data\
-  git-nest.db      ← 清单数据库
-  EBWebView\       ← WebView2 的用户数据（Chromium 那套缓存/存储）
-  logs\
-    git-nest.log   ← 壳与 sidecar 的日志（见下）
-```
-
-- 便携版 = 把整个目录拷走，数据跟着走 ✓
-- 安装版 = **装在哪个目录，数据就在哪个目录** ✓
-- **`GIT_NEST_DATA_DIR`** 是唯一的**显式覆盖**（逃生口），优先级最高
-- **写不进去就大声失败并中止启动** ✗（不再有「悄悄退回 `%LOCALAPPDATA%`」那一档）——
-  报错里会写清想写哪儿、为什么写不了、三条出路（换可写目录 / 设 `GIT_NEST_DATA_DIR` / 用便携版）；
-  那一刻日志系统还没起来，所以它同时会尽力落一份
-  `<exe 目录>\git-nest-startup-error.log`（写不成再试 `%TEMP%`）
-
-报错里的安装位置按**事实**写：NSIS `currentUser` 安装版实际装到 `%LOCALAPPDATA%\git-nest\`
-（可写、不弹 UAC）；**MSI 当前不交付**，若将来启用需自行确认安装目录可写（它默认装到
-Program Files 这类只读位置）。旧文案里「NSIS 默认装到 `%LOCALAPPDATA%\Programs`」是错的，
-已改掉并有单测钉着。
-
-### 出问题时先看日志
-
-`<数据根>\logs\git-nest.log`。**用户在资源管理器里双击启动时没有控制台**，
-这份文件是唯一的线索来源；它同时收壳自己的消息和 **sidecar（Node）的 stdout/stderr**。
-
-这条是付过代价的：装了 MSI 之后界面报「后端没启动」，而真正说明原因的那几行
-（`Error: EISDIR: illegal operation on a directory, lstat 'D:'`）是 **Node** 打出来的
-——当时壳只会 `eprintln!`，双击启动就等于什么都没有，只有从终端跑才看得见。
-现在两处都写进这个文件。
-
-**为什么需要一个可写的安装位置**：这条规则意味着 exe 目录必须可写。
-`C:\Program Files\...` 对非提权进程是**只读**的，所以：
-
-| 安装包 | 默认装到哪 | 可写？ |
-|---|---|---|
-| NSIS（`*-setup.exe`） | `%LOCALAPPDATA%\git-nest\`（`installMode: currentUser`；本机构建脚本落点） | ✓ 不需要管理员/UAC |
-| MSI（`*.msi`） | `Program Files`（WiX 不支持每用户，我核过内嵌 schema） | ✗ → 安装向导里**改目录**，或设 `GIT_NEST_DATA_DIR` |
-
-**当前产品定位是个人工具、便携优先**：数据永远在 exe 旁；**当前发布只正式支持便携版**（`dist/git-nest-portable/`，见上文）。
-上表的 NSIS `currentUser` 安装形态与 MSI 问题描述保留给未来安装版：NSIS `currentUser` 装到可写的 `%LOCALAPPDATA%` 才满足 exe 旁数据；
-MSI 只能 per-machine、默认装 Program Files（普通用户只读），未来若启用必须先单独解决安装目录/数据根问题。
-
-**另一条必须知道的原因**：`WEBVIEW2_USER_DATA_FOLDER` 被设成 `<数据根>\EBWebView`，
-而它**必须在建窗之前**设好（WebView2 在建 environment 的那一刻读它）。
-这台机器上 WebView2 的默认位置（C 盘 `%LOCALAPPDATA%`）**建不起 environment**，
-窗口直接崩在 `WindowsError(0x8000FFFF, "灾难性故障")`——把数据挪到 exe 旁边
-顺带把这个问题一起解决了。实测证据与三组对照见 [`SIDECAR.md`](./SIDECAR.md) 的 3.2 / 3.3。
-
-dev 形态下 exe 在 `src-tauri/target/debug/`，所以数据落在
-`src-tauri/target/debug/git-nest-data/`（`target/` 已在 `.gitignore` 里）。
-
-## 界面怎么知道 API 在哪（打包形态下唯一挡住「能用」的事）
-
-浏览器里开发时，`/api` 是相对路径、由 vite 代理转到 36379——**代理是 dev server 的功能**。
-打包后没有 dev server、没有代理，页面的来源变成 Tauri 的自定义协议，
-相对路径 `/api` 会打到 **webview 自己身上**，一个请求都到不了服务端。
-所以地址在打包形态下必须由壳给：
-
-- 壳在**页面加载之前**注入 `globalThis.__GIT_NEST_API_BASE__`；
-- 前端所有 `/api` 拼接都走 `apps/web/src/lib/api.ts` 的 `apiUrl()`（唯一收口）；
-- 拿不到注入值（浏览器开发、全部现有测试）→ 退回相对路径，行为与从前**一模一样**。
-
-### 为什么窗口在 Rust 里建，而不是写在 `tauri.conf.json` 的 `app.windows`
-
-**只为了注入时机。** 另一条路（配置里建窗口 + `setup` 里 `window.eval(...)` 补注入）
-不可靠：`setup` 时页面已经开始加载，而界面一挂载就发请求，两者在赛跑——
-打包后偶发「第一个请求打错地址」，这种时序 bug 极难复现。
-`WebviewWindowBuilder::initialization_script` 是**页面任何脚本之前**执行，不存在赛跑。
-
-代价：窗口的标题/尺寸/居中从 JSON 搬到了 `src/lib.rs`（形状与原来的配置相同：
-1280×840、最小 960×600、居中、可缩放）。
-
-### 为什么不是构建期用 Vite `define` 钉死端口
-
-端口可被 `GIT_NEST_PORT` 覆盖。构建期钉死会制造一个很难查的组合故障：
-用户改了端口 → 服务端监听新端口、前端还在打旧端口 → 报「连不上后端」，
-而那条报错**不会告诉你是端口没跟上**。这与下面 CSP 的 `connect-src` 只写 host、
-不写端口是同一个道理：地址是**运行期事实**，不该在构建期定稿。
-
-这件事**不需要任何 capability / 权限**：初始化脚本是壳在建窗口时自己提供的，
-不是前端调用 Tauri 的命令，不经过 IPC 与 ACL。
-
-## 页面起不来时，窗口不能没有关闭按钮
-
-窗口是 `decorations(false)` 建的，最小化/最大化/关闭按钮是**前端画的**：
-`apps/web/index.html` 的启动壳先画一套（HTML 一到就能拖能关，不等 React），
-React 的 `components/TitleBar.tsx` 挂载后接手。所以「页面没加载成功」（HTML 没送到、
-JS 崩了、构建坏了、启动方式不对）会留下一个**连关闭按钮都没有**的窗口——只能从
-任务栏右键关（实测踩过）。
-
-兜底是壳侧的一条看门狗（`src/lib.rs` 的 `watch_title_bar`）：
-
-- 启动壳画出标题栏时先调一次 `app_mounted` 上报（`index.html` 的内联脚本）；
-- React 挂载后 `notifyAppMounted()` 再报一次兜底（`apps/web/src/lib/platform.ts`，
-  浏览器环境里是静默 no-op）；两次上报都幂等；
-- 壳建窗后等 **15 秒**：收到上报，什么都不做（成功路径零变化）；超时没收到，
-  `set_decorations(true)` 把系统标题栏还回来，并在日志里写明原因。
-
-壳里有两条自定义命令（`app_mounted` 与 `open_directory`），所以每条都多了一样东西：
-`permissions/*.toml`。Tauri 2 不给应用自己的命令自动生成权限——「自定义命令 +
-capability 引用 `allow-xxx`」中间必须有那份定义，否则编译期就报
-`Permission allow-xxx not found`。
-
-## sidecar（Node 服务）现在到哪一步了
-
-选了 **A：把 Node 当 sidecar 打进包**（理由与差距逐条见
-[`SIDECAR.md`](./SIDECAR.md)）。
-
-## 目录里都有什么
-
-```
-build.rs                       生成端口常量 + gen/app.config.json，然后调 tauri_build
-src/main.rs                    一行入口，调 lib 的 run()
-src/lib.rs                     壳的组装 + 单实例聚焦已有窗口 + 建窗并注入 API 地址 + sidecar 的拉起/关停 + 数据目录
-capabilities/main-window.json  v2 的权限声明（替代 v1 的 allowlist）
-permissions/                   自定义命令的权限定义（app_mounted / open_directory）
-tauri.conf.json                v2 配置（$schema 指 config/2）；窗口不在这里（见上）
-gen/                           生成物（app.config.json、schemas），进 .gitignore
-binaries/                      sidecar 产物，进 .gitignore
-icons/                         占位图标
-```
+`build.rs` 端口常量 + `gen/app.config.json`；`src/main.rs` → `lib::run()`；`src/lib.rs` 壳组装（数据根/WebView2、单实例、建窗注入、看门狗、sidecar、关停）；`capabilities/main-window.json` + `permissions/*.toml` 权限；`tauri.conf.json` CSP/externalBin/resources/NSIS；`Cargo.toml` 依赖；`scripts/` gen、build-sidecar/portable、smoke、runtime-layout；`gen/`、`binaries/`（gitignore）、`icons/`。

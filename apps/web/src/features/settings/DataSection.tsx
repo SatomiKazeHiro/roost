@@ -16,13 +16,14 @@ import {
 import { ApiError } from '@/lib/api'
 import { formatBytes, formatRelative } from '@/lib/format'
 import { useUiStore } from '@/store/ui'
+import { LogsBlock } from './LogsBlock'
 import { SettingGroup, SettingRow } from './SettingRow'
 
 /**
- * 设置 →「数据」组：导出 / 导入、数据库备份、回收站入口、数据库结构指纹。
+ * 设置 →「数据」组：导出 / 导入、数据库备份、回收站入口、数据库结构指纹、排查与日志。
  *
  * 这一组存在的理由：**记录、标签、分类是你自己多年攒下来的资产**，而它们只存在
- * 本机数据目录的 SQLite 里。所以这里给四件事：
+ * 本机数据目录的 SQLite 里。所以这里给五件事：
  * 1. **导出**：把资产写成文件到数据目录的 `exports/`（整个目录拷走就是一份备份）。
  *    JSON 才是恢复用的格式，Markdown 只供人阅读；
  * 2. **导入**：从 JSON 恢复。合并、不覆盖已有项目、不要求仓库目录此刻还在——
@@ -32,10 +33,13 @@ import { SettingGroup, SettingRow } from './SettingRow'
  *    在应用关闭时替换 `git-nest.db`，所以这里**只备份、不提供应用内一键恢复**；
  * 4. **回收站**：移出清单的项目先落在那里，可以恢复；入口与清单页撤销条打开的是
  *    同一个全局弹窗（`features/data/TrashDialog`）。
+ * 5. **排查与日志**：日志目录 / 文件列表与诊断包导出（`LogsBlock`）。它是排查工具，
+ *    不是日常数据操作，所以放在本组最底部，不打断上面几项的顺序。
  *
  * **不含派生状态**：检查结论、待确认改写、回收站都不进导出——项目重新扫一遍就能
- * 再查，记录扫不回来。数据库结构指纹放在最下面：它是给排查迁移 / 版本不一致用的，
- * 读不到就如实说读不到，不拿一个假指纹冒充成功。
+ * 再查，记录扫不回来。数据库结构指纹与「排查与日志」放在最后：前者是给排查迁移 /
+ * 版本不一致用的，读不到就如实说读不到，不拿一个假指纹冒充成功；后者是排查工具，
+ * 放在最底部，不打断导出 / 导入 / 备份 / 回收站的阅读顺序。
  */
 
 /** skipped 列表最多展示前几条：导入几百个项目时，全列出来只会把设置撑得没法看 */
@@ -485,6 +489,13 @@ export function DataSection() {
           </div>
         )}
       </SettingRow>
+
+      {/*
+        排查与日志：放在本组最底部。块本身带标题与说明（`LogsBlock`），这里只负责挂载；
+        日志读取与诊断包导出都在块内（`features/data/queries.ts` 的 `useLogsInfo` /
+        `useCreateDiagnostics`），不在这一层再拼一遍请求。
+      */}
+      <LogsBlock />
     </SettingGroup>
   )
 }

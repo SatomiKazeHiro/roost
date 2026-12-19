@@ -10,7 +10,7 @@ import { readRepoState } from '../src/repos/repo-state.ts'
 /**
  * 第 2 批：检查范围（去 isOwn、暂停/归档、候选从 git 实际 remote 来）与批量设置。
  *
- * 验收口径（docs/BUSINESS-REVIEW.md §8 第 2 批 / §10 第 5 条）：
+ * 验收口径（docs/REVIEW.md §2 第 2 批 / §1 检查范围）：
  * - 默认检查所有有 remote 的仓库，自己的项目不再被静默跳过；
  * - 暂停只跳过 auto-fetch 与默认批量检查，手动点名照查；归档默认隐藏、完全不参与批量；
  * - 候选看仓库实际的 remote（库里 remote_url 为空也能被自动检查抓到）；

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { registerActivity, unregisterActivity, updateActivity } from './activity.ts'
+import { logEvent } from './app-log.ts'
 
 /**
  * 批量任务 + 进度推送 + 取消。
@@ -53,7 +54,17 @@ export const TASK_LIST_LIMIT = 20
 const TASK_LABELS: Record<TaskKind, string> = { check: '检查更新', apply: '更新' }
 const tasks = new Map<string, Task>()
 
-export function createTask(kind: TaskKind, projects: { id: number; name: string }[]): Task {
+/**
+ * 创建任务。
+ *
+ * `meta` 会原样并进 `task.created` 日志事件（`skipped` 之类创建时才知道的上下文），
+ * 不会进任务快照/SSE；不传则只记 `taskId/kind/total/projectIds`。
+ */
+export function createTask(
+  kind: TaskKind,
+  projects: { id: number; name: string }[],
+  meta?: Record<string, unknown>,
+): Task {
   sweep()
   const task: Task = {
     id: randomUUID(),
@@ -80,6 +91,13 @@ export function createTask(kind: TaskKind, projects: { id: number; name: string 
     done: 0,
   })
   emit(task, { type: 'started', total: task.total, kind })
+  logEvent('info', 'task.created', {
+    ...(meta ?? {}),
+    taskId: task.id,
+    kind,
+    total: task.total,
+    projectIds: task.items.map((item) => item.projectId),
+  })
   return task
 }
 
@@ -150,8 +168,15 @@ export function requestCancel(taskId: string): Task | null {
   if (!task) return null
   if (task.status !== 'running' || task.cancelRequested) return task
   task.cancelRequested = true
-  cancelPendingItems(task)
+  const cancelledPending = cancelPendingItems(task)
   updateActivity(task.id, { done: task.done })
+  logEvent('info', 'task.cancel_requested', {
+    taskId: task.id,
+    kind: task.kind,
+    cancelledPending,
+    done: task.done,
+    total: task.total,
+  })
   return task
 }
 
@@ -194,6 +219,7 @@ export function markDone(task: Task, projectId: number, result: unknown): boolea
   task.done += 1
   updateActivity(task.id, { done: task.done })
   emit(task, { type: 'item', item, done: task.done, total: task.total })
+  logTaskItemOutcome(task, item, result)
   return true
 }
 
@@ -206,6 +232,22 @@ export function markFailed(task: Task, projectId: number, message: string): bool
   task.done += 1
   updateActivity(task.id, { done: task.done })
   emit(task, { type: 'item', item, done: task.done, total: task.total })
+  /*
+    抛出异常导致的失败：既记 `task.item_failed`（error，带错误详情），也记
+    `task.item_issue`（warn，与其他「非成功项」同一套分类，排查时按 issue 一筛就全）。
+    结果型失败（PullResult outcome=failed）走 markDone，同样两条都记。
+  */
+  const error = { name: 'Error', message }
+  const base = {
+    taskId: task.id,
+    kind: task.kind,
+    projectId: item.projectId,
+    name: item.name,
+    done: task.done,
+    total: task.total,
+  }
+  logEvent('warn', 'task.item_issue', { ...base, issue: 'failed', error })
+  logEvent('error', 'task.item_failed', { ...base, error })
   return true
 }
 
@@ -244,6 +286,16 @@ export function finish(
     total: task.total,
     ...(cancelled ? { cancelled: true } : {}),
   })
+  logEvent('info', 'task.finished', {
+    taskId: task.id,
+    kind: task.kind,
+    status: task.status,
+    summary: finalSummary,
+    cancelled,
+    durationMs: task.finishedAt - task.createdAt,
+    total: task.total,
+    done: task.done,
+  })
 }
 
 export function failTask(task: Task, message: string): void {
@@ -253,6 +305,199 @@ export function failTask(task: Task, message: string): void {
   task.error = message
   unregisterActivity(task.id)
   emit(task, { type: 'error', message })
+  logEvent('error', 'task.failed', {
+    taskId: task.id,
+    kind: task.kind,
+    error: { name: 'Error', message },
+    durationMs: task.finishedAt - task.createdAt,
+    done: task.done,
+    total: task.total,
+  })
+}
+
+/* ====================================================================== 日志埋点 */
+
+/** 检查（UpdateReport）里算「问到了远程结论」的状态——与 routes/updates.ts 的 COUNTED 同一份口径。 */
+const COUNTED_CHECK_STATUSES = new Set(['behind', 'up_to_date', 'ahead', 'diverged'])
+
+interface ResultInfo {
+  outcome: string | null
+  status: string | null
+  reason: string | null
+  verdict: string | null
+  error: { kind?: string; message: string } | null
+  newCommits: number | null
+}
+
+/**
+ * 把 markDone 收到的结果（检查是 UpdateReport、更新是 PullResult，测试/将来也可能是别的）
+ * 归一成日志需要的几个短字段——**只读，不改 result**。
+ */
+function inspectResult(result: unknown): ResultInfo {
+  if (typeof result !== 'object' || result === null || Array.isArray(result)) {
+    return { outcome: null, status: null, reason: null, verdict: null, error: null, newCommits: null }
+  }
+  const record = result as Record<string, unknown>
+  const recommendation = isRecord(record['recommendation']) ? record['recommendation'] : null
+  const rawVerdict = recommendation?.['verdict'] ?? record['verdict']
+  return {
+    outcome: stringOrNull(record['outcome']),
+    status: stringOrNull(record['status']),
+    reason: stringOrNull(record['reason']),
+    verdict: stringOrNull(rawVerdict),
+    error: extractResultError(record['error']),
+    newCommits:
+      typeof record['newCommits'] === 'number' && Number.isFinite(record['newCommits'])
+        ? record['newCommits']
+        : null,
+  }
+}
+
+function extractResultError(value: unknown): { kind?: string; message: string } | null {
+  if (typeof value === 'string') return { message: value }
+  if (!isRecord(value)) return null
+  const message = stringOrNull(value['message'])
+  if (message === null) return null
+  const kind = stringOrNull(value['kind'])
+  return kind === null ? { message } : { kind, message }
+}
+
+/**
+ * 任务项完成时的统一日志分类（`lib/tasks.ts` 集中加，别散到各路由）：
+ *
+ * - 成功（检查拿到远程结论 / 更新 updated、already_up_to_date）→ **debug** `task.item_done`；
+ * - `failed`（更新失败 / 抛出异常）→ warn `task.item_issue` + error `task.item_failed`；
+ * - `skipped`（更新被闸跳过；检查的 no_remote/no_upstream/dirty/detached/gone/no_commits）
+ *   → warn `task.item_issue`（issue=skipped）；
+ * - 检查状态 error / 带 report.error / missing / not_a_repo → warn `task.item_issue`
+ *   （issue=status_error）；
+ * - 检查判决 rewritten / unrelated → warn `task.item_issue`（issue 就是判决名）。
+ *
+ * 高信号（失败/跳过）默认级别就能落盘；成功的逐仓细节放 debug，避免一次批量检查
+ * 把 app.log 刷满（但环形缓冲/诊断包 activity 里仍有）。
+ */
+function logTaskItemOutcome(task: Task, item: TaskItem, result: unknown): void {
+  const info = inspectResult(result)
+  const base = {
+    taskId: task.id,
+    kind: task.kind,
+    projectId: item.projectId,
+    name: item.name,
+    done: task.done,
+    total: task.total,
+  }
+
+  // 更新结果（PullResult 带 outcome）
+  if (info.outcome !== null) {
+    if (info.outcome === 'failed') {
+      logIssueFailed(base, info)
+      return
+    }
+    if (info.outcome === 'skipped') {
+      logEvent('warn', 'task.item_issue', {
+        ...base,
+        issue: 'skipped',
+        outcome: info.outcome,
+        status: info.status,
+        reason: info.reason,
+      })
+      return
+    }
+    if (info.outcome === 'updated' || info.outcome === 'already_up_to_date') {
+      logEvent('debug', 'task.item_done', {
+        ...base,
+        outcome: info.outcome,
+        status: info.status,
+        ...(info.newCommits === null ? {} : { newCommits: info.newCommits }),
+      })
+      return
+    }
+    // 未知 outcome：宁可算失败，也不能让一条没归类的更新悄悄变成成功
+    logIssueFailed(base, info)
+    return
+  }
+
+  // 检查结果（UpdateReport 带 status；没有 outcome）
+  if (info.status !== null) {
+    // 只有「真的挂了」才算 status_error（report.error 或 status=error）；
+    // not_a_repo / missing / no_remote 等常态与 runCheck 一样归入 skipped。
+    if (info.error !== null || info.status === 'error') {
+      logEvent('warn', 'task.item_issue', {
+        ...base,
+        issue: 'status_error',
+        status: info.status,
+        verdict: info.verdict,
+        ...(info.error === null ? {} : { error: info.error }),
+      })
+      return
+    }
+    if (info.verdict === 'rewritten' || info.verdict === 'unrelated') {
+      logEvent('warn', 'task.item_issue', {
+        ...base,
+        issue: info.verdict,
+        status: info.status,
+        verdict: info.verdict,
+      })
+      return
+    }
+    if (COUNTED_CHECK_STATUSES.has(info.status)) {
+      logEvent('debug', 'task.item_done', {
+        ...base,
+        status: info.status,
+        verdict: info.verdict,
+      })
+      return
+    }
+    // 其余常态（no_remote / no_upstream / dirty / detached / gone / no_commits）按「跳过」记
+    logEvent('warn', 'task.item_issue', {
+      ...base,
+      issue: 'skipped',
+      status: info.status,
+      verdict: info.verdict,
+    })
+    return
+  }
+
+  // 认不出来源的结果（测试注入的任意值等）：不猜失败，记一条 debug 完成
+  logEvent('debug', 'task.item_done', base)
+}
+
+function logIssueFailed(base: Record<string, unknown>, info: ResultInfo): void {
+  const error = info.error ?? { message: '更新失败（结果里没有错误详情）' }
+  logEvent('warn', 'task.item_issue', {
+    ...base,
+    issue: 'failed',
+    ...(info.outcome === null ? {} : { outcome: info.outcome }),
+    status: info.status,
+    reason: info.reason,
+    error,
+  })
+  logEvent('error', 'task.item_failed', {
+    taskId: base['taskId'],
+    kind: base['kind'],
+    projectId: base['projectId'],
+    name: base['name'],
+    error,
+    done: base['done'],
+    total: base['total'],
+  })
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function stringOrNull(value: unknown): string | null {
+  return typeof value === 'string' ? value : null
+}
+
+/**
+ * 仅测试用：清空任务表（同时注销对应活动），避免同一测试文件里多个 app 互相看到任务。
+ * 生产代码不调用：任务由 TTL 清扫，运行中的任务不能被清掉。
+ */
+export function resetTasksForTests(): void {
+  for (const task of tasks.values()) unregisterActivity(task.id)
+  tasks.clear()
 }
 
 /**

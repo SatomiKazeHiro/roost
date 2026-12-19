@@ -1,4 +1,5 @@
 import { desktopWindow, type DesktopWindow } from './platform'
+import { clientLog } from './clientLog'
 
 /**
  * 「关窗」这个动作的**唯一入口**。标题栏的关闭按钮与原生关窗事件（Alt+F4）都走这里，
@@ -86,7 +87,11 @@ async function dispatchClose(win: DesktopWindow | null): Promise<void> {
     await win.close()
   } catch (cause) {
     closeAttempted = false
+    // 只记录、不抛——调用方多是 `void requestAppClose()`，抛出去只会变成 unhandled rejection。
+    // 同时送一条客户端日志：关不掉窗口是用户会直接撞上的故障，诊断包里要能看到原因。
+    const detail = cause instanceof Error ? cause.message : String(cause)
     console.error('[appClose] 关闭窗口失败：', cause)
+    clientLog('error', 'close.window_failed', `关闭窗口失败：${detail}`, { cause: detail })
   }
 }
 

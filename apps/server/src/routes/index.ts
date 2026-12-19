@@ -16,6 +16,7 @@ import {
   type ProjectDetail,
 } from '@git-nest/core'
 import type { DB } from '../db/index.ts'
+import { logEvent } from '../lib/app-log.ts'
 import { HttpError, badRequest, conflict, fromZodError, notFound } from '../lib/errors.ts'
 import { dirExists, toAbsolutePath } from '../lib/paths.ts'
 import { getRemoteUrl, clearStatusCache } from '../lib/git.ts'
@@ -105,6 +106,12 @@ export const projectRoutes = (db: DB): FastifyPluginAsync => {
       })
       tx()
       clearStatusCache()
+      logEvent('info', 'project.batch_updated', {
+        ids,
+        updated: existing.length,
+        missing: missing.length,
+        fields: Object.keys(input),
+      })
       return { updated: existing, missing }
     })
 
@@ -140,6 +147,20 @@ export const projectRoutes = (db: DB): FastifyPluginAsync => {
       }
 
       const project = await createFromInput(db, input, abs)
+      /*
+        不记 record 正文（用户写的内容只进本机库）；远程地址也只记 **host**——
+        完整 URL 可能带凭据/私有仓库路径，而排障只需要知道连的是哪家主机。
+      */
+      logEvent('info', 'project.created', {
+        projectId: project.id,
+        name: project.name,
+        path: project.path,
+        category: project.category,
+        isOwn: project.isOwn,
+        hasRemote: project.remoteUrl !== null,
+        remoteHost: remoteHostOf(project.remoteUrl),
+        hasRecord: project.record.trim() !== '',
+      })
       return reply.code(201).send({ project })
     })
 
@@ -150,6 +171,7 @@ export const projectRoutes = (db: DB): FastifyPluginAsync => {
 
       const existing = getProject(db, projectId)
       if (!existing) throw notFound('项目')
+      const fields = Object.keys(patch)
 
       // 改 path = 把这个项目重新指到另一个目录，先确认那个目录真的在
       let repointed = false
@@ -181,6 +203,8 @@ export const projectRoutes = (db: DB): FastifyPluginAsync => {
       */
       if (repointed) clearRepoState(db, projectId)
       clearStatusCache()
+      // 只记改了哪些字段 + 是否换目录；记录正文/新值不进日志
+      logEvent('info', 'project.updated', { projectId, fields, repointed })
       return { project: getProject(db, projectId) }
     })
 
@@ -193,9 +217,28 @@ export const projectRoutes = (db: DB): FastifyPluginAsync => {
     fastify.delete('/projects/:id', async (req) => {
       const { id } = req.params as { id: string }
       const projectId = idParamSchema.parse(id)
+      const row = db.prepare('SELECT name, path FROM projects WHERE id = ?').get(projectId) as
+        | { name: string; path: string }
+        | undefined
       const moved = moveProjectToTrash(db, projectId)
       if (!moved) throw notFound('项目')
       clearStatusCache()
+      /*
+        同一动作两条事件：`project.moved_to_trash` 归「项目写操作」一条线，
+        `trash.moved` 归「回收站生命周期」一条线；按任一线索翻日志都能看到它。
+      */
+      logEvent('info', 'project.moved_to_trash', {
+        projectId,
+        trashId: moved.trashId,
+        name: row?.name ?? null,
+      })
+      logEvent('info', 'trash.moved', {
+        trashId: moved.trashId,
+        projectId,
+        originalId: moved.originalId,
+        name: row?.name ?? null,
+        path: row?.path ?? null,
+      })
       return { removed: projectId, trashId: moved.trashId }
     })
 
@@ -205,6 +248,11 @@ export const projectRoutes = (db: DB): FastifyPluginAsync => {
       const { tagNames } = parse(setProjectTagsSchema, req.body)
       if (!getProject(db, projectId)) throw notFound('项目')
       setProjectTags(db, projectId, tagNames)
+      logEvent('info', 'project.tags_updated', {
+        projectId,
+        count: tagNames.length,
+        tagNames,
+      })
       return { project: getProject(db, projectId) }
     })
   }
@@ -224,12 +272,16 @@ export const tagRoutes = (db: DB): FastifyPluginAsync => async (fastify) => {
     if (listTags(db).some((t) => t.name === input.name.trim())) {
       throw conflict('同名标签已存在')
     }
-    return reply.code(201).send({ tag: createTag(db, { name: input.name.trim(), color: input.color ?? null }) })
+    const tag = createTag(db, { name: input.name.trim(), color: input.color ?? null })
+    logEvent('info', 'tag.created', { tagId: tag.id, name: tag.name, color: tag.color })
+    return reply.code(201).send({ tag })
   })
 
   fastify.delete('/tags/:id', async (req) => {
     const { id } = req.params as { id: string }
-    if (!deleteTag(db, idParamSchema.parse(id))) throw notFound('标签')
+    const tagId = idParamSchema.parse(id)
+    if (!deleteTag(db, tagId)) throw notFound('标签')
+    logEvent('info', 'tag.deleted', { tagId })
     return { ok: true }
   })
 }
@@ -248,7 +300,13 @@ export const categoryRoutes = (db: DB): FastifyPluginAsync => async (fastify) =>
     const input = parse(createCategorySchema, req.body)
     const problem = categoryLabelProblem(db, input.label)
     if (problem) throw conflict(labelProblemMessage(problem))
-    return reply.code(201).send({ category: createCategory(db, input) })
+    const category = createCategory(db, input)
+    logEvent('info', 'category.created', {
+      key: category.key,
+      label: category.label,
+      icon: category.icon,
+    })
+    return reply.code(201).send({ category })
   })
 
   fastify.patch('/categories/:key', async (req) => {
@@ -265,6 +323,7 @@ export const categoryRoutes = (db: DB): FastifyPluginAsync => async (fastify) =>
       if (problem) throw conflict(labelProblemMessage(problem))
     }
     if (!updateCategory(db, key, patch)) throw notFound('分类')
+    logEvent('info', 'category.updated', { key, fields: Object.keys(patch) })
     return { category: categoryByKey(db, key) }
   })
 
@@ -278,7 +337,13 @@ export const categoryRoutes = (db: DB): FastifyPluginAsync => async (fastify) =>
     if (!existing) throw notFound('分类')
     if (existing.builtin) throw conflict('内置分类不能删除')
 
-    return deleteCategory(db, key)
+    const result = deleteCategory(db, key)
+    logEvent('info', 'category.deleted', {
+      key,
+      removed: result.removed,
+      moved: result.moved,
+    })
+    return result
   })
 }
 
@@ -309,4 +374,25 @@ async function createFromInput(
   const project = getProject(db, id)
   if (!project) throw new HttpError(500, 'internal_error', '项目写入后读不回来')
   return project
+}
+
+/**
+ * 远程地址 → 只取 host（排障日志用；**完整 URL 不进日志**）。
+ * 支持 `https://user:pass@host/path` 与 `git@host:org/repo.git` 两种写法；取不出返回 null。
+ */
+function remoteHostOf(remoteUrl: string | null): string | null {
+  if (remoteUrl === null) return null
+  const raw = remoteUrl.trim()
+  if (raw === '') return null
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) {
+    try {
+      const parsed = new URL(raw)
+      return parsed.hostname === '' ? null : parsed.hostname
+    } catch {
+      return null
+    }
+  }
+  // scp 风格：`[user@]host:path`（用户名/路径都不留）
+  const scp = /^(?:[^@/\s]+@)?([^:/\s]+):/.exec(raw)
+  return scp?.[1] ?? null
 }

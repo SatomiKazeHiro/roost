@@ -8,6 +8,7 @@ import {
   type UpdateVerdict,
 } from '@git-nest/core'
 import type { DB } from '../db/index.ts'
+import { describeError, logEvent } from '../lib/app-log.ts'
 import { badRequest, notFound } from '../lib/errors.ts'
 import { clearStatusCache, pull, type UpdateReport } from '../lib/git.ts'
 import { syncRepo } from '../lib/sync.ts'
@@ -108,6 +109,7 @@ export const updateRoutes = (
     const task = createTask(
       'check',
       targets.map((t) => ({ id: t.id, name: t.name })),
+      { skipped: skipped.length },
     )
 
     // 后台跑；请求立刻返回，前端拿 id 去订阅 SSE
@@ -133,6 +135,8 @@ export const updateRoutes = (
     const task = createTask(
       'apply',
       found.map((t) => ({ id: t.id, name: t.name })),
+      // 归档的项目不参与批量更新：把被排除的数量一并记进 task.created，避免「怎么少了几个」
+      { skipped: all.length - found.length },
     )
     void runApply(db, task, found).catch((err: unknown) => {
       failTask(task, err instanceof Error ? err.message : '更新失败')
@@ -144,7 +148,7 @@ export const updateRoutes = (
   /**
    * 「我已确认，继续」——**解除 rewritten/unrelated 告警的唯一入口**。
    *
-   * 语义（docs/BUSINESS-REVIEW.md §10 第 4 条）：
+   * 语义（docs/REVIEW.md §1）：
    * 1. 用户确认的是「我已经看过这次改写，允许继续」；
    * 2. 用告警里观察到的上游作为**新的基线**重新检查一次当前分支：
    *    - 通过（不再是被改写的）→ 告警标为已确认、基线推进到当时上游；
@@ -162,28 +166,63 @@ export const updateRoutes = (
     if (!target) throw notFound('项目')
 
     const alert = readPendingAlert(db, projectId)
-    if (!alert) return { acknowledged: true, alreadyConfirmed: true, report: null }
+    if (!alert) {
+      logEvent('info', 'rewrite.confirmed', {
+        projectId,
+        name: target.name,
+        acknowledged: true,
+        alreadyConfirmed: true,
+      })
+      return { acknowledged: true, alreadyConfirmed: true, report: null }
+    }
 
     // 确认要联网 fetch（可能很慢）：登记成一条活动，关窗确认与关停流程才看得见它
     const activity = startActivity({ kind: 'confirm', label: '确认改写' })
     try {
-      const report = await syncRepo(
-        db,
-        { id: target.id, path: target.path },
-        {
-          label: 'confirm-rewrite',
-          // 用告警观察到的上游作新基线；只有当前分支的上游作用域与它一致时才生效。
-          baselineOverride: {
-            remote: alert.remote,
-            upstreamRef: alert.upstreamRef,
-            sha: alert.observedSha,
+      let report: UpdateReport
+      try {
+        report = await syncRepo(
+          db,
+          { id: target.id, path: target.path, name: target.name },
+          {
+            label: 'confirm-rewrite',
+            // 用告警观察到的上游作新基线；只有当前分支的上游作用域与它一致时才生效。
+            baselineOverride: {
+              remote: alert.remote,
+              upstreamRef: alert.upstreamRef,
+              sha: alert.observedSha,
+            },
+            acknowledgeAlert: true,
           },
-          acknowledgeAlert: true,
-        },
-      )
+        )
+      } catch (err) {
+        // 确认动作本身抛错（写库/分析异常）：记一条 warn，让「用户点了确认却没成」能查到
+        logEvent('warn', 'rewrite.confirmed', {
+          projectId,
+          name: target.name,
+          acknowledged: false,
+          error: describeError(err),
+        })
+        throw err
+      }
       clearStatusCache()
       const remaining = readPendingAlert(db, projectId)
-      return { acknowledged: remaining === null, report }
+      const acknowledged = remaining === null
+      /*
+        只有这条接口能把待确认告警变成已确认（或确认失败后保留）。成功 info、失败 warn：
+        用户后续说「我明明点了确认」时，能从这里对出当时上游是不是又改写了。
+      */
+      logEvent(acknowledged ? 'info' : 'warn', 'rewrite.confirmed', {
+        projectId,
+        name: target.name,
+        acknowledged,
+        status: report.status,
+        verdict: report.recommendation?.verdict ?? null,
+        ...(report.error === null
+          ? {}
+          : { error: { kind: report.error.kind, message: report.error.message } }),
+      })
+      return { acknowledged, report }
     } finally {
       // 正常、异常都要注销：否则活动视图会留一条幽灵，关停时白等到超时
       activity.finish()

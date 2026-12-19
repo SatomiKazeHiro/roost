@@ -1,4 +1,5 @@
 import type { DB } from '../db/index.ts'
+import { describeError, logEvent } from './app-log.ts'
 import { analyze, type UpdateReport } from './git.ts'
 import {
   readBaseline,
@@ -28,7 +29,7 @@ import type { UpstreamBaseline } from '@git-nest/core/git'
  */
 export async function syncRepo(
   db: DB,
-  project: { id: number; path: string },
+  project: { id: number; path: string; name?: string },
   options: {
     /** 真正开始跑（排队等着不算）时回调：批量任务用它把行标成「检查中」 */
     onStart?: () => void
@@ -43,24 +44,87 @@ export async function syncRepo(
     acknowledgeAlert?: boolean
   } = {},
 ): Promise<UpdateReport> {
-  const report = await analyze(project.path, {
-    /*
-      基线必须从库里读（按作用域），同时把待确认告警的旧基线交给 core：
-      - 有告警时用告警里的旧基线，下一轮 fetch 才不会把告警洗掉；
-      - 没有告警时优先 fetch 前本机 `@{u}`，数据库值只在作用域匹配时兜底。
-    */
-    storedBaseline: readBaseline(db, project.id),
-    pendingAlert: readPendingAlert(db, project.id),
-    ...(options.baselineOverride === undefined
-      ? {}
-      : { baselineOverride: options.baselineOverride }),
-    projectId: project.id,
-    ...(options.label === undefined ? {} : { label: options.label }),
-    ...(options.onStart === undefined ? {} : { onStart: options.onStart }),
-  })
+  const startedAt = Date.now()
+  const name = project.name ?? ''
+  const label = options.label ?? ''
+  let report: UpdateReport
+  try {
+    report = await analyze(project.path, {
+      /*
+        基线必须从库里读（按作用域），同时把待确认告警的旧基线交给 core：
+        - 有告警时用告警里的旧基线，下一轮 fetch 才不会把告警洗掉；
+        - 没有告警时优先 fetch 前本机 `@{u}`，数据库值只在作用域匹配时兜底。
+      */
+      storedBaseline: readBaseline(db, project.id),
+      pendingAlert: readPendingAlert(db, project.id),
+      ...(options.baselineOverride === undefined
+        ? {}
+        : { baselineOverride: options.baselineOverride }),
+      projectId: project.id,
+      ...(options.label === undefined ? {} : { label: options.label }),
+      ...(options.onStart === undefined ? {} : { onStart: options.onStart }),
+    })
 
-  writeRepoState(db, project.id, report, new Date().toISOString(), {
-    ...(options.acknowledgeAlert ? { acknowledgeAlert: true } : {}),
-  })
+    writeRepoState(db, project.id, report, new Date().toISOString(), {
+      ...(options.acknowledgeAlert ? { acknowledgeAlert: true } : {}),
+    })
+  } catch (err) {
+    /*
+      异常（不是 report.error——那是正常返回的失败归因）：`analyze` 抛错或写库失败。
+      记成 warn 的 `sync.error` 后原样抛出——调用方（任务/自动检查）的行为不变。
+    */
+    logEvent('warn', 'sync.error', {
+      projectId: project.id,
+      name,
+      path: project.path,
+      label,
+      status: 'error',
+      error: { kind: 'exception', ...describeError(err) },
+      durationMs: Date.now() - startedAt,
+    })
+    throw err
+  }
+
+  /*
+  失败归因只在 report.error 里（fetch 断网/认证过期/超时…）——这是排查「为什么没检查成」
+  最关键的一条，默认级别（info）就要落盘。正常的 sync 逐仓细节放 debug，避免刷屏；
+  改写/替换告警单独 warn（用户会看到「待确认改写」，开发者要能查到它何时被谁发现）。
+  */
+  if (report.error !== null) {
+    logEvent('warn', 'sync.error', {
+      projectId: project.id,
+      name,
+      path: project.path,
+      label,
+      status: report.status,
+      error: { kind: report.error.kind, message: report.error.message },
+      durationMs: Date.now() - startedAt,
+    })
+  } else {
+    const verdict = report.recommendation?.verdict ?? null
+    logEvent('debug', 'sync.done', {
+      projectId: project.id,
+      name,
+      path: project.path,
+      label,
+      status: report.status,
+      verdict,
+      ahead: report.ahead,
+      behind: report.behind,
+      durationMs: Date.now() - startedAt,
+    })
+    if (verdict === 'rewritten' || verdict === 'unrelated') {
+      logEvent('warn', 'sync.alert', {
+        projectId: project.id,
+        name,
+        path: project.path,
+        label,
+        status: report.status,
+        verdict,
+        upstreamSha: report.upstreamSha,
+        baselineStillPresent: report.baselineStillPresent ?? null,
+      })
+    }
+  }
   return report
 }

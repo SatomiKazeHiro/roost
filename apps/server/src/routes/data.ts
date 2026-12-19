@@ -13,6 +13,7 @@ import {
 } from '@git-nest/core'
 import type { DB } from '../db/index.ts'
 import { schemaFingerprint, schemaStatus } from '../db/schema.ts'
+import { getLogInfo, logEvent } from '../lib/app-log.ts'
 import {
   BACKUP_RETENTION,
   createBackup,
@@ -20,6 +21,7 @@ import {
   listBackups,
   type BackupInfo,
 } from '../lib/backups.ts'
+import { writeDiagnosticsPack, type DiagnosticsResult } from '../lib/diagnostics-pack.ts'
 import { HttpError, conflict, notFound } from '../lib/errors.ts'
 import { clearStatusCache } from '../lib/git.ts'
 import { toAbsolutePath } from '../lib/paths.ts'
@@ -58,6 +60,16 @@ export interface DataRoutesOptions {
    * 与实际写入目录一致。
    */
   backupsDir: string | null
+  /**
+   * 日志目录（app.ts 已用 `resolveLogDir` 解析好；与 `configureAppLog` 用的是同一个值）。
+   * `null` = 不落盘（内存库/显式禁用）；`/data/logs` 与诊断包的 `logs` 都按它来。
+   */
+  logDir: string | null
+  /**
+   * 诊断包目录（app.ts 已用 `resolveDiagnosticsDir` 解析好）；`null` = 不可用，
+   * `POST /data/diagnostics` 回 409。
+   */
+  diagnosticsDir: string | null
 }
 
 /** 导出 JSON 里一条自定义分类（内置分类不进导出：程序自带，不算用户数据）。 */
@@ -196,6 +208,13 @@ export const dataRoutes = (db: DB, options: DataRoutesOptions): FastifyPluginAsy
     }
     // 恢复可能把一条路径重新带回清单：状态缓存按路径存，清掉才不会拿旧结论。
     clearStatusCache()
+    logEvent('info', 'trash.restored', {
+      trashId,
+      projectId: result.projectId,
+      name: result.project.name,
+      path: result.project.path,
+      reusedOriginalId: result.reusedOriginalId,
+    })
     return { project: result.project }
   })
 
@@ -207,14 +226,20 @@ export const dataRoutes = (db: DB, options: DataRoutesOptions): FastifyPluginAsy
       彻底删除是不可恢复的最后一步，动手前先给整库存一份快照；备份失败就取消删除，
       回收站行原样保留。
     */
-    const deletedAt = readTrashDeletedAt(db, trashId)
-    if (deletedAt === null) throw notFound('回收站项目')
+    const trash = readTrashRow(db, trashId)
+    if (trash === null) throw notFound('回收站项目')
     try {
-      ensurePrePurgeBackup(deletedAt)
+      ensurePrePurgeBackup(trash.deletedAt)
     } catch (err) {
       throw backupFailed('清空回收站前自动备份失败，已取消彻底删除', err)
     }
     if (!purgeTrash(db, trashId)) throw notFound('回收站项目')
+    logEvent('info', 'trash.purged', {
+      trashId,
+      name: trash.name,
+      path: trash.path,
+      deletedAt: trash.deletedAt,
+    })
     return { removed: trashId }
   })
 
@@ -246,6 +271,7 @@ export const dataRoutes = (db: DB, options: DataRoutesOptions): FastifyPluginAsy
   /* ------------------------------------------------------------------ 导出 */
 
   fastify.post('/data/export', async (req) => {
+    const startedAt = Date.now()
     const { format } = parse(exportBodySchema, req.body ?? {})
     const exportedAt = new Date().toISOString()
     const fingerprint = schemaFingerprint()
@@ -274,8 +300,7 @@ export const dataRoutes = (db: DB, options: DataRoutesOptions): FastifyPluginAsy
     const ext = format === 'json' ? 'json' : 'md'
     const base = `git-nest-export-${fileStamp(new Date(exportedAt))}`
     const file = writeUniqueFile(dir, base, ext, content)
-
-    return {
+    const response = {
       format,
       path: file,
       dir,
@@ -286,11 +311,23 @@ export const dataRoutes = (db: DB, options: DataRoutesOptions): FastifyPluginAsy
       exportedAt,
       schemaFingerprint: fingerprint,
     }
+    // 导出成功留痕：记格式/文件名/大小/条数；记录正文与文件内容绝不进日志
+    logEvent('info', 'data.exported', {
+      format,
+      file: path.basename(file),
+      dir,
+      bytes: response.bytes,
+      counts: { projects: projects.length, categories: categories.length, tags: tags.length },
+      exportedAt,
+      durationMs: Date.now() - startedAt,
+    })
+    return response
   })
 
   /* ------------------------------------------------------------------ 导入 */
 
   fastify.post('/data/import', { bodyLimit: IMPORT_BODY_LIMIT }, async (req) => {
+    const startedAt = Date.now()
     const { data } = parse(importBodySchema, req.body ?? {})
     /*
       校验通过后、落库之前先整库快照：导入是「只合并不覆盖」的批量写，但仍是影响面
@@ -305,6 +342,16 @@ export const dataRoutes = (db: DB, options: DataRoutesOptions): FastifyPluginAsy
     const result = importData(db, data)
     // 导入会带回新项目（可能包含刚被移出清单的路径）：缓存按路径存，清掉重算。
     clearStatusCache()
+    logEvent('info', 'data.imported', {
+      format: EXPORT_FORMAT,
+      version: EXPORT_VERSION,
+      created: result.projectsCreated,
+      skipped: result.projectsSkipped,
+      categoriesCreated: result.categoriesCreated,
+      tagsCreated: result.tagsCreated,
+      total: data.projects.length,
+      durationMs: Date.now() - startedAt,
+    })
     return result
   })
 
@@ -337,6 +384,68 @@ export const dataRoutes = (db: DB, options: DataRoutesOptions): FastifyPluginAsy
     // 目录非 null 时正常不会走到这里；真返回 null（目录配置在解析层被当成无效）也按不可用回。
     if (backup === null) throw backupUnavailable()
     return { backup }
+  })
+
+  /* ------------------------------------------------------------ 日志与诊断 */
+
+  /**
+   * 日志信息：目录在哪、当前/归档文件各多大、壳日志路径、诊断目录、上限。
+   * 前端「设置 → 数据」用它显示打开日志目录与文件列表；内存库/未启用时如实返回 null。
+   */
+  fastify.get('/data/logs', async () => {
+    const info = getLogInfo()
+    return {
+      dir: info.dir,
+      appLog: info.appLog,
+      shellLog: info.shellLog,
+      diagnosticsDir:
+        options.diagnosticsDir === null ? null : path.resolve(options.diagnosticsDir),
+      files: info.files,
+      limits: info.limits,
+    }
+  })
+
+  const diagnosticsBodySchema = z.object({
+    /** 用户写的一句现象；也进诊断包的 `note`（最终统一脱敏） */
+    note: z.string().max(1000, '说明最多 1000 字').optional(),
+  })
+
+  /**
+   * 一键导出诊断包。成功返回 `{path, dir, bytes, generatedAt}`；没有可用目录 409；
+   * 生成/写入失败 500 `diagnostics_failed`（带准确原因，不假装成功）。
+   */
+  fastify.post('/data/diagnostics', async (req) => {
+    const { note } = parse(diagnosticsBodySchema, req.body ?? {})
+    if (options.diagnosticsDir === null || options.diagnosticsDir.trim() === '') {
+      throw new HttpError(409, 'diagnostics_unavailable', '当前没有可用的诊断目录')
+    }
+    const startedAt = Date.now()
+    let result: DiagnosticsResult
+    try {
+      result = writeDiagnosticsPack(db, {
+        paths: {
+          dbFile: db.name,
+          logDir: options.logDir,
+          backupsDir: options.backupsDir,
+          exportsDir: options.exportsDir,
+          diagnosticsDir: options.diagnosticsDir,
+        },
+        ...(note === undefined ? {} : { note }),
+      })
+    } catch (err) {
+      // 任何失败都翻成明确的 diagnostics_failed；错误处理器还会再记一条 http.error
+      const detail = err instanceof Error ? err.message : String(err)
+      throw new HttpError(500, 'diagnostics_failed', `导出诊断包失败：${detail}`)
+    }
+    logEvent('info', 'diagnostics.exported', {
+      file: path.basename(result.path),
+      dir: result.dir,
+      bytes: result.bytes,
+      generatedAt: result.generatedAt,
+      durationMs: Date.now() - startedAt,
+      noteChars: (note ?? '').trim().length,
+    })
+    return result
   })
 
   /* ------------------------------------------------------------ schema 状态 */
@@ -373,14 +482,17 @@ function backupFailed(action: string, err: unknown): HttpError {
 }
 
 /**
- * 读回收站条目的 `deletedAt`（判断 pre-purge 备份能否复用）；不存在返回 `null`。
- * 只查一列，不把整个列表读出来——404 判断也不该做任何备份动作。
+ * 读回收站条目的最小信息（`deletedAt` 判 pre-purge 备份能否复用；name/path 进日志）。
+ * 只查需要的三列，不把整个列表读出来——404 判断也不该做任何备份动作。
  */
-function readTrashDeletedAt(db: DB, trashId: number): string | null {
-  const row = db.prepare('SELECT deleted_at FROM project_trash WHERE id = ?').get(trashId) as
-    | { deleted_at: string }
-    | undefined
-  return row?.deleted_at ?? null
+function readTrashRow(
+  db: DB,
+  trashId: number,
+): { name: string; path: string; deletedAt: string } | null {
+  const row = db
+    .prepare('SELECT name, path, deleted_at FROM project_trash WHERE id = ?')
+    .get(trashId) as { name: string; path: string; deleted_at: string } | undefined
+  return row === undefined ? null : { name: row.name, path: row.path, deletedAt: row.deleted_at }
 }
 
 /* ====================================================================== 导出 */

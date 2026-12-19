@@ -1,4 +1,5 @@
 import type { DB } from '../db/index.ts'
+import { describeError, logEvent } from './app-log.ts'
 import { readSettings } from './settings.ts'
 import { syncRepo } from './sync.ts'
 import { startActivity } from './activity.ts'
@@ -128,6 +129,7 @@ export function isAutoFetchRunning(): boolean {
 async function doAutoFetch(db: DB): Promise<AutoFetchSummary> {
   // 新一轮：清掉上一轮留下的取消标记（取消只对当时那一轮生效）
   cancelRequested = false
+  const startedAt = Date.now()
   const { concurrency } = readSettings(db)
   /*
     ## 自动检查的范围（第 2 批拍板）
@@ -158,6 +160,7 @@ async function doAutoFetch(db: DB): Promise<AutoFetchSummary> {
 
   const targets = rows
   summary.projects = targets.length
+  logEvent('info', 'auto-fetch.round_started', { projects: targets.length })
 
   /*
     自动检查也是「关窗时还要等它收尾」的活动之一：注册一条，done 随每个仓库完成推进。
@@ -171,6 +174,7 @@ async function doAutoFetch(db: DB): Promise<AutoFetchSummary> {
     done: 0,
   })
 
+  let roundFailed = false
   try {
     /*
       **有界 worker 池**，不是 Promise.all 一次把全部目标交给 scheduler。
@@ -220,10 +224,37 @@ async function doAutoFetch(db: DB): Promise<AutoFetchSummary> {
 
     lastRun = summary
     return summary
+  } catch (err) {
+    roundFailed = true
+    logEvent('error', 'auto-fetch.round_failed', {
+      projects: targets.length,
+      error: describeError(err),
+      durationMs: Date.now() - startedAt,
+    })
+    throw err
   } finally {
     // 正常结束、取消、异常都要注销：否则活动视图会永远多一条「自动检查」，
     // 关停时的 waitForIdle 只能白等到超时
     activity.finish()
+    /*
+      一轮结束的汇总：正常/被取消都记（`round_finished` 是时间线的主锚点，info 级），
+      被取消时额外记 `auto-fetch.cancelled` 并带上已处理数；`round_failed` 已经单独记过
+      错误，就不再补一条容易误导的「完成」。
+    */
+    if (cancelRequested) {
+      logEvent('info', 'auto-fetch.cancelled', {
+        projects: targets.length,
+        processed: summary.checked + summary.skipped + summary.failed,
+        durationMs: Date.now() - startedAt,
+      })
+    }
+    if (!roundFailed) {
+      logEvent('info', 'auto-fetch.round_finished', {
+        summary,
+        durationMs: Date.now() - startedAt,
+        cancelled: cancelRequested,
+      })
+    }
   }
 }
 

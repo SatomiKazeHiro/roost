@@ -178,7 +178,7 @@ function stateOfPullResult(result: PullResult): UpdateState {
 /**
  * 单个任务项 → 更新状态。
  *
- * 规则（与 docs/BUSINESS-REVIEW.md §3.2 对齐）：
+ * 规则（与 docs/REVIEW.md §2 P0-0 对齐）：
  * - `pending` / `running` → `updating`；
  * - `cancelled`（任务被取消时还没轮到它）→ `cancelled`，不是失败也不是成功；
  * - 任务项 `failed`（抛异常，没有 PullResult）→ `failed`，原因是 `item.error`；

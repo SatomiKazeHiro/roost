@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { DB } from '../db/index.ts'
+import { describeError, logEvent } from './app-log.ts'
 
 /**
  * 轻量版数据库备份（第 3 批补做）。**范围有意收窄**：
@@ -135,11 +136,43 @@ export function resolveBackupsDir(dbFile: string, explicit?: string | null): str
  * 同步执行（better-sqlite3 的调用都是同步的），调用期间不会与别的请求交错。
  */
 export function createBackup(db: DB, options: CreateBackupOptions): BackupInfo | null {
+  const startedAt = Date.now()
   const dir = resolveBackupsDir(db.name, options.dir)
   if (dir === null) return null
-
   const label = BACKUP_REASON_LABEL[options.reason]
   const dirAbs = path.resolve(dir)
+  try {
+    const info = createBackupAt(db, options, dirAbs)
+    /*
+      每次备份（手动 / 迁移前 / 导入前 / 清空回收站前）成功都要能查到：记原因、文件名、
+      大小、耗时与目录。迁移前那份发生在 `buildApp` 配置日志之前，会先暂存在
+      app-log 的 pending 里，首次配置时补写（见 `configureAppLog`）。
+    */
+    logEvent('info', 'backup.created', {
+      reason: options.reason,
+      label,
+      name: info.name,
+      size: info.size,
+      durationMs: Date.now() - startedAt,
+      dir: dirAbs,
+    })
+    return info
+  } catch (err) {
+    // 备份失败必须留痕（error 级）：用户看到的 500 / 启动失败要能对回日志
+    logEvent('error', 'backup.failed', {
+      reason: options.reason,
+      label,
+      dir: dirAbs,
+      durationMs: Date.now() - startedAt,
+      error: describeError(err),
+    })
+    throw err
+  }
+}
+
+/** 真正干活的部分：目录已解析为非空绝对路径。任何失败抛 `BackupError`（由外层记录并原样抛出）。 */
+function createBackupAt(db: DB, options: CreateBackupOptions, dirAbs: string): BackupInfo {
+  const label = BACKUP_REASON_LABEL[options.reason]
   try {
     fs.mkdirSync(dirAbs, { recursive: true })
   } catch (err) {

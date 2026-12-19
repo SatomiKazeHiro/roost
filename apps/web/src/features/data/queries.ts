@@ -1,5 +1,5 @@
 /**
- * 数据这个域的读写：回收站、导出 / 导入、数据库备份、数据库结构指纹。
+ * 数据这个域的读写：回收站、导出 / 导入、数据库备份、日志与诊断包、数据库结构指纹。
  *
  * 服务端契约（第 3 批，接口形状以这里为准）：
  * - `GET /api/trash` → `{ items: TrashItem[] }`（`deletedAt` 降序）
@@ -9,6 +9,8 @@
  * - `POST /api/data/import` → 导入摘要
  * - `GET /api/data/backups` → `{ dir, items, retention }`（备份新→旧）
  * - `POST /api/data/backup` → `{ backup }`；无可用目录 409、备份失败 500
+ * - `GET /api/data/logs` → `{ dir, appLog, shellLog, diagnosticsDir, files, limits }`
+ * - `POST /api/data/diagnostics` → `{ path, dir, bytes, generatedAt }`；无目录 409、失败 500
  * - `GET /api/schema` → 指纹与迁移状态
  *
  * **为什么键放在这个文件、而不是 `lib/queryKeys.ts`**：回收站与 schema 这两族
@@ -103,6 +105,47 @@ export interface BackupsInfo {
   retention: Record<string, number>
 }
 
+/** 日志文件列表里的一条（`GET /api/data/logs` 的 `files[]`；服务端已按 mtime 新→旧列好）。 */
+export interface LogFileInfo {
+  name: string
+  /** 字节数 */
+  size: number
+  /** ISO 时间；来自文件 mtime */
+  updatedAt: string
+}
+
+/**
+ * 日志的有界轮转策略（服务端事实，界面只照它说，不写死数字）。
+ * `maxBytes` 是单份日志的大小上限，`keepFiles` 是保留的份数；超出由服务端自动裁剪。
+ */
+export interface LogsLimits {
+  maxBytes: number
+  keepFiles: number
+}
+
+/**
+ * 日志与诊断包的现状。
+ *
+ * `dir === null` 是**正常状态**而不是错误：当前数据目录不可用（测试 / 内存库）时，
+ * 服务端没有可写日志的位置；界面要如实说明，不能显示成「还没有日志」或假装成功。
+ */
+export interface LogsInfo {
+  dir: string | null
+  appLog: string | null
+  shellLog: string | null
+  diagnosticsDir: string | null
+  files: LogFileInfo[]
+  limits: LogsLimits
+}
+
+/** 一次诊断包导出的结果。`path` 是完整文件路径，`dir` 是它所在目录（给「打开目录」用）。 */
+export interface DiagnosticsResult {
+  path: string
+  dir: string
+  bytes: number
+  generatedAt: string
+}
+
 export interface SchemaInfo {
   ok: boolean
   fingerprint: string
@@ -116,6 +159,8 @@ export const dataKeys = {
   trash: ['trash'] as const,
   /** 数据库备份列表与备份目录；设置 → 数据里的「数据库备份」区块读它 */
   backups: ['backups'] as const,
+  /** 日志目录、文件列表与诊断包目录；设置 → 数据里的「排查与日志」区块读它 */
+  logs: ['logs'] as const,
   /** 数据库结构指纹；设置 → 数据读它 */
   schema: ['schema'] as const,
 }
@@ -156,6 +201,43 @@ export function useBackups() {
     queryKey: dataKeys.backups,
     queryFn: () => api.get<BackupsInfo>('/data/backups'),
     staleTime: 0,
+  })
+}
+
+/**
+ * 日志与诊断包的现状（日志目录、文件列表、轮转上限、诊断包目录）。
+ *
+ * 和备份列表同一个理由：设置的数据组只在打开设置时挂载，所以 `enabled` 用默认 true；
+ * `staleTime: 0` 是因为服务端随时可能在写日志 / 轮转，不能拿一份旧缓存说「还没有日志」。
+ */
+export function useLogsInfo() {
+  return useQuery({
+    queryKey: dataKeys.logs,
+    queryFn: () => api.get<LogsInfo>('/data/logs'),
+    staleTime: 0,
+  })
+}
+
+/**
+ * 导出诊断包。`note` 是可选的用户现象描述（服务端上限 1000 字，界面先校验）。
+ *
+ * 成功后失效日志 / 诊断包信息：服务端导出时会往 `app.log` 记一条
+ * `diagnostics.exported`（文件大小 / 更新时间会变，也可能触发轮转），诊断包目录也归
+ * 这一块展示，所以顺手刷新一次。失败（409 没有可用目录 / 500 生成失败）**不在这里
+ * 吞掉**，服务端的 message 由区块显示在界面上。
+ *
+ * 说明为空（或只有空白）时不发 `note` 字段：契约里它是可选的，空串没有信息量。
+ */
+export function useCreateDiagnostics() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (note: string) => {
+      const trimmed = note.trim()
+      return api.post<DiagnosticsResult>('/data/diagnostics', trimmed ? { note: trimmed } : {})
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: dataKeys.logs })
+    },
   })
 }
 

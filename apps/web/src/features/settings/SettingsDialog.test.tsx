@@ -65,6 +65,7 @@ beforeEach(() => {
     http.get('/api/trash', () => HttpResponse.json({ items: [] })),
     http.get('/api/schema', () => HttpResponse.json(schema)),
     // 轻量备份：`GET /api/data/backups` 由 test/mocks/server.ts 的默认 handler 兜底
+    // 排查与日志：`GET /api/data/logs` / `POST /api/data/diagnostics` 同样由默认 handler 兜底
   )
 })
 
@@ -307,9 +308,10 @@ describe('现在跑一轮', () => {
 })
 
 /**
- * 第 3 批的「数据」组挂在设置里。细节（导出/导入/回收站/指纹）由
- * `DataSection.test.tsx` 盯住；这里只钉「它确实被挂进了设置弹窗」以及
- * 回收站入口打开的是全局 store 状态（弹窗本身由 App 唯一挂载）。
+ * 第 3 批的「数据」组挂在设置里。细节（导出/导入/回收站/指纹/排查与日志）由
+ * `DataSection.test.tsx` 与 `LogsBlock.test.tsx` 盯住；这里只钉「它确实被挂进了
+ * 设置弹窗」、「排查与日志也在」，以及回收站入口打开的是全局 store 状态（弹窗本身
+ * 由 App 唯一挂载）。
  */
 describe('数据组', () => {
   it('设置关着时不请求备份列表（数据组挂载才读）', async () => {
@@ -347,6 +349,11 @@ describe('数据组', () => {
     expect(await screen.findByText('还没有数据库备份')).toBeTruthy()
     // 结构指纹：截短显示、title 带全量
     expect(await screen.findByTitle(schema.fingerprint)).toBeTruthy()
+    // 排查与日志：日志目录 / 空态 / 导出诊断包都在（默认 handler 兜底）
+    expect(screen.getByRole('heading', { name: '排查与日志' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '导出诊断包' })).toBeTruthy()
+    expect(await screen.findByTestId('logs-empty')).toBeTruthy()
+    expect(screen.getByText('D:/data/git-nest/logs')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: /回收站/ }))
     expect(useUiStore.getState().trashOpen).toBe(true)

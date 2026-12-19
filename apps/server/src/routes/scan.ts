@@ -3,6 +3,7 @@ import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
 import { MAX_SCAN_RESULTS, tagNameSchema } from '@git-nest/core'
 import type { DB } from '../db/index.ts'
+import { logEvent } from '../lib/app-log.ts'
 import { badRequest, conflict } from '../lib/errors.ts'
 import { getRemoteUrl, scan } from '../lib/git.ts'
 import { dirExists, toAbsolutePath } from '../lib/paths.ts'
@@ -57,7 +58,21 @@ export const scanRoutes = (db: DB): FastifyPluginAsync => async (fastify) => {
     const abs = toAbsolutePath(dir)
     if (!dirExists(abs)) throw badRequest(`目录不存在：${abs}`)
 
-    if (remember) rememberScanDir(db, abs)
+    if (remember && rememberScanDir(db, abs)) {
+      // 顺手记进「常用扫描目录」也是一次设置写操作：单独留一条，别让它藏在 scan 里
+      logEvent('info', 'settings.updated', {
+        keys: ['scanDirs'],
+        via: 'scan',
+        scanDirsCount: readSettings(db).scanDirs.length,
+      })
+    }
+    const startedAt = Date.now()
+    const maxDepth = depth ?? 1
+    logEvent('info', 'scan.started', {
+      dir: abs,
+      depth: maxDepth,
+      remember: remember === true,
+    })
 
     const tracked = trackedProjects(db)
     // 走 lib/git.ts 的 scan()：它会把 server 的 scheduler 与设置里的超时一起传下去，
@@ -69,11 +84,18 @@ export const scanRoutes = (db: DB): FastifyPluginAsync => async (fastify) => {
     const activity = startActivity({ kind: 'scan', label: '扫描目录' })
     try {
       const result = await scan(abs, {
-        maxDepth: depth ?? 1,
+        maxDepth,
         maxResults: MAX_SCAN_RESULTS,
         trackedPaths: tracked.keys(),
       })
 
+      logEvent('info', 'scan.finished', {
+        dir: result.dir,
+        candidates: result.candidates,
+        found: result.found.length,
+        truncated: result.truncated,
+        ms: Date.now() - startedAt,
+      })
       return {
         dir: result.dir,
         // 上限信息一起报出去：界面要说清「只列了前 N 个」（悄悄截断等于说假话）
@@ -175,6 +197,12 @@ export const scanRoutes = (db: DB): FastifyPluginAsync => async (fastify) => {
       throw err
     }
 
+    logEvent('info', 'project.imported', {
+      created: created.length,
+      skipped: skipped.length,
+      category: cat,
+      tagCount: tagNames?.length ?? 0,
+    })
     return { created, skipped }
   })
 }
@@ -199,8 +227,10 @@ function trackedProjects(db: DB): Map<string, Tracked> {
   return new Map(rows.map((r) => [r.path.toLowerCase(), r]))
 }
 
-function rememberScanDir(db: DB, dir: string): void {
+/** 把目录记进「常用扫描目录」；返回是否真的新增了一条（重复的不算写操作）。 */
+function rememberScanDir(db: DB, dir: string): boolean {
   const { scanDirs } = readSettings(db)
-  if (scanDirs.some((d) => d.toLowerCase() === dir.toLowerCase())) return
+  if (scanDirs.some((d) => d.toLowerCase() === dir.toLowerCase())) return false
   writeSettings(db, { scanDirs: [...scanDirs, dir].slice(-50) })
+  return true
 }

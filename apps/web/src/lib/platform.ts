@@ -34,6 +34,8 @@
  *    旧壳没有它时返回 `null`，让自绘关闭按钮仍能工作；见该函数说明。）
  */
 
+import { clientLog } from './clientLog'
+
 /** 哪一项能力。错误里带着它，界面才知道该说哪句话。 */
 export type PlatformCapability = 'window-controls' | 'native-folder-picker' | 'open-external' | 'open-directory'
 
@@ -216,7 +218,11 @@ export async function onWindowCloseRequested(
     return () => {}
   } catch (cause) {
     // 不抛：注册监听失败的最坏结果是 Alt+F4 不经过确认；不能因此让标题栏/界面崩溃
-    console.warn('[platform] 监听原生关窗事件失败，Alt+F4 不会经过关窗保护：', cause)
+    // 同时留一条客户端日志：旧壳少了 capability 时，这条就是诊断包里唯一的线索
+    const detail = cause instanceof Error ? cause.message : String(cause)
+    const message = `监听原生关窗事件失败，Alt+F4 不会经过关窗保护：${detail}`
+    console.warn(`[platform] ${message}`, cause)
+    clientLog('warn', 'close.native_listen_failed', message, { cause: detail })
     return null
   }
 }

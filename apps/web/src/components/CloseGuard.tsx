@@ -4,6 +4,7 @@ import { AlertTriangle, Power } from 'lucide-react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { api } from '@/lib/api'
 import { isCloseAllowed, registerCloseGuard, requestAppClose } from '@/lib/appClose'
+import { clientLog } from '@/lib/clientLog'
 import { onWindowCloseRequested } from '@/lib/platform'
 
 /**
@@ -15,7 +16,7 @@ import { onWindowCloseRequested } from '@/lib/platform'
  * - 原生关窗（Alt+F4 / 任务栏右键 / 系统菜单）→ 这里用 `onWindowCloseRequested`
  *   先 `preventDefault()` 拦下，再调同一个 `requestAppClose()`。
  *
- * 对应的产品约定：`docs/DESIGN.md` §13.4、`docs/BUSINESS-REVIEW.md` §4.7 / §11 第 5 条。
+ * 对应的产品约定：`docs/DESIGN.md` §13.4、`docs/REVIEW.md` §1。
  * 这一层只管「关窗时怎么办」；窗口控件的判定在 `lib/platform.ts`，守卫去重与放行在
  * `lib/appClose.ts`。
  *
@@ -184,8 +185,20 @@ export interface WaitForServiceStopOptions {
 }
 
 /**
+ * 等停超时：控制台与客户端日志各留一条，然后照常放行。
+ *
+ * 超时说明服务端可能卡在收尾 / 取消任务上，是诊断包里最有价值的一条线索之一；但它
+ * **不是失败**——用户点关闭的诉求是离开，不能把人困在窗口里（见文件头）。
+ */
+function reportStopTimeout(timeoutMs: number): void {
+  const message = `等待服务停止超时（${timeoutMs}ms），仍继续关闭窗口`
+  console.warn(`[CloseGuard] ${message}`)
+  clientLog('warn', 'close.wait_timeout', message, { timeoutMs })
+}
+
+/**
  * 轮询健康检查，等服务端停下来。返回 `'stopped'` 或 `'timeout'`——**两者都允许关窗**，
- * 区别只在于要不要打一条超时日志。
+ * 区别只在于 timeout 时要不要打一条超时日志（控制台 + 客户端上报）。
  */
 export async function waitForServiceStop({
   timeoutMs,
@@ -195,13 +208,19 @@ export async function waitForServiceStop({
   const deadline = Date.now() + timeoutMs
   for (;;) {
     const remaining = deadline - Date.now()
-    if (remaining <= 0) return 'timeout'
+    if (remaining <= 0) {
+      reportStopTimeout(timeoutMs)
+      return 'timeout'
+    }
     // 先等一个间隔再查：POST /shutdown 是 202 立即返回的，服务端此刻多半还健康；
     // 立刻查只会把「刚开始收尾」误判成「已停」。
     await sleep(Math.min(pollIntervalMs, remaining))
     const left = deadline - Date.now()
     // 到点了就不再发新的健康检查：宁可走「超时放行」，也不把等待上限拖过去。
-    if (left <= 0) return 'timeout'
+    if (left <= 0) {
+      reportStopTimeout(timeoutMs)
+      return 'timeout'
+    }
     if (await serviceHealthy(left)) continue
     // 健康检查失败 = HTTP 监听已关/正在关；再垫一小段让 DB 收尾完（见文件头）。
     if (settleMs > 0) await sleep(settleMs)
@@ -223,21 +242,20 @@ async function requestShutdown(cancelTasks: boolean): Promise<boolean> {
       不能假装服务端已经进入优雅关闭：这里返回 false，调用方立刻放行关窗、不再等健康检查。
       服务不可达（或老服务没有这个接口）时，Rust 的 ExitRequested 会 kill sidecar 兜底。
     */
-    console.warn(
-      `[CloseGuard] 请求服务端关停失败（cancelTasks=${String(cancelTasks)}），直接关闭窗口：`,
-      cause,
-    )
+    const detail = cause instanceof Error ? cause.message : String(cause)
+    const message = `请求服务端关停失败（cancelTasks=${String(cancelTasks)}），直接关闭窗口：${detail}`
+    console.warn(`[CloseGuard] ${message}`, cause)
+    // 服务端关停失败但窗口仍会关闭：这条必须进日志，否则用户只看到窗口一闪而过
+    clientLog('error', 'close.shutdown_failed', message, { cancelTasks, cause: detail })
     return false
   }
 }
 
 async function shutdownAndWait(cancelTasks: boolean, timeoutMs: number): Promise<void> {
   if (!(await requestShutdown(cancelTasks))) return
-  const state = await waitForServiceStop({ timeoutMs })
-  if (state === 'timeout') {
-    // 超时也放行：不能把用户困在窗口里；Rust 退出时仍会终止 sidecar。
-    console.warn(`[CloseGuard] 等待服务停止超时（${timeoutMs}ms），仍继续关闭窗口`)
-  }
+  // 超时也放行：不能把用户困在窗口里；Rust 退出时仍会终止 sidecar。
+  // 超时日志与客户端上报由 waitForServiceStop 负责（它才是判断 timeout 的地方）。
+  await waitForServiceStop({ timeoutMs })
 }
 
 export function CloseGuard() {

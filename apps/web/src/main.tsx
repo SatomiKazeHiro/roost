@@ -3,8 +3,17 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { App } from './App'
+import { waitForApiReady } from './lib/api'
+import { installGlobalErrorLogging } from './lib/clientLog'
 import { notifyAppMounted } from './lib/platform'
 import './index.css'
+
+/*
+  在渲染之前挂上全局错误监听：渲染期 / 事件里的未捕获异常（没被 ErrorBoundary 接住的）
+  会连同 ErrorBoundary / API 失败 / 关窗失败一起写进服务端日志，导出诊断包时一起带上。
+  幂等；只在入口调这一次。`pagehide` / `visibilitychange` 的队列刷新也由它一并挂上。
+*/
+installGlobalErrorLogging()
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -28,17 +37,25 @@ const queryClient = new QueryClient({
   },
 })
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
-    </QueryClientProvider>
-  </StrictMode>,
-)
+/*
+  先等后端就绪再挂载：桌面壳里窗口与 sidecar 并行启动，直接挂载会让首屏请求
+  偶尔赶在 Node listen 之前失败一次（界面闪错 + 日志里一条假的 api.network）。
+  等不到也照常挂载（`waitForApiReady` 有超时），让真实错误照常显示与上报。
+*/
+void (async () => {
+  await waitForApiReady()
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </QueryClientProvider>
+    </StrictMode>,
+  )
 
-// 启动壳（index.html）已经先报过一次；这一次是 React 挂载后的兜底。
-// 壳的看门狗收不到任何一声才会把系统标题栏还回来（页面没起来时窗口没有关闭按钮）。
-// 浏览器环境里它是静默 no-op。
-notifyAppMounted()
+  // 启动壳（index.html）已经先报过一次；这一次是 React 挂载后的兜底。
+  // 壳的看门狗收不到任何一声才会把系统标题栏还回来（页面没起来时窗口没有关闭按钮）。
+  // 浏览器环境里它是静默 no-op。
+  notifyAppMounted()
+})()

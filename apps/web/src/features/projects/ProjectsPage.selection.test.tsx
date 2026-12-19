@@ -16,7 +16,7 @@ import { useUiStore } from '@/store/ui'
 import { ProjectsPage } from './ProjectsPage'
 
 /**
- * 清单页的**批量选择与顶部检查更新**（docs/BUSINESS-REVIEW.md §4.1 的「更高效的模型」）。
+ * 清单页的**批量选择与顶部检查更新**（docs/REVIEW.md §2 第 2 批）。
  *
  * 这组用例钉的是「100 个可更新仓库不必逐行点」背后的几条硬契约：
  * 1. 表头全选只作用于**当前筛选里可更新的仓库**（三态、不碰筛选外的选择）；

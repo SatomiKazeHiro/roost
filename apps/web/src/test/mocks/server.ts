@@ -37,6 +37,37 @@ export const handlers = [
       retention: { manual: 10, 'pre-migration': 5, 'pre-import': 5, 'pre-purge': 3 },
     }),
   ),
+  /*
+    排查与日志：设置 →「数据」组一挂载就会读日志目录（`GET /api/data/logs`），
+    导出诊断包（`POST /api/data/diagnostics`）也归这一块。这里给一条有目录、暂无
+    日志文件的默认兜底；要具体文件、读失败、`dir: null` 或导出成功 / 失败的用例
+    自己 `server.use` 覆盖。
+  */
+  http.get('/api/data/logs', () =>
+    HttpResponse.json({
+      dir: 'D:/data/git-nest/logs',
+      appLog: 'D:/data/git-nest/logs/app.log',
+      shellLog: 'D:/data/git-nest/logs/git-nest.log',
+      diagnosticsDir: 'D:/data/git-nest/diagnostics',
+      files: [],
+      // 与服务端默认一致：单文件 2,000,000 字节、保留 5 份（界面读响应里的 limits，不写死）
+      limits: { maxBytes: 2_000_000, keepFiles: 5 },
+    }),
+  ),
+  http.post('/api/data/diagnostics', () =>
+    HttpResponse.json({
+      path: 'D:/data/git-nest/diagnostics/git-nest-diag-20261219-120000.json',
+      dir: 'D:/data/git-nest/diagnostics',
+      bytes: 16_384,
+      generatedAt: '2026-12-19T12:00:00.000Z',
+    }),
+  ),
+  /*
+    客户端错误上报：前端任何 API 网络 / 5xx 失败、渲染错误、关窗失败都会在短延迟后
+    `POST /api/client-log`。默认回 `{ok:true}` 只为了**不打断**那些专门测试失败路径
+    的用例——不能因为「上报接口没 mock」让原本的失败路径变成 unhandled 错误。
+  */
+  http.post('/api/client-log', () => HttpResponse.json({ ok: true })),
 ]
 
 export const server = setupServer(...handlers)

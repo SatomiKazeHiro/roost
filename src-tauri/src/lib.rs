@@ -409,7 +409,7 @@ fn spawn_sidecar(
 /// （`target/release/binaries/node-resources/…`，恰好和期望的形状只差一层），
 /// 而「装出来长什么样」要看打包器生成的清单：
 /// `src-tauri/target/release/wix/x64/main.wxs`（Windows）里有权威的目录嵌套。
-/// **以后验资源落点，读那份清单，别靠推断。**（详见 `SIDECAR.md`）
+/// **以后验资源落点，读那份清单，别靠推断。**（详见 `src-tauri/README.md`）
 fn launcher_path(app: &tauri::AppHandle) -> Option<PathBuf> {
     let path = app
         .path()
@@ -735,10 +735,13 @@ pub fn run() {
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Info)
-                // 默认上限只有 40KB：sidecar 的 stdout/stderr 全量转发进来，一次
-                // fetch 大仓库就能把它冲掉，真出事故时反而看不到前面的线索。
-                // 1MB 对纯文本诊断够深，又不会无限长（默认 KeepOne，只留当前这份）。
-                .max_file_size(1_000_000)
+                // 默认上限只有 40KB、且只留当前一份（KeepOne）：sidecar 的 stdout/stderr
+                // 全量转发进来，一次 fetch 大仓库就能把它冲掉，真出事故时反而看不到前面的
+                // 线索。这里改成 2MB × 当前 + 4 份历史（KeepSome(4)，最多约 10MB），
+                // 既够覆盖几天的使用，又不会无限涨。结构化事件另见服务端 `logs/app.log`
+                // （`apps/server/src/lib/app-log.ts`，同样有界轮转），排查优先看它。
+                .max_file_size(2_000_000)
+                .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepSome(4))
                 .targets([
                     tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stderr),
                     tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Folder {
@@ -761,6 +764,11 @@ pub fn run() {
             let root = root.clone();
             move |app| {
                 let handle = app.handle();
+                log::info!(
+                    "git-nest 壳启动：版本 {}（{}）",
+                    env!("CARGO_PKG_VERSION"),
+                    if cfg!(debug_assertions) { "debug" } else { "release" }
+                );
                 log::info!("数据根：{}", path_for_child(&root));
 
                 // WebView2 的用户数据目录指到数据根下（必须在建窗之前）。
@@ -771,18 +779,22 @@ pub fn run() {
                 let mounted = Arc::new(AtomicBool::new(false));
                 app.manage(AppMounted(mounted.clone()));
 
-                // 第二步：建窗口（它负责把 API 基地址注入页面）。
+                // 第二步：**先拉服务**（release 形态），再建窗口。数据库落在数据根里。
+                // 顺序很重要：建窗/WebView2 初始化要几百毫秒，而前端首屏挂载完立刻发
+                // `/api/projects`；以前先建窗再拉 sidecar，首屏请求会赶在 Node listen
+                // 之前失败一次（前端重试才成功，但日志里会留下一条假的「连不上后端」）。
+                // 先起 Node 与建窗并行，把这段空窗压到最小。
+                let child = spawn_api_server(handle, &root);
+                // 谁拉的谁负责收：把子进程句柄放进状态，退出时统一杀（见下面 RunEvent）。
+                // 不这么做的话窗口关了 Node 还在跑，下次启动就是 EADDRINUSE。
+                app.manage(ApiServer(Mutex::new(child)));
+
+                // 第三步：建窗口（它负责把 API 基地址注入页面）。
                 let window = create_main_window(handle)?;
                 let _ = window.set_focus();
 
                 // 页面没起来时把系统标题栏还回来（不然窗口没有关闭按钮）。
                 watch_title_bar(window.clone(), mounted);
-
-                // 第三步：拉服务（release 形态）。数据库落在数据根里。
-                let child = spawn_api_server(handle, &root);
-                // 谁拉的谁负责收：把子进程句柄放进状态，退出时统一杀（见下面 RunEvent）。
-                // 不这么做的话窗口关了 Node 还在跑，下次启动就是 EADDRINUSE。
-                app.manage(ApiServer(Mutex::new(child)));
                 Ok(())
             }
         })

@@ -23,6 +23,8 @@ import { DataSection } from './DataSection'
  * 5. 数据库备份：说明整库快照 / 自动触发点 / 保留策略 / 恢复步骤（不做应用内一键恢复），
  *    手动备份成功与失败（409/500）都如实显示；列表含 label / 文件名 / 大小 / 相对时间，
  *    备份目录可打开；读取失败可重试；`dir === null` 时说明不可用并禁用按钮。
+ * 6. 排查与日志：挂在数据组最底部（不打断上面的顺序），日志目录 / 空态 / 打开目录 /
+ *    导出诊断包在数据组里也能正常跑通（细节由 `LogsBlock.test.tsx` 覆盖）。
  */
 
 const fingerprint = '0123456789abcdef'.repeat(4)
@@ -743,5 +745,67 @@ describe('回收站入口', () => {
     expect(button.textContent).toBe('回收站')
     fireEvent.click(button)
     expect(useUiStore.getState().trashOpen).toBe(true)
+  })
+})
+
+/**
+ * 排查与日志挂在数据组最底部：它是排查工具，不该插断导出 / 导入 / 备份 / 回收站 /
+ * 结构指纹的阅读顺序。日志列表与诊断包导出的细节由 `LogsBlock.test.tsx` 盯住；
+ * 这里只钉「确实挂进来了、位置对、默认兜底能跑通」。
+ */
+describe('排查与日志', () => {
+  it('位置：在数据库备份、回收站与结构指纹之后；默认日志目录与空态可用，打开目录交给平台层', async () => {
+    const invoke = vi.fn().mockResolvedValue(undefined)
+    ;(globalThis as { __TAURI__?: unknown }).__TAURI__ = { core: { invoke } }
+
+    renderSection()
+
+    expect(await screen.findByTestId('logs-empty')).toBeTruthy()
+    const logsBlock = screen.getByTestId('logs-block')
+    expect(within(logsBlock).getByRole('heading', { name: '排查与日志' })).toBeTruthy()
+
+    // 位置：备份块、回收站入口、结构指纹行都在它前面
+    const earlier = [
+      screen.getByTestId('backup-block'),
+      screen.getByRole('button', { name: '回收站' }),
+      screen.getByText('数据库结构'),
+    ]
+    for (const node of earlier) {
+      expect(
+        node.compareDocumentPosition(logsBlock) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy()
+    }
+
+    // 默认 mock（test/mocks/server.ts）兜底：有日志目录、暂时没有文件
+    const blockText = logsBlock.textContent ?? ''
+    expect(blockText).toContain('D:/data/git-nest/logs')
+    expect(blockText).toContain('还没有日志文件')
+    // 服务端默认 2,000,000 字节，经 formatBytes（1024 进制）显示为 1.9 MB
+    expect(blockText).toContain('单份最多 1.9 MB')
+    expect(blockText).toContain('保留最近 5 份')
+    expect(within(logsBlock).getByRole('button', { name: '导出诊断包' })).toBeTruthy()
+
+    fireEvent.click(
+      within(logsBlock).getByRole('button', { name: '在文件资源管理器中打开' }),
+    )
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('open_directory', {
+        path: 'D:/data/git-nest/logs',
+      }),
+    )
+  })
+
+  it('默认兜底也能导出诊断包：显示已生成文件名与完整路径', async () => {
+    renderSection()
+    expect(await screen.findByTestId('logs-empty')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '导出诊断包' }))
+
+    const result = await screen.findByTestId('diagnostics-result')
+    expect(result.textContent).toContain('已生成：')
+    expect(result.textContent).toContain('git-nest-diag-20261219-120000.json')
+    expect(result.textContent).toContain(
+      'D:/data/git-nest/diagnostics/git-nest-diag-20261219-120000.json',
+    )
   })
 })

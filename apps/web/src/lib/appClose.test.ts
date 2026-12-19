@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { http, HttpResponse } from 'msw'
+import { server } from '@/test/mocks/server'
 import { isCloseAllowed, registerCloseGuard, requestAppClose } from './appClose'
+import { flushClientLogs, resetClientLog } from './clientLog'
 
 /**
  * 关窗入口的语义。这里钉的是「不会把用户困在窗口里」与「重复关窗不叠流程」：
@@ -29,9 +32,19 @@ function resetCloseState() {
   registerCloseGuard(async () => false)()
 }
 
-afterEach(() => {
+interface ReportBody {
+  level?: string
+  event?: string
+  message?: string
+  detail?: unknown
+}
+
+afterEach(async () => {
   resetCloseState()
   delete (globalThis as { __TAURI__?: unknown }).__TAURI__
+  // 关窗失败会上报客户端日志：先把这一轮的发完再清掉，避免带进下一个用例
+  await flushClientLogs()
+  resetClientLog()
   vi.restoreAllMocks()
 })
 
@@ -155,6 +168,13 @@ describe('requestAppClose', () => {
 
   it('close 失败：不抛给调用方；下次请求还能重试，且不再重问守卫', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const reports: ReportBody[] = []
+    server.use(
+      http.post('/api/client-log', async ({ request }) => {
+        reports.push((await request.json()) as ReportBody)
+        return HttpResponse.json({ ok: true })
+      }),
+    )
     const close = vi
       .fn()
       .mockRejectedValueOnce(new Error('窗口不存在'))
@@ -166,6 +186,17 @@ describe('requestAppClose', () => {
     await expect(requestAppClose()).resolves.toBeUndefined()
     expect(error).toHaveBeenCalled()
     expect(close).toHaveBeenCalledTimes(1)
+
+    // 失败只记录、不抛，但要留一条客户端日志（诊断包能看到「关窗失败：窗口不存在」）
+    await flushClientLogs()
+    expect(reports).toContainEqual(
+      expect.objectContaining({
+        level: 'error',
+        event: 'close.window_failed',
+        message: expect.stringContaining('窗口不存在'),
+      }),
+    )
+    expect((reports[0]?.detail as { cause?: string } | undefined)?.cause).toContain('窗口不存在')
 
     await requestAppClose()
     expect(close).toHaveBeenCalledTimes(2)

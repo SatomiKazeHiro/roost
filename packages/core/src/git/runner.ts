@@ -147,6 +147,28 @@ export function clearCommandLog(): void {
 }
 
 /**
+ * 命令观察者：每条命令记进命令日志**之后**回调一次（服务端拿它写排障日志的
+ * `git.command` 事件）。
+ *
+ * 为什么用观察者而不是让 runner 直接依赖服务端日志：
+ * - core 是两端共用的，浏览器安全那一侧不能碰 `node:fs`；日志格式/落盘是 server 的事；
+ * - 观察者可以随时装/卸（`setCommandObserver(null)`），也方便测试。
+ *
+ * **硬约束：观察者绝不能影响 git 结果**。`record` 里调用它时整段 try/catch 吞掉，
+ * 哪怕观察者抛错、写日志磁盘满，`runGit` 仍按真实退出码/输出 resolve。
+ * 回调是同步的：它只应该做「塞进内存队列/环形缓冲」这类极轻的事（服务端默认级别下
+ * 连磁盘都不写）；不要在这里 `await` 任何东西——`record` 没有等待它的语义。
+ */
+export type CommandObserver = (entry: CommandLogEntry) => void
+
+let commandObserver: CommandObserver | null = null
+
+/** 设置（或清掉，传 `null`）命令观察者。后设置的覆盖先设置的。 */
+export function setCommandObserver(observer: CommandObserver | null): void {
+  commandObserver = observer
+}
+
+/**
  * 环形缓冲的裁剪：超出上限就**就地**丢掉最旧的。
  *
  * 抽成纯函数是为了能真的测到它：原来这条性质是靠「起 1010 次真实 git 子进程」
@@ -161,6 +183,17 @@ function record(entry: CommandLogEntry): void {
   commandLog.push(entry)
   // 环形缓冲：只留最近 N 条，长时间跑的服务也不会无限涨
   trimCommandLog(commandLog)
+  /*
+    观察者放在记录之后、且整段吞异常：它只是「顺便告诉别人一声」，
+    不能反过来改变 git 调用的结果，也不能让一次日志故障变成一次 git 失败。
+  */
+  if (commandObserver !== null) {
+    try {
+      commandObserver(entry)
+    } catch {
+      // 故意吞掉：观察者故障不是 git 故障（见 CommandObserver 的注释）
+    }
+  }
 }
 
 export function runGit(args: string[], options: RunOptions): Promise<GitResult> {

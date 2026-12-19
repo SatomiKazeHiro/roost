@@ -72,10 +72,11 @@ export function apiBase(): string {
 /**
  * 拼一个 API 地址。`path` 是 `/api` **之后**的那一段（`/projects`、`/projects/7/logo`…）。
  *
- * **所有** `/api` 拼接都必须经过它，目前的三个调用点：
+ * **所有** `/api` 拼接都必须经过它，目前的四个调用点：
  * - `fetch`（本文件）
  * - `EventSource`（`features/updates/taskStream.ts`）
  * - `<img src>`（`features/projects/ProjectLogo.tsx`）
+ * - 客户端错误上报（`lib/clientLog.ts` 的 `POST /client-log`；本文件把 `apiUrl` 交给它）
  *
  * 各写一份的后果不是报错，而是**悄悄漏掉一处**——而漏掉的那一处只在打包后现形，
  * dev 下永远正常。所以这个函数是这个文件存在的理由。
@@ -84,6 +85,33 @@ export function apiUrl(path: string): string {
   // 归一化成「恰好一个前导斜杠」，免得拼出 `//projects` 或 `api/projects`
   const normalized = path.startsWith('/') ? path : `/${path}`
   return `${apiBase()}/api${normalized}`
+}
+
+/**
+ * 进界面之前等后端就绪。
+ *
+ * 桌面壳建窗与 sidecar 启动是并行的：首屏比 Node 的 listen 早几百毫秒是常态。
+ * 不等的话，第一个 `GET /projects` 会先失败一次、由 React Query 重试才成功——
+ * 界面可能闪一下错误，日志里还会留下一条假的「连不上后端」。这里在挂载 React
+ * 之前用 `/api/health` 轻量轮询；超时（例如 sidecar 真没起来）就照常挂载，让
+ * 正常的错误界面与错误上报去说明问题，不把人永远挡在门外。
+ */
+export async function waitForApiReady(
+  options: { timeoutMs?: number; intervalMs?: number } = {},
+): Promise<boolean> {
+  const timeoutMs = options.timeoutMs ?? 5_000
+  const intervalMs = options.intervalMs ?? 150
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    try {
+      const res = await fetch(apiUrl('/health'), { cache: 'no-store' })
+      if (res.ok) return true
+    } catch {
+      // 还连不上——接着等；这里不触发 api.network 上报（启动竞态不是故障）
+    }
+    if (Date.now() >= deadline) return false
+    await new Promise((resolve) => setTimeout(resolve, intervalMs))
+  }
 }
 
 export class ApiError extends Error {
@@ -97,7 +125,70 @@ export class ApiError extends Error {
   }
 }
 
+/*
+  ============================================================================
+  错误上报：API 失败时把线索送给 `clientLog`（最终写进服务端 `logs/app.log`）。
+  ============================================================================
+
+  为什么这里是**动态** import：`clientLog.ts` 需要 `apiUrl()`（全应用唯一的 `/api`
+  收口，就在本文件），所以它静态依赖本文件；本文件若再静态 import 回去，两个模块
+  在初始化期就形成静态环。动态 import 把这条反向边拆到运行时，`clientLog.ts` 可以
+  在模块顶层定义时安全地拿到已初始化的 `apiUrl`。
+
+  为什么还要在模块加载时预热：常规路径里 `main.tsx` 早就 import 了 `clientLog`，
+  第一次出错时函数已经在手里，上报是**同步入队**的；只有极早期（预取还没完成）才
+  退化成等 import 完成后补报。两条路都不改下面原本要抛的 `ApiError`。
+*/
+type ClientLogger = (level: 'error', event: string, message: string, detail?: unknown) => void
+
+let clientLogger: ClientLogger | null = null
+let clientLoggerLoading: Promise<void> | null = null
+
+function loadClientLogger(): Promise<void> {
+  if (clientLogger) return Promise.resolve()
+  clientLoggerLoading ??= import('./clientLog')
+    .then((module) => {
+      clientLogger = module.clientLog
+    })
+    .catch(() => {
+      // 上报模块加载失败不能拖累 API：清掉在途记录，下一次错误再试
+      clientLoggerLoading = null
+    })
+  return clientLoggerLoading
+}
+
+// 启动即预热（不阻塞任何事）：正常情况下第一次错误发生时它已经就绪
+void loadClientLogger()
+
+/** 尽力上报 API 错误。**任何失败都吞掉**——绝不能让上报替换掉原本要抛的 ApiError。 */
+function reportClientError(event: string, message: string, detail: unknown): void {
+  try {
+    if (clientLogger) {
+      clientLogger('error', event, message, detail)
+      return
+    }
+    void loadClientLogger()
+      .then(() => {
+        try {
+          clientLogger?.('error', event, message, detail)
+        } catch {
+          // 上报失败不影响已经发生的业务错误
+        }
+      })
+      .catch(() => {})
+  } catch {
+    // 同上：上报是旁路
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? 'GET').toUpperCase()
+  /*
+    上报自身走裸 fetch（见 clientLog.ts），正常情况下不会经过这里；但若有人用
+    api.post('/client-log')，这里的失败也不能再上报一次——否则就是递归。
+  */
+  const selfLog = path.replace(/^\/+/, '').split('?')[0] === 'client-log'
+
   let res: Response
   try {
     res = await fetch(apiUrl(path), {
@@ -105,7 +196,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       headers: init?.body ? { 'content-type': 'application/json' } : undefined,
     })
   } catch {
-    throw new ApiError(0, 'network', '连不上后端，确认 apps/server 还在跑')
+    const message = '连不上后端，确认 apps/server 还在跑'
+    if (!selfLog) reportClientError('api.network', message, { method, path })
+    throw new ApiError(0, 'network', message)
   }
 
   const text = await res.text()
@@ -120,22 +213,32 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     try {
       data = JSON.parse(text)
     } catch {
-      throw new ApiError(
-        res.status,
-        'bad_response',
-        `后端返回的不是 JSON（HTTP ${res.status}）：${text.slice(0, 120)}`,
-      )
+      const message = `后端返回的不是 JSON（HTTP ${res.status}）：${text.slice(0, 120)}`
+      // 非 JSON 是「代理 / dev server / 壳回了 HTML」这类坏响应，不分状态码都值得报
+      if (!selfLog) {
+        reportClientError('api.response', message, {
+          method,
+          path,
+          status: res.status,
+          code: 'bad_response',
+        })
+      }
+      throw new ApiError(res.status, 'bad_response', message)
     }
   }
 
   if (!res.ok) {
     const body = (data ?? {}) as Partial<ApiErrorBody>
-    throw new ApiError(
-      res.status,
-      body.code ?? 'unknown',
-      body.message ?? `请求失败（${res.status}）`,
-      body.issues ?? [],
-    )
+    const code = body.code ?? 'unknown'
+    const message = body.message ?? `请求失败（${res.status}）`
+    /*
+      只上报 5xx（服务端自己坏了）。4xx 是用户输入 / 业务拒绝，服务端处理时已经
+      记过一条；再从前端报一遍只会把同一件事写两次。坏响应在上面单独处理。
+    */
+    if (!selfLog && res.status >= 500) {
+      reportClientError('api.response', message, { method, path, status: res.status, code })
+    }
+    throw new ApiError(res.status, code, message, body.issues ?? [])
   }
   return data as T
 }
