@@ -5,6 +5,7 @@ import type { Scheduler } from '@git-nest/core/git'
 import { config } from './config.ts'
 import { openDatabase, type DB } from './db/index.ts'
 import { listActivities } from './lib/activity.ts'
+import { resolveBackupsDir } from './lib/backups.ts'
 import { HttpError, toErrorBody } from './lib/errors.ts'
 import { bindSettings, useScheduler } from './lib/git.ts'
 import { allowedOrigins } from './lib/origins.ts'
@@ -32,6 +33,13 @@ import { imageRoutes } from './routes/image.ts'
    * `exports/`）。测试**必须**注入临时目录，绝不能把用例的导出写进仓库的 `data/`。
    */
   exportsDir?: string
+  /**
+   * 数据库备份目录（测试注入临时目录用；默认 `resolveBackupsDir(db.name, undefined)`：
+   * 数据库同目录的 `backups/`，或环境变量 `GIT_NEST_BACKUPS_DIR`）。传 `null` 可显式
+   * 禁用；**内存库默认就是 null**，所以测试不会把备份写进仓库的 `data/`。要测备份时
+   * 注入临时目录，或用临时文件库。
+   */
+  backupsDir?: string | null
   /** 进度流的心跳间隔（测试注入用：默认 25 秒没法在用例里等） */
   sseHeartbeatMs?: number
   /**
@@ -47,6 +55,12 @@ export function buildApp(options: AppOptions = {}) {
   bindSettings(db)
   // 必须在 bindSettings 之后：注入的实例要接上设置里的并发上限
   if (options.scheduler) useScheduler(options.scheduler)
+  /*
+    这里就解析好备份目录（而不是让每个路由自己算）：`GET /data/backups` 要如实告诉
+    前端「备份在哪 / 是不是不可用」，手动备份与两个自动备份（导入前、清空回收站前）
+    也都写同一个位置。内存库在没显式注入时解析为 null。
+  */
+  const backupsDir = resolveBackupsDir(db.name, options.backupsDir)
   // forceCloseConnections：SSE 是永不主动结束的「活跃请求」，默认设置下
   // `app.close()` 会一直等它结束（实测等了 9 秒 = 任务自己跑完的时间），
   // Ctrl-C 之后进程退不掉。关服务时直接断开连接。
@@ -159,9 +173,10 @@ export function buildApp(options: AppOptions = {}) {
   app.register(settingsRoutes(db), { prefix: '/api' })
   app.register(scanRoutes(db), { prefix: '/api' })
   app.register(diagnosticsRoutes(db), { prefix: '/api' })
-  app.register(dataRoutes(db, { exportsDir: options.exportsDir ?? config.exportsDir }), {
-    prefix: '/api',
-  })
+  app.register(
+    dataRoutes(db, { exportsDir: options.exportsDir ?? config.exportsDir, backupsDir }),
+    { prefix: '/api' },
+  )
   app.register(imageRoutes(db, { fetchImpl: options.imageFetch, cacheDir: options.imageCacheDir }), {
     prefix: '/api',
   })

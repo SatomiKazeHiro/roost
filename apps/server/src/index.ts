@@ -3,6 +3,7 @@ import { config } from './config.ts'
 import { SchemaCompatibilityError } from './db/schema.ts'
 import { cancelActivities, waitForIdle } from './lib/activity.ts'
 import { cancelAutoFetch, startAutoFetch, stopAutoFetch } from './lib/auto-fetch.ts'
+import { BackupError } from './lib/backups.ts'
 import { createLifecycle, type Lifecycle } from './lib/lifecycle.ts'
 import { cancelAllTasks } from './lib/tasks.ts'
 
@@ -21,10 +22,12 @@ try {
 } catch (err) {
   /*
     数据库结构不兼容（库由更新版本创建 / 已应用迁移的内容被改过）时，`openDatabase`
-    会抛 `SchemaCompatibilityError`。这时候还没有 app 可以打日志，也**不该**甩一屏
-    堆栈让用户去猜——那句话本身已经写清了原因和下一步；打一行、退出即可。
+    会抛 `SchemaCompatibilityError`；旧库升级前自动备份失败（备份目录不可写等）会抛
+    `BackupError`（此时一条迁移都还没跑，库是安全的）。这时候还没有 app 可以打日志，
+    也**不该**甩一屏堆栈让用户去猜——那句话本身已经写清了原因和下一步；打一行、
+    退出即可（用户修好磁盘/权限后重启，升级会重新走一遍）。
   */
-  if (err instanceof SchemaCompatibilityError) {
+  if (err instanceof SchemaCompatibilityError || err instanceof BackupError) {
     console.error(`启动失败：${err.message}`)
     process.exit(1)
   }

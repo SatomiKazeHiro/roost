@@ -1,5 +1,5 @@
 /**
- * 数据这个域的读写：回收站、导出 / 导入、数据库结构指纹。
+ * 数据这个域的读写：回收站、导出 / 导入、数据库备份、数据库结构指纹。
  *
  * 服务端契约（第 3 批，接口形状以这里为准）：
  * - `GET /api/trash` → `{ items: TrashItem[] }`（`deletedAt` 降序）
@@ -7,6 +7,8 @@
  * - `DELETE /api/trash/:id` → `{ removed: trashId }`
  * - `POST /api/data/export` → 导出结果（`projects/categories/tags` 是**数量**）
  * - `POST /api/data/import` → 导入摘要
+ * - `GET /api/data/backups` → `{ dir, items, retention }`（备份新→旧）
+ * - `POST /api/data/backup` → `{ backup }`；无可用目录 409、备份失败 500
  * - `GET /api/schema` → 指纹与迁移状态
  *
  * **为什么键放在这个文件、而不是 `lib/queryKeys.ts`**：回收站与 schema 这两族
@@ -15,6 +17,9 @@
  * `lib/invalidate.ts` 一份：恢复 / 删除除了刷本模块的键，还要调 `useInvalidate()`，
  * 让清单、详情、状态、标签、分类、设置、README 一起对齐。将来若别的 feature 也要
  * 直接失效回收站，再把键上移到 `lib/queryKeys.ts`。
+ *
+ * 备份列表同理只被设置 → 数据组读；它也会被别的数据动作影响（导入前、彻底删除
+ * 回收站项目前服务端会自动留一份），所以这几条 mutation 成功后顺手失效它。
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ProjectDetail } from '@git-nest/core'
@@ -69,6 +74,35 @@ export interface ImportResult {
   schemaFingerprint?: string
 }
 
+/** 备份原因：手动 / 迁移前 / 导入前 / 清空回收站前。保留策略按原因分别计数。 */
+export type BackupReason = 'manual' | 'pre-migration' | 'pre-import' | 'pre-purge'
+
+/** 一份数据库备份（`GET /api/data/backups` 的条目；服务端按时间新→旧返回）。 */
+export interface BackupInfo {
+  name: string
+  path: string
+  size: number
+  reason: BackupReason
+  /** 服务端给的人读标签（如「迁移前自动备份」）；界面直接显示，不自己拼 */
+  label: string
+  /** ISO 时间；来自备份文件 mtime */
+  createdAt: string
+}
+
+/**
+ * 备份列表与可用性。
+ *
+ * `dir === null` 是**正常状态**而不是错误：当前数据库没有文件路径（例如测试 /
+ * 内存库），服务端无法创建或列出备份；界面要如实说明「不可用」，不能显示成空列表
+ * 或假装备份成功。
+ */
+export interface BackupsInfo {
+  dir: string | null
+  items: BackupInfo[]
+  /** 每种原因各自保留最近 N 份（manual / pre-migration / pre-import / pre-purge） */
+  retention: Record<string, number>
+}
+
 export interface SchemaInfo {
   ok: boolean
   fingerprint: string
@@ -80,6 +114,8 @@ export interface SchemaInfo {
 export const dataKeys = {
   /** 回收站列表；设置 → 数据里的「回收站（N）」与回收站弹窗共用这一条缓存 */
   trash: ['trash'] as const,
+  /** 数据库备份列表与备份目录；设置 → 数据里的「数据库备份」区块读它 */
+  backups: ['backups'] as const,
   /** 数据库结构指纹；设置 → 数据读它 */
   schema: ['schema'] as const,
 }
@@ -108,6 +144,37 @@ export function useSchema() {
   })
 }
 
+/**
+ * 数据库备份列表（含备份目录与保留策略）。
+ *
+ * 设置的数据组本来就是「打开设置才挂载」，所以这里用默认的 `enabled: true`：
+ * 关着设置时一个请求都不发。`staleTime: 0` 是刻意的——自动备份会在迁移 / 导入 /
+ * 彻底删除前由服务端顺手发生，界面不能拿一份旧缓存说「还没有备份」。
+ */
+export function useBackups() {
+  return useQuery({
+    queryKey: dataKeys.backups,
+    queryFn: () => api.get<BackupsInfo>('/data/backups'),
+    staleTime: 0,
+  })
+}
+
+/**
+ * 立即做一份整库备份。
+ *
+ * 成功后失效备份列表（新文件马上出现在列表里）；失败原因**不在这里吞掉**——
+ * 409（没有可用目录）/ 500（备份失败）的消息由调用方（数据组）显示在界面上。
+ */
+export function useCreateBackup() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<{ backup: BackupInfo }>('/data/backup'),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: dataKeys.backups })
+    },
+  })
+}
+
 /** 导出成 JSON / Markdown。只写数据目录的 `exports/`，不改清单，所以不需要失效任何查询。 */
 export function useExportData() {
   return useMutation({
@@ -119,12 +186,18 @@ export function useExportData() {
 /**
  * 导入 JSON。**会改清单、标签、分类**（还可能建分类 / 标签），所以成功后走
  * `useInvalidate()`：清单、详情、状态、标签、分类、设置、README 一起对齐。
+ * 另外服务端在导入前会自动留一份 `pre-import` 备份，所以备份列表也要失效
+ * （否则刚导入完，备份区块还停在旧列表上）。
  */
 export function useImportData() {
+  const qc = useQueryClient()
   const invalidate = useInvalidate()
   return useMutation({
     mutationFn: (data: unknown) => api.post<ImportResult>('/data/import', { data }),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      invalidate()
+      void qc.invalidateQueries({ queryKey: dataKeys.backups })
+    },
   })
 }
 
@@ -157,6 +230,9 @@ export function useRestoreTrashItem() {
  * 先把它从缓存里拿掉，再失效清单 / 标签 / 分类 / 设置等（虽然彻底删除不会改清单，
  * 但 `useInvalidate()` 是仓库里「任何写操作之后」的统一入口，多刷一次本地接口
  * 换来的是不会漏掉某个受影响的视图）。
+ *
+ * 服务端在彻底删除前会自动留一份 `pre-purge` 备份（或复用本批已有的那份），
+ * 所以备份列表也要失效——否则设置里看到的还是删除前的旧列表。
  */
 export function usePurgeTrashItem() {
   const qc = useQueryClient()
@@ -167,6 +243,7 @@ export function usePurgeTrashItem() {
       qc.setQueryData<TrashItem[]>(dataKeys.trash, (prev) => prev?.filter((item) => item.id !== id))
       invalidate()
       void qc.invalidateQueries({ queryKey: dataKeys.trash })
+      void qc.invalidateQueries({ queryKey: dataKeys.backups })
     },
   })
 }

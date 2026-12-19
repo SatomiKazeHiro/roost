@@ -15,7 +15,8 @@ import type { TrashItem } from './queries'
  * 1. 移出清单的项目在这里列得清楚（名称 / 路径 / 分类 / 标签 / 删除时间 / 记录预览）；
  * 2. 恢复能成功、失败原因可见（409 路径冲突、404 已不在列表里要刷新），
  *    且恢复 / 彻底删除之后让清单、标签、分类、设置等查询失效；
- * 3. 彻底删除必须先二次确认（不可恢复、磁盘不动）；关着的时候一个请求都不发。
+ * 3. 彻底删除必须先二次确认（不可恢复、磁盘不动）；彻底删除前会自动做一次数据库
+ *    备份（文案里说清，成功后备份列表也失效）；关着的时候一个请求都不发。
  */
 
 function makeItem(overrides: Partial<TrashItem> & { id: number; name: string }): TrashItem {
@@ -130,6 +131,8 @@ describe('关闭与空态', () => {
     expect(dialog.textContent).toContain('恢复会把记录、标签、分类')
     expect(dialog.textContent).toContain('彻底删除不可恢复')
     expect(dialog.textContent).toContain('磁盘上的仓库始终不动')
+    // 彻底删除前会自动备份：这句话必须在弹窗里，不能只藏在别处
+    expect(dialog.textContent).toContain('彻底删除前会自动做一次数据库备份')
   })
 
   it('加载态：读取中…', async () => {
@@ -355,7 +358,7 @@ describe('恢复', () => {
 })
 
 describe('彻底删除', () => {
-  it('先二次确认（说明不可恢复、磁盘不动）；取消不删；确认后从列表移除', async () => {
+  it('先二次确认（说明不可恢复、磁盘不动）；取消不删；确认后从列表移除并失效备份列表', async () => {
     let items = [makeItem({ id: 1, name: 'alpha' }), makeItem({ id: 2, name: 'beta' })]
     const deleteIds: number[] = []
     server.use(
@@ -367,8 +370,11 @@ describe('彻底删除', () => {
         return HttpResponse.json({ removed: id })
       }),
     )
+    // 这条用例要等 backups 键被失效，所以不能用 gcTime: 0（空闲查询会被立刻回收）
+    const client = makeClient(60_000)
+    const invalidateSpy = vi.spyOn(client, 'invalidateQueries')
     useUiStore.setState({ trashOpen: true })
-    renderDialog()
+    renderDialog(client)
     await screen.findByText('alpha')
 
     fireEvent.click(screen.getByRole('button', { name: '彻底删除 alpha' }))
@@ -400,6 +406,9 @@ describe('彻底删除', () => {
     )
     expect(screen.getByRole('dialog', { name: '回收站' })).toBeTruthy()
     expect(screen.getByText('beta')).toBeTruthy()
+
+    // 彻底删除前服务端会自动留一份 pre-purge 备份 → 备份列表也要失效
+    await waitFor(() => expect(invalidatedKeys(invalidateSpy)).toContain('["backups"]'))
   })
 
   it('彻底删除失败：原因可见，项目仍在回收站里', async () => {

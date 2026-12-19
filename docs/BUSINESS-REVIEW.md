@@ -422,7 +422,7 @@
 
 ### 第 3 批落地：数据安全与交付（2026-12-18）
 
-> **范围**：§8「第 3 批」除 **WAL 安全备份** 与 **改动前自动备份**（用户明确排除，留待后续）之外的全部条目：导出/导入（JSON/Markdown）、回收站/撤销、schema 指纹、单实例、修 `lib.rs`/文档的错误安装路径、清理无消费者项（`update_checks`、主题占位、`/preview`）。便携版仍是当前交付，`desktop:build`/bundle 入口保留不启用。
+> **范围**：§8「第 3 批」除 **WAL 安全备份** 与 **改动前自动备份**（初次实施时用户要求先不做）之外的全部条目：导出/导入（JSON/Markdown）、回收站/撤销、schema 指纹、单实例、修 `lib.rs`/文档的错误安装路径、清理无消费者项（`update_checks`、主题占位、`/preview`）。便携版仍是当前交付，`desktop:build`/bundle 入口保留不启用。**这两项随后按用户要求以「轻量版」补齐，见本节末尾「轻量版数据库备份」**。
 
 1. **移出清单 = 移到回收站（可撤销、可恢复、可彻底删除）**
    - 新表 `project_trash`（migration `010_data_safety`）：快照项目行、`project_flags`、标签（含颜色）、`repo_state`、`upstream_baselines`、`rewrite_alerts` 原始行。删除 = 写快照后删项目（关联表级联清理）；磁盘仓库/git 历史始终不动。
@@ -447,7 +447,7 @@
    - 删 Sider 禁用的主题占位按钮与 `.sider-item:disabled` 样式；删 `/preview` 开发路由与 `PreviewPage.tsx`（访问 `/preview` 走兜底页）。图片代理与类型图标按计划保留、另行评估。
    - 修正 `.gitignore`：`data/` → `/data/`。原来无前导斜杠会把任意层级的 `data` 目录都忽略——新加的 `apps/web/src/features/data/` 会悄悄进不了版本库（本轮实际踩到并修掉）。
 6. **文档**
-   - README 增补回收站/撤销、导出 JSON/Markdown 与导入、schema 指纹、单实例；明确 **WAL 安全备份 / 改动前自动备份尚未做**，手工备份仍请正常退出后整目录复制。
+   - README 增补回收站/撤销、导出 JSON/Markdown 与导入、schema 指纹、单实例（当时说明 WAL 安全备份 / 改动前自动备份尚未做；随后补齐，见下）。
    - DESIGN §13.5 改写为当前实现（回收站、导入导出、指纹、单实例与未做项）；`src-tauri/README`/`SIDECAR` 补单实例与安装路径事实。
 7. **验证**
    - 新增服务端 `schema.test.ts`（15）、`trash.test.ts`（8）、`data-export-import.test.ts`（11）；更新 `api`/`updates`/`update-checks-history` 等。
@@ -455,11 +455,37 @@
    - `pnpm typecheck` 三包通过；`pnpm test` **115 文件 / 1205 用例全绿**；`pnpm check:encoding`、相对链接、`git diff --check` 通过。
    - `cargo check` / `cargo test`（11 passed）。便携版重建（99.5 MB）后做真实服务端 E2E（脚本调用真实 36379 API + 真实便携 exe）：新增 2 个项目（1 个带自定义分类/2 个标签/暂停/Markdown 记录/远程落后；1 个暂停+归档）→ `/api/schema` ok（10 条迁移，指纹 28f1f71d55bf…，与导出 JSON 一致）→ 导出 JSON/Markdown（写到 `git-nest-data/exports/`，JSON 含记录/标签/分类/暂停归档、无派生状态；Markdown 含「JSON 才是恢复用格式」与记录正文；同秒二次导出生成 `-2` 不覆盖）→ `DELETE` 移入回收站（详情 404、快照记录/标签/分类齐全）→ 恢复（原 id、记录/标签/分类/暂停全部回来）→ 再删后导入 JSON（新建 1、跳过已存在 1、记录/标签/分类/暂停一致；再次导入 0 新建/2 跳过）→ 清空回收站 → 启动第二实例（137ms 退出、仍只有 1 app + 1 sidecar、健康检查正常、日志出现第二次启动请求/聚焦）→ 原生关窗（`shutdown`、sidecar exit 0、窗口退出、无残留、DB 只有 `git-nest.db`、exports 3 个文件）。
 8. **边界与未做**
-   - **WAL 安全备份 / 改动前自动备份未做**（用户明确排除）：仍靠「正常退出后整目录复制（含 WAL/SHM）」；导出 JSON 不含派生状态（换机器恢复后项目初始为未检查），回收站不随导出迁移。
+   - **WAL 安全备份 / 改动前自动备份在本批初版未做**（用户要求先排除；随后以轻量版补齐，见下）：初版仍靠「正常退出后整目录复制（含 WAL/SHM）」；导出 JSON 不含派生状态（换机器恢复后项目初始为未检查），回收站不随导出迁移。
    - 回收站不自动清理（留在 `git-nest-data` 里直到彻底删除）；恢复时若目录已不存在仍可恢复记录（详情会标「目录不在了」）；路径冲突 409。
    - 导入非法 tag 名/超长名按「跳过」处理（不整批 422）；颜色不合法、结构错、超限则 422。导入会为将被跳过的项目也补建其合法标签（只增不覆盖）。
    - 旧库升级走「无基线直接建基线」：如果未来出现「先写 checksums、又回头改旧迁移」的版本才可能被拦；当前发布序列无此情况。schema 指纹不替代备份。
    - 单实例未测多 Windows 用户会话隔离、dev 形态第二实例、数据根不可写时的第二实例行为；NSIS/MSI 未实测（当前不交付）。
+
+#### 轻量版数据库备份（2026-12-19 补齐）
+
+> **背景**：第 3 批初版按用户要求排除了「WAL 安全备份 / 改动前自动备份」。用户随后要求说明业务含义，并选择**轻量版**：运行中可手动做整库一致快照 + 三个高风险动作前自动备份 + 备份列表；**不做**定时备份、应用内一键恢复、每次写操作备份。
+
+1. **备份机制（WAL 安全）**
+   - 新 `lib/backups.ts`：`VACUUM INTO '<path>'` 产出 SQLite 一致性快照——包含 WAL 中已提交的数据、单文件自包含、不依赖 `-wal/-shm`；目标必须不存在（不覆盖），路径单引号转义，失败清理半成品并抛 `BackupError`。
+   - 默认目录 `git-nest-data/backups/`（`GIT_NEST_BACKUPS_DIR` 可覆盖；测试可 `buildApp({backupsDir})` 注入；`:memory:` 默认禁用，不会把测试备份写进仓库）。文件名 `git-nest-<reason>-YYYYMMDD-HHmmss.db`，同秒 `-2/-3` 续编。
+   - 四个原因与**按原因各自保留**：`manual` 手动 10 份、`pre-migration` 迁移前 5、`pre-import` 导入前 5、`pre-purge` 清空回收站前 3；不跨原因互相挤占；每次创建后自动裁剪。
+2. **三个自动触发点（备份失败 = 取消该操作，不无备份硬做）**
+   - **迁移前**（`openDatabase` → `migrate`）：仅「旧库有已应用迁移 + 有待应用迁移」时备份；全新库不备份。失败抛 `BackupError`，一条迁移都不跑；`index.ts` 打「启动失败：…」并 exit 1（与 schema 不兼容同待遇）。下一次启动仍可升级。
+   - **导入 JSON 前**：`POST /data/import` 在 `importData` 前备份；失败 → 500 `{code:'backup_failed', message:'导入前自动备份失败，已取消导入：…'}`，一条不导。
+   - **彻底删除回收站项目前**：`DELETE /trash/:id` 先确认条目存在，再备份；**同批合并**：若最新 `pre-purge` 备份的 `createdAt` 严格晚于该条 `deletedAt`，说明该备份已包含它，直接复用、不重复拍；新入回收站的条目会触发新备份。失败 → 500 `backup_failed` 且不删；不存在仍 404 且不备份。
+3. **API 与 UI**
+   - `GET /api/data/backups` → `{dir, items:[{name,path,size,reason,label,createdAt}], retention}`（新→旧）；`POST /api/data/backup` → `{backup}`；无可用目录 409 `backup_unavailable`；失败 500 `backup_failed`。
+   - 设置 → 数据新增「数据库备份」通栏块（导出/导入之后、回收站之前）：说明整库快照内容（记录/分类/标签/检查结论/基线/改写告警/回收站）、运行中可安全备份、自动触发点、按原因保留、**恢复步骤（关闭应用 → 替换 `git-nest.db` 并删 `-wal/-shm` → 重开）**；提供「立即备份数据库」、备份列表（label/文件名/大小/相对时间/全路径 title）、打开备份目录、空/错/加载态与 `dir=null` 说明；不做应用内恢复按钮。回收站弹窗说明补「彻底删除前会自动做一次数据库备份」。导入成功/彻底删除后备份列表自动刷新。
+4. **验证**
+   - 新增 `apps/server/test/backups.test.ts` 31 条：WAL 在途备份可读且自包含；同秒命名/列表/单引号路径；四种原因保留与不跨原因挤占；旧库 001–009 升级先生成 `pre-migration` 备份再跑 010、备份失败不迁移且可重试；env/默认/禁用目录；导入前备份与失败取消；清空回收站前备份、复用、失败保留；API 形状与 409/500/403。
+   - web 新增 `DataSection` 备份用例 10 条（空态/列表/手动成功与失败/读取失败重试/dir=null/恢复说明），并更新 SettingsDialog/TrashDialog 侧断言。
+   - `pnpm typecheck` 三包通过；`pnpm test` **116 文件 / 1247 用例全绿**；`cargo test` 11 passed；`check:encoding`、相对链接、`git diff --check` 通过。
+   - 便携版重建后真实 E2E：用真实本地旧库（001–009 + WAL）的临时副本启动便携版 → 自动生成 `pre-migration` 备份（9 条迁移、旧数据完整），随后升级到 010；新库上验证 手动备份 / 导入前自动备份 / 清空回收站前自动备份（及同批复用）；按恢复步骤用备份替换 DB 后重启，数据回到备份时刻。
+5. **边界**
+   - 不做定时/周期备份、不做应用内一键恢复、不做每次写操作备份；恢复是手工步骤（界面已写明）。
+   - 备份文件含 `project_trash`、检查状态、基线与告警；导出 JSON 仍不含这些；两者互补。
+   - `pre-purge` 同批合并依赖文件 mtime 与 `deletedAt` 比较：相等/不可解析时只会多拍（安全方向）；仅当同批多条都在最新备份之前入回收站时复用。
+   - 备份创建后的裁剪失败被吞掉（新备份已安全落盘，旧文件留待下次裁剪）；备份目录无权限等读取错误由接口 500 暴露，UI 显示读失败 + 重试。
 
 ---
 

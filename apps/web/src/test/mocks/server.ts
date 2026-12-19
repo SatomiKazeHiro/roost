@@ -24,6 +24,19 @@ export const handlers = [
     请求会让用例直接失败。少了这条，上面那四处每加一个用例都得自己补一遍。
   */
   http.get('/api/categories', () => HttpResponse.json({ categories: builtinCategoryList() })),
+  /*
+    数据库备份列表：设置 →「数据」组一挂载就会读它（`GET /api/data/backups`）。
+    这里给一条「有备份目录、还没有备份」的默认兜底，免得每个渲染设置 / 数据组的
+    用例都要自己补一遍；要具体备份条目、读失败或 `dir: null` 的用例再 `server.use`
+    覆盖即可。
+  */
+  http.get('/api/data/backups', () =>
+    HttpResponse.json({
+      dir: 'D:/data/git-nest/backups',
+      items: [],
+      retention: { manual: 10, 'pre-migration': 5, 'pre-import': 5, 'pre-purge': 3 },
+    }),
+  ),
 ]
 
 export const server = setupServer(...handlers)

@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
@@ -64,6 +64,7 @@ beforeEach(() => {
     // 第 3 批：「数据」组会读回收站与结构指纹（`GET /api/schema`）
     http.get('/api/trash', () => HttpResponse.json({ items: [] })),
     http.get('/api/schema', () => HttpResponse.json(schema)),
+    // 轻量备份：`GET /api/data/backups` 由 test/mocks/server.ts 的默认 handler 兜底
   )
 })
 
@@ -311,13 +312,39 @@ describe('现在跑一轮', () => {
  * 回收站入口打开的是全局 store 状态（弹窗本身由 App 唯一挂载）。
  */
 describe('数据组', () => {
-  it('设置里多出「数据」组：导出、导入、回收站入口与结构指纹都在', async () => {
+  it('设置关着时不请求备份列表（数据组挂载才读）', async () => {
+    let backupGets = 0
+    server.use(
+      http.get('/api/data/backups', () => {
+        backupGets += 1
+        return HttpResponse.json({
+          dir: 'D:/data/git-nest/backups',
+          items: [],
+          retention: { manual: 10, 'pre-migration': 5, 'pre-import': 5, 'pre-purge': 3 },
+        })
+      }),
+    )
+    useUiStore.setState({ settingsOpen: false })
+
+    renderDialog()
+    // 等一小会儿：挂载后的 effect / 查询若真发了请求，这段时间足够让它出现
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    expect(backupGets).toBe(0)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('设置里多出「数据」组：导出、导入、数据库备份、回收站入口与结构指纹都在', async () => {
     renderDialog()
 
     expect(screen.getByRole('heading', { name: '数据' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '导出 JSON' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '导出 Markdown' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '导入 JSON…' })).toBeTruthy()
+    // 轻量备份区块：按钮在，且空列表状态真的读到了（默认 mock 生效）
+    expect(screen.getByRole('button', { name: '立即备份数据库' })).toBeTruthy()
+    expect(await screen.findByText('还没有数据库备份')).toBeTruthy()
     // 结构指纹：截短显示、title 带全量
     expect(await screen.findByTitle(schema.fingerprint)).toBeTruthy()
 

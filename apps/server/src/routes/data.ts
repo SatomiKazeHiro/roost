@@ -13,7 +13,14 @@ import {
 } from '@git-nest/core'
 import type { DB } from '../db/index.ts'
 import { schemaFingerprint, schemaStatus } from '../db/schema.ts'
-import { conflict, notFound } from '../lib/errors.ts'
+import {
+  BACKUP_RETENTION,
+  createBackup,
+  latestBackup,
+  listBackups,
+  type BackupInfo,
+} from '../lib/backups.ts'
+import { HttpError, conflict, notFound } from '../lib/errors.ts'
 import { clearStatusCache } from '../lib/git.ts'
 import { toAbsolutePath } from '../lib/paths.ts'
 import { categoryByKey, createCategory, listCategories } from '../repos/categories.ts'
@@ -23,7 +30,7 @@ import { listTrash, purgeTrash, restoreTrash } from '../repos/trash.ts'
 import { parse } from './index.ts'
 
 /**
- * 数据安全（第 3 批）：回收站、导出/导入、schema 状态。
+ * 数据安全（第 3 批）：回收站、导出/导入、数据库备份、schema 状态。
  *
  * 三条设计原则，读这个文件时先记住：
  *
@@ -45,6 +52,12 @@ export const MAX_IMPORT_PROJECTS = 2000
 export interface DataRoutesOptions {
   /** 导出目录（app.ts 传 config.exportsDir 或测试注入的临时目录） */
   exportsDir: string
+  /**
+   * 数据库备份目录（app.ts 已用 `resolveBackupsDir` 解析好；`null` = 不可用/显式禁用，
+   * 如未注入目录的内存库）。所有备份相关路由都只认这一个值，保证「列表看到的目录」
+   * 与实际写入目录一致。
+   */
+  backupsDir: string | null
 }
 
 /** 导出 JSON 里一条自定义分类（内置分类不进导出：程序自带，不算用户数据）。 */
@@ -189,9 +202,46 @@ export const dataRoutes = (db: DB, options: DataRoutesOptions): FastifyPluginAsy
   fastify.delete('/trash/:id', async (req) => {
     const { id } = req.params as { id: string }
     const trashId = parse(idParamSchema, id)
+    /*
+      先确认条目在不在：**404 不做任何备份**（也不该因为备份目录坏了把 404 变成 500）。
+      彻底删除是不可恢复的最后一步，动手前先给整库存一份快照；备份失败就取消删除，
+      回收站行原样保留。
+    */
+    const deletedAt = readTrashDeletedAt(db, trashId)
+    if (deletedAt === null) throw notFound('回收站项目')
+    try {
+      ensurePrePurgeBackup(deletedAt)
+    } catch (err) {
+      throw backupFailed('清空回收站前自动备份失败，已取消彻底删除', err)
+    }
     if (!purgeTrash(db, trashId)) throw notFound('回收站项目')
     return { removed: trashId }
   })
+
+  /**
+   * 彻底删除前的自动备份，**同批合并**：
+   *
+   * 连续彻底删多条时不为每条都新拍一份——只要最近一份 `pre-purge` 备份的 createdAt
+   * （文件 mtime）**严格晚于**这条的 `deletedAt`，那份整库快照里就已经有这条回收站行
+   * 了，直接复用。理由：`pre-purge` 只保留 3 份，若每条都拍，同批里刚删的那条反而会
+   * 只存在于即将被裁掉的旧备份里；合并后「这一批」共用最新那份。
+   *
+   * 时间读不懂或恰好相等 → 不复用，宁可多拍一份（安全方向）。
+   * 备份目录不可用（`backupsDir === null`，如内存库且未注入）→ 跳过。
+   */
+  function ensurePrePurgeBackup(deletedAt: string): void {
+    const dir = options.backupsDir
+    if (dir === null) return
+    const latest = latestBackup(dir, 'pre-purge')
+    if (latest !== null) {
+      const backupAt = Date.parse(latest.createdAt)
+      const itemDeletedAt = Date.parse(deletedAt)
+      if (Number.isFinite(backupAt) && Number.isFinite(itemDeletedAt) && backupAt > itemDeletedAt) {
+        return
+      }
+    }
+    createBackup(db, { reason: 'pre-purge', dir })
+  }
 
   /* ------------------------------------------------------------------ 导出 */
 
@@ -242,10 +292,51 @@ export const dataRoutes = (db: DB, options: DataRoutesOptions): FastifyPluginAsy
 
   fastify.post('/data/import', { bodyLimit: IMPORT_BODY_LIMIT }, async (req) => {
     const { data } = parse(importBodySchema, req.body ?? {})
+    /*
+      校验通过后、落库之前先整库快照：导入是「只合并不覆盖」的批量写，但仍是影响面
+      最大的一步；备份失败就取消整次导入（一条都不执行）。内存库/未注入备份目录时
+      `createBackup` 返回 null，直接继续。
+    */
+    try {
+      createBackup(db, { reason: 'pre-import', dir: options.backupsDir })
+    } catch (err) {
+      throw backupFailed('导入前自动备份失败，已取消导入', err)
+    }
     const result = importData(db, data)
     // 导入会带回新项目（可能包含刚被移出清单的路径）：缓存按路径存，清掉重算。
     clearStatusCache()
     return result
+  })
+
+  /* ------------------------------------------------------------ 数据库备份 */
+
+  /**
+   * 备份列表：`dir` 始终返回（哪怕是 null 或目录还不存在），前端据此说明「备份在哪 /
+   * 为什么不可用」；`retention` 原样回给前端展示保留策略（每种原因各留几份）。
+   * 目录不存在/不是目录 → items 为 `[]`（还没备份过是正常状态）；其它读取错误照实抛。
+   */
+  fastify.get('/data/backups', async () => ({
+    dir: options.backupsDir,
+    items: listBackups(options.backupsDir),
+    retention: { ...BACKUP_RETENTION },
+  }))
+
+  /**
+   * 手动整库备份（无 body）。成功返回新备份信息；没有可用目录（内存库且未注入）→ 409；
+   * 写入失败 → 500。成功后 `createBackup` 内部已按保留策略裁剪，不写任何业务表，
+   * 所以不需要 `clearStatusCache`。
+   */
+  fastify.post('/data/backup', async () => {
+    if (options.backupsDir === null) throw backupUnavailable()
+    let backup: BackupInfo | null
+    try {
+      backup = createBackup(db, { reason: 'manual', dir: options.backupsDir })
+    } catch (err) {
+      throw backupFailed('数据库备份失败', err)
+    }
+    // 目录非 null 时正常不会走到这里；真返回 null（目录配置在解析层被当成无效）也按不可用回。
+    if (backup === null) throw backupUnavailable()
+    return { backup }
   })
 
   /* ------------------------------------------------------------ schema 状态 */
@@ -260,6 +351,36 @@ export const dataRoutes = (db: DB, options: DataRoutesOptions): FastifyPluginAsy
       storedFingerprint: status.storedFingerprint,
     }
   })
+}
+
+/* ====================================================================== 备份辅助 */
+
+/** 没有可用备份目录（内存库且未注入、或显式禁用）时手动备份的回执。 */
+function backupUnavailable(): HttpError {
+  return new HttpError(409, 'backup_unavailable', '当前数据库没有文件路径，无法做数据库备份')
+}
+
+/**
+ * 把备份步骤的失败翻译成 `backup_failed`（500），消息 = `<动作>：<原因>`。
+ *
+ * **备份步骤里的任何异常都按备份失败处理**（不只是 `BackupError`）：这条 try 块里只有
+ * 备份这一件事，出什么错都意味着「没拿到安全快照」，导入/彻底删除必须取消并告诉用户
+ * 准确原因；若漏给全局错误处理，前端只会看到「服务器出错了，看日志」。
+ */
+function backupFailed(action: string, err: unknown): HttpError {
+  const detail = err instanceof Error ? err.message : String(err)
+  return new HttpError(500, 'backup_failed', `${action}：${detail}`)
+}
+
+/**
+ * 读回收站条目的 `deletedAt`（判断 pre-purge 备份能否复用）；不存在返回 `null`。
+ * 只查一列，不把整个列表读出来——404 判断也不该做任何备份动作。
+ */
+function readTrashDeletedAt(db: DB, trashId: number): string | null {
+  const row = db.prepare('SELECT deleted_at FROM project_trash WHERE id = ?').get(trashId) as
+    | { deleted_at: string }
+    | undefined
+  return row?.deleted_at ?? null
 }
 
 /* ====================================================================== 导出 */

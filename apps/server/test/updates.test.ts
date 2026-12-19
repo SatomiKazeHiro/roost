@@ -63,7 +63,9 @@ async function addProject(name: string, dir: string, category = 'tools', isOwn =
 
 /** 后台任务要等它跑完：轮询任务快照。 */
 async function waitForTask(taskId: string) {
-  for (let i = 0; i < 200; i++) {
+  // 整机满载跑全量时，本文件里一次 apply 可能被 git 进程排队拖过 10s；给到 30s，
+  // 免得一个真实通过的任务被轮询上限误判成超时（2026-12-19 全量跑时踩到过）。
+  for (let i = 0; i < 600; i++) {
     const res = await app.inject({ method: 'GET', url: `/api/updates/${taskId}` })
     if (res.statusCode !== 200) throw new Error(`任务查不到：${taskId}`)
     const task = res.json()
