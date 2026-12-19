@@ -97,7 +97,13 @@ export async function syncRepo(
       path: project.path,
       label,
       status: report.status,
-      error: { kind: report.error.kind, message: report.error.message },
+      error: {
+        kind: report.error.kind,
+        message: report.error.message,
+        // 面向用户的 message 可能是归因后的建议（例如 Permission denied 的排查提示）；
+        // 原始 stderr 另存一份，排查时能看到 git 到底说了什么。
+        ...(report.error.raw ? { raw: report.error.raw.slice(0, 2_000) } : {}),
+      },
       durationMs: Date.now() - startedAt,
     })
   } else {

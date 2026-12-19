@@ -62,6 +62,8 @@ pnpm desktop:portable  # 发布：构建并装配便携目录 → dist/git-nest-
 `pnpm desktop:release` 只出 release 构建；`pnpm desktop:build` 留给未来安装版，当前不启用。
 壳、运行时布局、单实例、关窗停服、sidecar 与避坑见 [`src-tauri/README.md`](src-tauri/README.md)。
 
+> 构建产物在 `dist/git-nest-portable/`，但**建议把整个目录复制到普通可写位置再运行**（例如 `D:\Software\git-nest-portable`），不要长期直接从开发工作区里的 `dist/` 运行：在带沙箱/受限 ACL 的开发环境里，工作区内启动的进程会继承限制，子进程 git 能读仓库却写不了 `.git/FETCH_HEAD`，于是所有检查都报 `Permission denied`（见下文第 5 条）。
+
 ## 出问题时怎么排查
 
 1. **不需要先翻日志**：设置 → 数据 → 「排查与日志」→ 写一句当时在做什么 → **导出诊断包**；把生成的
@@ -72,6 +74,7 @@ pnpm desktop:portable  # 发布：构建并装配便携目录 → dist/git-nest-
 3. **数据坏了/删错了**：先看 `backups/`（按时间与原因命名）——**关闭应用 → 用备份替换 `git-nest.db`（同时删 `-wal`/`-shm`）→ 重开**；
    旧项目可到回收站恢复；记录可导入之前的 JSON。
 4. **启动失败**：看日志里的「启动失败：…」；结构不兼容（旧程序开新库/迁移被改）或迁移前自动备份失败都会明确中止，不会按错结构读写。
+5. **所有仓库都瞬间报 `cannot open '.git/FETCH_HEAD': Permission denied`**：通常不是仓库坏了，而是应用所在目录/运行环境受限（子进程 git 能读不能写；常见于把便携版放在代码工作区或沙箱目录里跑）。把整个便携目录移到普通可写位置（例如 `D:\Software\git-nest-portable`）再运行；用终端 `git fetch` 能写、应用不能写即可确认。日志里 `sync.error` 会留下这条原因。
 
 ## 常用脚本
 

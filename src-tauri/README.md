@@ -177,6 +177,7 @@ Origin/写闸：壳传 `GIT_NEST_CORS=webview_origin()`（Windows `http://tauri.
 - 启动失败/点了没反应：看 `<数据根>/logs/git-nest.log` 与 `<exe>/git-nest-startup-error.log`；日志与诊断包见 `DESIGN.md` §14 与根 README。
 - 界面空/连不上后端：确认 `git-nest-data/logs/` 有本次新增日志、同目录有 `git-nest-server.exe` 与 `binaries/node-resources/git-nest-server/index.mjs`；搜「已拉起 sidecar」「sidecar 退出」「EADDRINUSE」「未收到前端的存活上报」；`curl http://127.0.0.1:36379/api/health` 应为 `{"ok":true,"database":"ok"}`；出现 `incoming request` = 前端打到了 sidecar。
 - 关闭残留看日志末尾「正在关掉 sidecar」「sidecar 退出」；schema 看 `GET /api/schema`。
+- 所有仓库瞬间报 `cannot open '.git/FETCH_HEAD': Permission denied`：先确认不是把便携版放在代码工作区/沙箱受限目录里运行（子进程 git 能读不能写仓库）；把整个应用目录移到普通可写位置再试。可用终端 `git fetch` 做对照；日志 `app.log` 的 `sync.error` 会记下原始错误。
 
 ## 12. 验证边界
 

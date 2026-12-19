@@ -38,6 +38,19 @@ describe('classifyError', () => {
     expect(err.message).toContain('index.lock')
   })
 
+  it('写不了 .git（如 FETCH_HEAD Permission denied）→ 提示检查只读/安全软件，并说明受限运行目录', () => {
+    const err = classifyError({
+      ...base,
+      stderr: "error: cannot open '.git/FETCH_HEAD': Permission denied",
+    })
+    expect(err.message).toContain('Permission denied')
+    expect(err.message).toContain('.git')
+    expect(err.message).toContain('普通可写位置')
+    expect(err.message).toContain('git fetch')
+    // 原始 stderr 仍保留给排查/日志
+    expect(err.raw).toContain('.git/FETCH_HEAD')
+  })
+
   it('超时 → timeout', () => {
     const err = classifyError({ ...base, timedOut: true, stderr: '' })
     expect(err.kind).toBe('timeout')
