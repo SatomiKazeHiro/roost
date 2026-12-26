@@ -262,6 +262,8 @@ export function TaskCenter({ pollMs = TASK_POLL_MS }: { pollMs?: number } = {}) 
       icon={<ListTodo size={16} aria-hidden />}
       description="最近的检查 / 更新任务（新的在前，最多 20 条）。取消只会停掉还没开始的仓库；正在跑的那一项会先跑完。"
       size="wide"
+      /* 关掉任务中心不中断任务（关窗保护另由 CloseGuard 负责），不挡标题栏与窗口控件 */
+      tier="light"
       onClose={handleClose}
     >
       {actionError ? (

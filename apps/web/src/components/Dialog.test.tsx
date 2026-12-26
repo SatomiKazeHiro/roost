@@ -72,6 +72,39 @@ describe('Dialog · lightDismiss', () => {
   })
 })
 
+/**
+ * 两套遮罩层级：
+ * - 默认 `blocking` 盖住整扇窗口（含顶部标题栏），窗口控件不可用；
+ * - `tier="light"` 从标题栏下方开始（`top-9` 对应 TitleBar 的 `h-9`），顶部拖拽与
+ *   最小化 / 最大化 / 关闭始终可用。
+ */
+describe('Dialog · tier', () => {
+  it('默认 blocking：遮罩铺满整窗（含标题栏）', () => {
+    render(
+      <Dialog title="标题" onClose={() => {}}>
+        <p>正文</p>
+      </Dialog>,
+    )
+    const mask = screen.getByRole('dialog').parentElement as HTMLElement
+    expect(mask.getAttribute('data-dialog-tier')).toBe('blocking')
+    expect(mask.className).toContain('inset-0')
+    expect(mask.className).not.toContain('top-9')
+  })
+
+  it('light：遮罩从标题栏下方开始，不覆盖顶部', () => {
+    render(
+      <Dialog title="标题" tier="light" onClose={() => {}}>
+        <p>正文</p>
+      </Dialog>,
+    )
+    const mask = screen.getByRole('dialog').parentElement as HTMLElement
+    expect(mask.getAttribute('data-dialog-tier')).toBe('light')
+    expect(mask.className).toContain('top-9')
+    expect(mask.className).toContain('bottom-0')
+    expect(mask.className).not.toContain('inset-0')
+  })
+})
+
 describe('Dialog · 焦点', () => {
   it('初始焦点落在内容区第一个输入框，而不是头部那枚关闭按钮', () => {
     render(

@@ -39,6 +39,8 @@ export function SettingsDialog() {
       title="设置"
       description="存在本机数据库里，不进任何会被提交的文件。改动立刻生效，不用重启服务。"
       size="wide"
+      /* 改动实时保存，关掉不丢东西：不挡标题栏与窗口控件 */
+      tier="light"
       onClose={closeSettings}
     >
       <div className="dialog-rows">

@@ -66,6 +66,8 @@ export function CommandsLogDialog() {
         title="命令日志"
         description="这个软件自己跑过的 git 命令（内存里最近 1000 条，重启清空）。只读，不改任何文件。"
         size="wide"
+        /* 只读排查信息：关掉不影响任何事，不挡标题栏与窗口控件 */
+        tier="light"
         actions={
           <Button onClick={() => setConfirmingClear(true)} disabled={clear.isPending}>
             <Eraser size={14} aria-hidden />

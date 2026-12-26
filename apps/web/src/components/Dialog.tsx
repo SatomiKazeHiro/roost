@@ -86,6 +86,7 @@ export function Dialog({
   confirm,
   cancel,
   size = 'default',
+  tier = 'blocking',
   lightDismiss = true,
   onClose,
   children,
@@ -106,6 +107,16 @@ export function Dialog({
   cancel?: DialogCancel | false
   /** `wide` 给需要横向空间的内容；表单用默认宽度。 */
   size?: 'default' | 'wide'
+  /**
+   * 遮罩的层级，两套弹窗逻辑：
+   * - `blocking`（默认）：遮住整扇窗口（含顶部标题栏）。关掉之前不能拖动 / 最小化 /
+   *   最大化 / 关闭窗口——给**有未保存内容**的表单审阅、**危险操作确认**、以及
+   *   **进行中且关掉会丢结果/中断**的弹窗（编辑资料、批量设置、扫描目录、确认框等）。
+   * - `light`：遮罩从标题栏下方开始，顶部标题栏始终可用（拖动、窗口控件都不受影响）。
+   *   给**实时保存或只读**、关掉也不丢东西的弹窗（设置、命令日志、回收站、任务中心）。
+   * 默认阻断而不是默认轻量：新弹窗不写这一项时自动守住「未保存工作不会被顺手带走」。
+   */
+  tier?: 'blocking' | 'light'
   /**
    * **顺手的**关闭动作（点遮罩、Escape）是否生效。默认 `true`——看一眼就关的弹窗
    * （日志、设置）适合顺手关；**表单弹窗传 `false`**：内容在调用方的本地 state 里，
@@ -200,7 +211,14 @@ export function Dialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink/25 p-6 pt-[8vh]"
+      /*
+        `top-9` 对应 `TitleBar` 的 `h-9`（2.25rem，标题栏高度）：light 档的遮罩从标题栏
+        下方开始，顶部那一整条（拖拽区 + 窗口控件）始终露在外面。两处高度必须同步改。
+      */
+      className={`fixed z-50 flex items-start justify-center overflow-y-auto bg-ink/25 p-6 pt-[8vh] ${
+        tier === 'light' ? 'inset-x-0 bottom-0 top-9' : 'inset-0'
+      }`}
+      data-dialog-tier={tier}
       onMouseDown={(e) => {
         // 只有点在遮罩**自己**身上才算「点了外面」：从面板里冒泡上来的不算
         if (lightDismissRef.current && e.target === e.currentTarget) closeRef.current()

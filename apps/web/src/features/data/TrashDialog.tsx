@@ -124,6 +124,8 @@ function TrashDialogContent() {
         title="回收站"
         description="移出清单的项目先放在这里，可以恢复。恢复会把记录、标签、分类、暂停/归档、检查状态与待确认改写告警一并带回来；彻底删除前会自动做一次数据库备份，彻底删除不可恢复（磁盘上的仓库始终不动）。"
         size="wide"
+        /* 列表管理页：关掉不丢东西；彻底删除另有阻断型确认框盖在上面 */
+        tier="light"
         onClose={close}
       >
         {banner ? (
