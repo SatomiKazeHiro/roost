@@ -6,7 +6,7 @@ import {
   type ProjectListItem,
   type ProjectSort,
   type RepoStatus,
-} from '@git-nest/core'
+} from '@roost/core'
 import { Button, EmptyState } from '@/components/ui'
 import { categoryLabelOf } from '@/features/categories/label'
 import { useCategories } from '@/features/categories/queries'

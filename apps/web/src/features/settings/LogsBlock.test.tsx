@@ -19,15 +19,15 @@ import { DIAGNOSTICS_NOTE_MAX, LogsBlock } from './LogsBlock'
  * 4. `diagnosticsDir === null` 时禁用导出并说明原因（不让用户点了才吃 409）。
  */
 
-const logsDir = 'D:/data/git-nest/logs'
-const diagnosticsDir = 'D:/data/git-nest/diagnostics'
+const logsDir = 'D:/data/roost/logs'
+const diagnosticsDir = 'D:/data/roost/diagnostics'
 const limits = { maxBytes: 2 * 1024 * 1024, keepFiles: 3 }
 
 function logsFixture(overrides: Partial<LogsInfo> = {}): LogsInfo {
   return {
     dir: logsDir,
     appLog: `${logsDir}/app.log`,
-    shellLog: `${logsDir}/git-nest.log`,
+    shellLog: `${logsDir}/roost.log`,
     diagnosticsDir,
     files: [],
     limits,
@@ -213,7 +213,7 @@ describe('日志目录与文件列表', () => {
     installTauri(invoke)
 
     const appLog = logFile('app.log', 2048, 2 * 60_000)
-    const shellLog = logFile('git-nest.log', 1024, 3 * 3_600_000)
+    const shellLog = logFile('roost.log', 1024, 3 * 3_600_000)
     server.use(
       http.get('/api/data/logs', () =>
         HttpResponse.json(
@@ -232,7 +232,7 @@ describe('日志目录与文件列表', () => {
     const rows = within(list).getAllByRole('listitem')
     expect(rows).toHaveLength(2)
     expect(rows[0]?.textContent).toContain('app.log')
-    expect(rows[1]?.textContent).toContain('git-nest.log')
+    expect(rows[1]?.textContent).toContain('roost.log')
 
     // 大小与相对时间（title 给 ISO）
     expect(within(list).getByText(formatBytes(2048))).toBeTruthy()
@@ -250,7 +250,7 @@ describe('日志目录与文件列表', () => {
     expect(blockText).toContain('自动轮转裁剪')
     // 说明：日志在哪、诊断包包含什么、为什么便于排查
     expect(blockText).toContain('logs/app.log')
-    expect(blockText).toContain('logs/git-nest.log')
+    expect(blockText).toContain('logs/roost.log')
     expect(blockText).toContain('运行环境')
     expect(blockText).toContain('数据库结构指纹')
     expect(blockText).toContain('当前设置')
@@ -275,7 +275,7 @@ describe('日志目录与文件列表', () => {
 
 describe('导出诊断包', () => {
   const created = {
-    path: `${diagnosticsDir}/git-nest-diag-20261219-153000.json`,
+    path: `${diagnosticsDir}/roost-diag-20261219-153000.json`,
     dir: diagnosticsDir,
     bytes: 32_768,
     generatedAt: '2026-12-19T07:30:00.000Z',
@@ -325,7 +325,7 @@ describe('导出诊断包', () => {
 
     const result = await screen.findByTestId('diagnostics-result')
     await waitFor(() => expect(result.textContent).toContain('已生成：'))
-    expect(result.textContent).toContain('git-nest-diag-20261219-153000.json')
+    expect(result.textContent).toContain('roost-diag-20261219-153000.json')
     expect(result.textContent).toContain(created.path)
     expect(result.textContent).toContain(formatBytes(created.bytes))
 

@@ -1,7 +1,7 @@
 import path from 'node:path'
 import type { FastifyPluginAsync } from 'fastify'
 import { z } from 'zod'
-import { MAX_SCAN_RESULTS, tagNameSchema } from '@git-nest/core'
+import { MAX_SCAN_RESULTS, tagNameSchema } from '@roost/core'
 import type { DB } from '../db/index.ts'
 import { logEvent } from '../lib/app-log.ts'
 import { badRequest, conflict } from '../lib/errors.ts'

@@ -1,4 +1,4 @@
-import { findLogo, readmeStamp } from '@git-nest/core/git'
+import { findLogo, readmeStamp } from '@roost/core/git'
 import type { DB } from '../db/index.ts'
 import { getLogo, logoPaths, saveLogo } from '../repos/logos.ts'
 

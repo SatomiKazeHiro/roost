@@ -1,21 +1,21 @@
 # src-tauri —— Tauri 2 桌面壳
 
 壳只管窗口、sidecar、数据根与两条壳能力；界面在 `apps/web`，API 在 `apps/server`（Node）。**当前只正式支持 Windows 便携版**
-（`dist/git-nest-portable/`）；安装版未启用，macOS/Linux 未验证。定位/设计/评审见
+（`dist/roost-portable/`）；安装版未启用，macOS/Linux 未验证。定位/设计/评审见
 [`软件定位`](../docs/软件定位.md)、[`DESIGN`](../docs/DESIGN.md)、[`REVIEW`](../docs/REVIEW.md)；日志与排查见 `DESIGN.md` §14 与根 README。
 
 ## 1. 架构与运行时布局
 
 ```
 开发：Tauri(debug) ─ Vite 36378 + API 36379（beforeDevCommand: pnpm dev；debug 壳不拉 sidecar）
-发布：git-nest.exe（内嵌前端）─拉起─ git-nest-server.exe（随包 Node 运行时）
-        └─ binaries/node-resources/git-nest-server/index.mjs（服务本体）
+发布：roost.exe（内嵌前端）─拉起─ roost-server.exe（随包 Node 运行时）
+        └─ binaries/node-resources/roost-server/index.mjs（服务本体）
              └─ node_modules/{better-sqlite3, bindings, file-uri-to-path}
-数据根：<exe 目录>/git-nest-data/
+数据根：<exe 目录>/roost-data/
 ```
 
-便携产物 `dist/git-nest-portable/`：`git-nest.exe`、`git-nest-server.exe`、
-`binaries/node-resources/git-nest-server/`（`index.mjs`、`run.cjs`、`node_modules/`）；`git-nest-data/` 首次启动创建、重装保留。
+便携产物 `dist/roost-portable/`：`roost.exe`、`roost-server.exe`、
+`binaries/node-resources/roost-server/`（`index.mjs`、`run.cjs`、`node_modules/`）；`roost-data/` 首次启动创建、重装保留。
 
 - 布局唯一描述 `scripts/lib/runtime-layout.mjs`（装配/冒烟共用，安装版复用）；`build-sidecar.mjs` 每次重建 `src-tauri/binaries/`。
 - `externalBin` 落 exe 旁并去掉 `-<triple>`；`resources` 保留 glob 前缀（`binaries/node-resources/...`）；`launcher_path()` /
@@ -23,38 +23,38 @@
 
 ## 2. 数据根与运行时目录
 
-**数据永远在 exe 旁**：`<exe 目录>/git-nest-data/`；`GIT_NEST_DATA_DIR` 是唯一显式覆盖。**没有退回系统目录那一档**——旧行为
+**数据永远在 exe 旁**：`<exe 目录>/roost-data/`；`ROOST_DATA_DIR` 是唯一显式覆盖。**没有退回系统目录那一档**——旧行为
 （不可写就悄悄退 `%LOCALAPPDATA%`）已验证失败并放弃：数据跑偏，本机 WebView2 在 C 盘也建不起 environment。
 
 - 可写探测 `probe_writable_dir` 真写文件再删；不能看权限位或 `create_dir_all`（已存在只读目录会假成功，ACL 拒绝常被属性面板掩盖）。
 - 写不进就中止（`choose_data_root`，纯函数有 Rust 单测）：报错给三条出路；日志系统未起，故 stderr + 尽力写
-  `<exe>/git-nest-startup-error.log`（再 `%TEMP%`）+ `rfd` 对话框 + panic（`panic_on_no_data_root`）。
+  `<exe>/roost-startup-error.log`（再 `%TEMP%`）+ `rfd` 对话框 + panic（`panic_on_no_data_root`）。
 - `WEBVIEW2_USER_DATA_FOLDER=<数据根>/EBWebView` 必须在**建窗前**设（`prepare_webview2_data_dir`）：本机默认 C 盘会
   `WindowsError(0x8000FFFF)`，换 D 盘（换**卷**）才正常（`%TEMP%` 也在 C 盘）；设失败记日志、回退默认。
 
 ```
-<exe 目录>/git-nest-data/
-  git-nest.db（+ -wal/-shm）  EBWebView/  logs/（壳 git-nest.log + 服务端日志）
+<exe 目录>/roost-data/
+  roost.db（+ -wal/-shm）  EBWebView/  logs/（壳 roost.log + 服务端日志）
   exports/  backups/  image-cache/  diagnostics/（诊断包；日志与诊断细节见 DESIGN §14）
 ```
 
-DB/EBWebView/logs 由壳创建，其余服务端按需。开发态：debug 壳数据在 `src-tauri/target/debug/git-nest-data/`，API 用仓库
-`data/git-nest.db`。安装：便携版是当前交付；NSIS 配 `installMode:"currentUser"`（落
-`%LOCALAPPDATA%\git-nest\`）但未启用、未真装；MSI per-machine 默认 Program Files（只读，与 exe 旁数据冲突），不交付、启用前须先定数据根。
+DB/EBWebView/logs 由壳创建，其余服务端按需。开发态：debug 壳数据在 `src-tauri/target/debug/roost-data/`，API 用仓库
+`data/roost.db`。安装：便携版是当前交付；NSIS 配 `installMode:"currentUser"`（落
+`%LOCALAPPDATA%\roost\`）但未启用、未真装；MSI per-machine 默认 Program Files（只读，与 exe 旁数据冲突），不交付、启用前须先定数据根。
 
 ## 3. 环境变量
 
 | 变量 | 谁读 | 作用 / 默认 |
 |---|---|---|
-| `GIT_NEST_DATA_DIR` | 壳 | 显式数据根（最高优先）；未设 = `<exe>/git-nest-data` |
-| `GIT_NEST_DB` | 服务端 | 数据库路径；壳传 `path_for_child(<数据根>/git-nest.db)`；开发默认 `data/git-nest.db` |
-| `GIT_NEST_PORT` | 服务端 | API 端口；壳传 `ports::API_PORT`；默认 36379 |
-| `GIT_NEST_HOST` | 服务端 | 监听地址，默认 `127.0.0.1`；非回环会告警（无鉴权） |
-| `GIT_NEST_CORS` | 服务端 | 允许来源；壳传 webview origin；开发默认 `http://localhost:36378` |
-| `GIT_NEST_TAURI_ORIGIN` | 服务端 | webview 来源白名单；默认 `tauri://localhost,http://tauri.localhost,https://tauri.localhost` |
-| `GIT_NEST_EXPORTS_DIR` / `GIT_NEST_BACKUPS_DIR` | 服务端 | 导出 / 备份目录；默认 `<DB 目录>/exports`、`/backups` |
-| `GIT_NEST_API` | Vite | dev 代理目标；默认 `http://127.0.0.1:36379` |
-| `GIT_NEST_PORTABLE_OUT` / `GIT_NEST_TARGET_TRIPLE` | `build-portable` | 便携输出 / 目标 triple；默认 `dist/git-nest-portable` / `rustc --print host-tuple` |
+| `ROOST_DATA_DIR` | 壳 | 显式数据根（最高优先）；未设 = `<exe>/roost-data` |
+| `ROOST_DB` | 服务端 | 数据库路径；壳传 `path_for_child(<数据根>/roost.db)`；开发默认 `data/roost.db` |
+| `ROOST_PORT` | 服务端 | API 端口；壳传 `ports::API_PORT`；默认 36379 |
+| `ROOST_HOST` | 服务端 | 监听地址，默认 `127.0.0.1`；非回环会告警（无鉴权） |
+| `ROOST_CORS` | 服务端 | 允许来源；壳传 webview origin；开发默认 `http://localhost:36378` |
+| `ROOST_TAURI_ORIGIN` | 服务端 | webview 来源白名单；默认 `tauri://localhost,http://tauri.localhost,https://tauri.localhost` |
+| `ROOST_EXPORTS_DIR` / `ROOST_BACKUPS_DIR` | 服务端 | 导出 / 备份目录；默认 `<DB 目录>/exports`、`/backups` |
+| `ROOST_API` | Vite | dev 代理目标；默认 `http://127.0.0.1:36379` |
+| `ROOST_PORTABLE_OUT` / `ROOST_TARGET_TRIPLE` | `build-portable` | 便携输出 / 目标 triple；默认 `dist/roost-portable` / `rustc --print host-tuple` |
 
 日志/诊断环境变量见 `DESIGN.md` §14 与根 README。
 
@@ -72,13 +72,13 @@ DB/EBWebView/logs 由壳创建，其余服务端按需。开发态：debug 壳�
 另：`pnpm typecheck`、`pnpm test`、`cargo test --manifest-path src-tauri/Cargo.toml`、`pnpm check:encoding`。
 
 - **dev**：`gen` → `sidecar` → `tauri dev`；`beforeDevCommand` 在项目根拉起 `pnpm dev`，退出时 Tauri 收掉。界面 Vite 36378（HMR）、
-  服务 `pnpm dev`（壳不拉 sidecar）、DB 仓库 `data/git-nest.db`、壳数据 `target/debug/git-nest-data/`。debug 不拉 sidecar 但构建校验
+  服务 `pnpm dev`（壳不拉 sidecar）、DB 仓库 `data/roost.db`、壳数据 `target/debug/roost-data/`。debug 不拉 sidecar 但构建校验
   `externalBin`，`desktop:sidecar` 不能省；**不要同时另开 `pnpm dev`**（`strictPort` 报错）。
 - **portable**：`desktop:release`（`--no-bundle`，前端由 `beforeBuildCommand` 内嵌）→ `build-portable.mjs`；只清理运行时、
-  保留 `git-nest-data/`；不绕过 `beforeBuildCommand`；不能只拷 `git-nest.exe`。界面内嵌、壳拉 sidecar、DB 与壳数据都在 `<exe>/git-nest-data/`。
+  保留 `roost-data/`；不绕过 `beforeBuildCommand`；不能只拷 `roost.exe`。界面内嵌、壳拉 sidecar、DB 与壳数据都在 `<exe>/roost-data/`。
 - `gen/app.config.json` 由 `build.rs` 与 `gen-tauri-dev-config.mjs` 从 core 生成，`tauri.conf.json` 刻意不写 `devUrl`；`icons/` 是占位图。
-- 验收：`typecheck`/`test`/`cargo test` → `desktop:dev` 出窗口且关窗释放端口 → `desktop:portable` → 复制到临时目录只启动 `git-nest.exe`：
-  数据在 exe 旁、日志有「已拉起 sidecar」、`/api/health` 为 `{"ok":true,"database":"ok"}`、关窗后 `git-nest-server.exe` 退出 → 冒烟
+- 验收：`typecheck`/`test`/`cargo test` → `desktop:dev` 出窗口且关窗释放端口 → `desktop:portable` → 复制到临时目录只启动 `roost.exe`：
+  数据在 exe 旁、日志有「已拉起 sidecar」、`/api/health` 为 `{"ok":true,"database":"ok"}`、关窗后 `roost-server.exe` 退出 → 冒烟
   `bin` 通过、`--no-native` 失败。
 
 ## 5. 单实例
@@ -90,19 +90,19 @@ DB/EBWebView/logs 由壳创建，其余服务端按需。开发态：debug 壳�
 
 ## 6. 启动、窗口与前端接线
 
-`run()`：定数据根（失败 `panic_on_no_data_root`）→ 注册单实例、日志（stderr + 数据根 `logs/git-nest.log`）、shell/dialog、两条命令 →
+`run()`：定数据根（失败 `panic_on_no_data_root`）→ 注册单实例、日志（stderr + 数据根 `logs/roost.log`）、shell/dialog、两条命令 →
 `setup` 设 WebView2 → **先拉 sidecar（仅 release）** → 建窗注入、看门狗 → `ExitRequested` 取走句柄并 kill（`kill(self)` 夺所有权，故用
 `Mutex<Option<CommandChild>>` + `take()`）。
 
 - **窗口在 Rust 建**（不写 `app.windows`）只为注入时机：`initialization_script` 在页面脚本前执行，避免 `setup` 里补 `eval` 与首屏请求
-  赛跑。参数：`git-nest`、1280×840、最小 960×600、居中、可缩放、`decorations(false)`、白底。
+  赛跑。参数：`roost`、1280×840、最小 960×600、居中、可缩放、`decorations(false)`、白底。
 - **首屏就绪**：壳先拉 sidecar 再建窗；前端 `main.tsx` 挂载 React 前用 `waitForApiReady()` 轮询 `/api/health`（最多 5s，间隔 150ms），
   避免首屏请求赶在 Node listen 之前失败（会闪错并在日志里留下假的 `api.network`）。等不到也照常挂载，让真实错误界面与上报说明问题。
 - 无系统标题栏：拖动靠 `data-tauri-drag-region`，按钮由 `TitleBar.tsx` 画；`index.html` 纯 HTML/CSS 启动壳让 HTML 一到就能拖能关、不等
   React。**看门狗** `watch_title_bar` 等 15 秒内的 `app_mounted`（启动壳一次 + React 一次，幂等）；超时 `set_decorations(true)` 还回
   系统标题栏。
 - **API 地址注入**：打包后无 Vite 代理，`/api` 会打到 webview 自己；壳注入
-  `globalThis.__GIT_NEST_API_BASE__ = "http://127.0.0.1:<API_PORT>"`；前端拼接统一走 `apps/web/src/lib/api.ts` 的 `apiUrl()`
+  `globalThis.__ROOST_API_BASE__ = "http://127.0.0.1:<API_PORT>"`；前端拼接统一走 `apps/web/src/lib/api.ts` 的 `apiUrl()`
   （fetch/EventSource/图片），`apiUrl.guard.test.ts` + `apiUrl.scan.ts` 禁裸 `/api`；拿不到注入值退回相对路径；不经 IPC/ACL；不用
   构建期 `define` 钉端口。
 - **打开目录**：`open_directory` 只接受绝对路径且 `is_dir()`，交 `open` crate，不放宽 shell open scope；自定义命令各需
@@ -129,9 +129,9 @@ DB/EBWebView/logs 由壳创建，其余服务端按需。开发态：debug 壳�
 拷 `better-sqlite3`（含 `.node`）/`bindings`/`file-uri-to-path`，把**构建机 Node** 复制为 `externalBin`；产物与
 构建机同平台，跨平台需在对应平台构建。`run.cjs` 是薄引导；**壳实际传 `index.mjs`**，`run.cjs` 只有冒烟 `bin` 变体在用。
 
-拉起（`spawn_api_server`，仅 release；debug 直接 `None`）：解析入口与 `git-nest-server.exe`（缺则记日志返回），经 `tauri-plugin-shell`
-的 Rust API `sidecar("git-nest-server")` 启动，argv 为入口绝对路径，env 传 `GIT_NEST_PORT`、`GIT_NEST_CORS`（`webview_origin()`）、
-`GIT_NEST_DB`（`path_for_child(<数据根>/git-nest.db)`）。持续排空 stdout/stderr 转进壳日志（管道满阻塞 Node；也留下 Node 报错），
+拉起（`spawn_api_server`，仅 release；debug 直接 `None`）：解析入口与 `roost-server.exe`（缺则记日志返回），经 `tauri-plugin-shell`
+的 Rust API `sidecar("roost-server")` 启动，argv 为入口绝对路径，env 传 `ROOST_PORT`、`ROOST_CORS`（`webview_origin()`）、
+`ROOST_DB`（`path_for_child(<数据根>/roost.db)`）。持续排空 stdout/stderr 转进壳日志（管道满阻塞 Node；也留下 Node 报错），
 `Terminated` 记退出码；走 Rust API 不需 `shell:allow-execute`。限制：API 端口固定 36379，被占只在日志见 `EADDRINUSE`、界面说连不上；
 无就绪探测。冒烟复制到 `%TEMP%` 空目录、清 `NODE_PATH` 再跑（就地跑会命中仓库 `node_modules`，无鉴别力）。
 
@@ -151,17 +151,17 @@ connect-src 'self' ipc: http://ipc.localhost http://localhost:* http://127.0.0.1
 
 `script-src` 不放开 inline/eval；启动壳内联 `<script>` 由构建算 sha256（内联属性不算，故字体切 `all` 用脚本不用 `onload=`）；
 `style-src` 的 `'unsafe-inline'` 是 React 内联 style 需要；`img-src` 的 localhost 通配给 logo 与 README 代理图 `/api/img`，**不放
-`https:`**（绕开代理直连图床在 CSP 层失败）；`connect-src` 含 IPC、API 端口通配（`GIT_NEST_PORT` 可覆盖）与 dev `ws:`（`http:` 不匹配 `ws:`）。
+`https:`**（绕开代理直连图床在 CSP 层失败）；`connect-src` 含 IPC、API 端口通配（`ROOST_PORT` 可覆盖）与 dev `ws:`（`http:` 不匹配 `ws:`）。
 （Google Fonts 是唯一第三方请求；更严可删链接与两条字体 CSP）
 
-Origin/写闸：壳传 `GIT_NEST_CORS=webview_origin()`（Windows `http://tauri.localhost`，其余 `tauri://localhost`），服务端还认 `tauriOrigins`
+Origin/写闸：壳传 `ROOST_CORS=webview_origin()`（Windows `http://tauri.localhost`，其余 `tauri://localhost`），服务端还认 `tauriOrigins`
 三种；带 Origin 的非白名单写请求 403；CORS `methods` 列全（默认只有 GET/HEAD/POST）；SSE 写 `reply.raw` 时按同一白名单补头（`origins.ts`）；
-服务端默认只听 `127.0.0.1`，`GIT_NEST_HOST` 非回环告警。其余见 `DESIGN.md` §9。
+服务端默认只听 `127.0.0.1`，`ROOST_HOST` 非回环告警。其余见 `DESIGN.md` §9。
 
 ## 10. 避坑清单
 
-1. **数据根与 WebView2**：数据永远 exe 旁，`GIT_NEST_DATA_DIR` 只作逃生口，不可写就中止（探测要真写文件）；建窗前设 `WEBVIEW2_USER_DATA_FOLDER`，C 盘失败时换的是**卷**（`%TEMP%` 也在 C 盘）。（`choose_data_root`/`prepare_webview2_data_dir`）
-2. **日志与 sidecar**：release 没有控制台：日志落盘、sidecar 输出排空并转发（管道满会卡死）、早期死路弹框并写 `git-nest-startup-error.log`；退出不杀子进程留 `EADDRINUSE`，句柄 `Mutex<Option<CommandChild>>`，`ExitRequested` 里 `take()` 后 kill。（`run()`、`spawn_sidecar`、`ApiServer`）
+1. **数据根与 WebView2**：数据永远 exe 旁，`ROOST_DATA_DIR` 只作逃生口，不可写就中止（探测要真写文件）；建窗前设 `WEBVIEW2_USER_DATA_FOLDER`，C 盘失败时换的是**卷**（`%TEMP%` 也在 C 盘）。（`choose_data_root`/`prepare_webview2_data_dir`）
+2. **日志与 sidecar**：release 没有控制台：日志落盘、sidecar 输出排空并转发（管道满会卡死）、早期死路弹框并写 `roost-startup-error.log`；退出不杀子进程留 `EADDRINUSE`，句柄 `Mutex<Option<CommandChild>>`，`ExitRequested` 里 `take()` 后 kill。（`run()`、`spawn_sidecar`、`ApiServer`）
 3. **`\\?\` 路径**：`resource_dir()` 可能给 verbatim 路径，Node 拆成 `D:` 报 `EISDIR`；跨进程路径一律 `path_for_child()`，UNC/大小写要认。（`strip_verbatim_prefix`）
 4. **资源落点**：`resources` 保留 glob 前缀、`externalBin` 剥三元组后缀；布局看打包器清单（`wix/x64/main.wxs`），别从 `--no-bundle` 暂存目录推断。（`launcher_path`、`tauri.conf.json`）
 5. **CORS/Origin**：写方法预检、webview 来源、SSE 头三处最易漏；SSE 与普通接口共用 `allowedOrigins()`；另加跨站写闸。（`app.ts`、`origins.ts`）
@@ -174,8 +174,8 @@ Origin/写闸：壳传 `GIT_NEST_CORS=webview_origin()`（Windows `http://tauri.
 
 ## 11. 故障排查
 
-- 启动失败/点了没反应：看 `<数据根>/logs/git-nest.log` 与 `<exe>/git-nest-startup-error.log`；日志与诊断包见 `DESIGN.md` §14 与根 README。
-- 界面空/连不上后端：确认 `git-nest-data/logs/` 有本次新增日志、同目录有 `git-nest-server.exe` 与 `binaries/node-resources/git-nest-server/index.mjs`；搜「已拉起 sidecar」「sidecar 退出」「EADDRINUSE」「未收到前端的存活上报」；`curl http://127.0.0.1:36379/api/health` 应为 `{"ok":true,"database":"ok"}`；出现 `incoming request` = 前端打到了 sidecar。
+- 启动失败/点了没反应：看 `<数据根>/logs/roost.log` 与 `<exe>/roost-startup-error.log`；日志与诊断包见 `DESIGN.md` §14 与根 README。
+- 界面空/连不上后端：确认 `roost-data/logs/` 有本次新增日志、同目录有 `roost-server.exe` 与 `binaries/node-resources/roost-server/index.mjs`；搜「已拉起 sidecar」「sidecar 退出」「EADDRINUSE」「未收到前端的存活上报」；`curl http://127.0.0.1:36379/api/health` 应为 `{"ok":true,"database":"ok"}`；出现 `incoming request` = 前端打到了 sidecar。
 - 关闭残留看日志末尾「正在关掉 sidecar」「sidecar 退出」；schema 看 `GET /api/schema`。
 - 所有仓库瞬间报 `cannot open '.git/FETCH_HEAD': Permission denied`：先确认不是把便携版放在代码工作区/沙箱受限目录里运行（子进程 git 能读不能写仓库）；把整个应用目录移到普通可写位置再试。可用终端 `git fetch` 做对照；日志 `app.log` 的 `sync.error` 会记下原始错误。
 

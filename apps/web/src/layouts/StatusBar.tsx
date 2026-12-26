@@ -1,4 +1,4 @@
-import { APP_VERSION } from '@git-nest/core'
+import { APP_VERSION } from '@roost/core'
 import { RefreshCw } from 'lucide-react'
 import { ApiError } from '@/lib/api'
 import { formatRelative } from '@/lib/format'

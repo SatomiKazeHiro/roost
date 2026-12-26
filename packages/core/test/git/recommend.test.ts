@@ -28,7 +28,7 @@ afterAll(() => cleanup(...dirs))
  * （`refusing to update checked out branch`），那是 git 的保护，不是测试环境问题。
  */
 function pair(name: string) {
-  const root = tempDir(`gitnest-rec-${name}-`)
+  const root = tempDir(`roost-rec-${name}-`)
   const origin = path.join(root, 'origin.git')
   fs.mkdirSync(origin, { recursive: true })
   git(origin, 'init', '--bare', '--initial-branch=main')

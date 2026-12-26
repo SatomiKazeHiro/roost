@@ -1,5 +1,5 @@
 {
-  "name": "@git-nest/web",
+  "name": "@roost/web",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@git-nest/core": "workspace:*",
+    "@roost/core": "workspace:*",
     "@tanstack/react-query": "^5.90.2",
     "ahooks": "^3.9.5",
     "es-toolkit": "^1.42.0",

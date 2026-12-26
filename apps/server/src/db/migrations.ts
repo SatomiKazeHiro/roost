@@ -1,4 +1,4 @@
-import { BUILTIN_CATEGORIES } from '@git-nest/core'
+import { BUILTIN_CATEGORIES } from '@roost/core'
 
 /**
  * Schema。**已经到了「用户数据要保」的阶段：新表 / 删表追加一条迁移，旧库启动时按序升级。**

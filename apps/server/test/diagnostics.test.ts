@@ -3,8 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { APP_VERSION } from '@git-nest/core'
-import { clearCommandLog, recentCommands, runGit } from '@git-nest/core/git'
+import { APP_VERSION } from '@roost/core'
+import { clearCommandLog, recentCommands, runGit } from '@roost/core/git'
 import { buildApp } from '../src/app.ts'
 import { openDatabase, type DB } from '../src/db/index.ts'
 import { migrations } from '../src/db/migrations.ts'
@@ -59,12 +59,12 @@ vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
 
 const json = { 'content-type': 'application/json' }
 const ENV_KEYS = [
-  'GIT_NEST_LOG_DIR',
-  'GIT_NEST_LOG_LEVEL',
-  'GIT_NEST_LOG_MAX_BYTES',
-  'GIT_NEST_LOG_KEEP_FILES',
-  'GIT_NEST_DIAGNOSTICS_DIR',
-  'GIT_NEST_BACKUPS_DIR',
+  'ROOST_LOG_DIR',
+  'ROOST_LOG_LEVEL',
+  'ROOST_LOG_MAX_BYTES',
+  'ROOST_LOG_KEEP_FILES',
+  'ROOST_DIAGNOSTICS_DIR',
+  'ROOST_BACKUPS_DIR',
 ] as const
 
 type FastifyApp = ReturnType<typeof buildApp>['app']
@@ -75,7 +75,7 @@ const savedEnv: Record<string, string | undefined> = {}
 const openApps: { app: FastifyApp; db: DB }[] = []
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-diagnostics-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-diagnostics-')))
   for (const key of ENV_KEYS) {
     savedEnv[key] = process.env[key]
     delete process.env[key]
@@ -138,7 +138,7 @@ async function waitUntil(check: () => boolean, timeoutMs = 15_000, intervalMs = 
 /** 文件库 + 默认派生目录（logDir / diagnosticsDir / backupsDir 都从数据库旁派生）+ 注入 exportsDir。 */
 function makeFileApp(tag: string, options: Partial<Parameters<typeof buildApp>[0]> = {}) {
   const base = tempDir(tag)
-  const dbFile = path.join(base, 'data', 'git-nest.db')
+  const dbFile = path.join(base, 'data', 'roost.db')
   const db = openDatabase(dbFile)
   const exportsDir = path.join(base, 'exports')
   const built = buildApp({ db, logger: false, exportsDir, ...options })
@@ -185,20 +185,20 @@ describe('resolveDiagnosticsDir', () => {
     const dir = tempDir('diag-resolve')
     const explicit = path.join(dir, 'explicit-diag')
     const envDir = path.join(dir, 'env-diag')
-    const dbFile = path.join(dir, 'data', 'git-nest.db')
+    const dbFile = path.join(dir, 'data', 'roost.db')
     expect(resolveDiagnosticsDir(':memory:')).toBeNull()
     expect(resolveDiagnosticsDir('')).toBeNull()
     expect(resolveDiagnosticsDir(dbFile)).toBe(path.join(dir, 'data', 'diagnostics'))
     expect(resolveDiagnosticsDir(':memory:', explicit)).toBe(explicit)
     expect(resolveDiagnosticsDir(':memory:', null)).toBeNull()
-    process.env['GIT_NEST_DIAGNOSTICS_DIR'] = envDir
+    process.env['ROOST_DIAGNOSTICS_DIR'] = envDir
     try {
       expect(resolveDiagnosticsDir(':memory:')).toBe(envDir)
       expect(resolveDiagnosticsDir(':memory:', null)).toBeNull()
       expect(resolveDiagnosticsDir(':memory:', explicit)).toBe(explicit)
       expect(resolveDiagnosticsDir(':memory:', '')).toBe(envDir)
     } finally {
-      delete process.env['GIT_NEST_DIAGNOSTICS_DIR']
+      delete process.env['ROOST_DIAGNOSTICS_DIR']
     }
   })
 })
@@ -413,13 +413,13 @@ describe('POST /api/data/diagnostics：整包内容与脱敏', () => {
       ).statusCode,
     ).toBe(200)
 
-    // 壳日志（git-nest.log）：250 行，尾部带凭据；诊断包只取最后 200 行并脱敏
+    // 壳日志（roost.log）：250 行，尾部带凭据；诊断包只取最后 200 行并脱敏
     const shellLines = Array.from({ length: 250 }, (_, i) => {
       if (i === 249) return 'shell 249 Authorization: Bearer supersecret-shell-token'
       if (i === 248) return 'shell 248 https://user:pass@github.com/a/b.git?token=abc'
       return `shell line ${i}`
     })
-    fs.writeFileSync(path.join(logDir, 'git-nest.log'), `${shellLines.join('\n')}\n`, 'utf8')
+    fs.writeFileSync(path.join(logDir, 'roost.log'), `${shellLines.join('\n')}\n`, 'utf8')
 
     // 手工追加一条「旧/原始」JSONL 行（模拟未经 app-log 脱敏的日志）：尾部也要擦干净
     fs.appendFileSync(
@@ -447,7 +447,7 @@ describe('POST /api/data/diagnostics：整包内容与脱敏', () => {
     const result = res.json() as { path: string; dir: string; bytes: number; generatedAt: string }
     expect(Object.keys(result).sort()).toEqual(['bytes', 'dir', 'generatedAt', 'path'])
     expect(result.dir).toBe(path.resolve(diagnosticsDir))
-    expect(result.path).toMatch(/git-nest-diag-\d{8}-\d{6}(?:-\d+)?\.json$/)
+    expect(result.path).toMatch(/roost-diag-\d{8}-\d{6}(?:-\d+)?\.json$/)
     expect(path.dirname(result.path)).toBe(path.resolve(diagnosticsDir))
     expect(fs.existsSync(result.path)).toBe(true)
     expect(result.bytes).toBe(fs.statSync(result.path).size)
@@ -458,7 +458,7 @@ describe('POST /api/data/diagnostics：整包内容与脱敏', () => {
     const pack = readPack(result.path)
 
     /* ---- 顶层与元信息 ---- */
-    expect(pack.format).toBe('git-nest-diagnostics')
+    expect(pack.format).toBe('roost-diagnostics')
     expect(pack.version).toBe(1)
     expect(pack.generatedAt).toBe(result.generatedAt)
     expect(pack.truncated).toBeUndefined()
@@ -469,7 +469,7 @@ describe('POST /api/data/diagnostics：整包内容与脱敏', () => {
     expect(pack.note).not.toContain('notesecret')
 
     expect(pack.app).toMatchObject({
-      name: 'git-nest',
+      name: 'roost',
       version: APP_VERSION,
       pid: process.pid,
       node: process.version,
@@ -605,7 +605,7 @@ describe('POST /api/data/diagnostics：整包内容与脱敏', () => {
 
     /* ---- 日志 tail ---- */
     expect(pack.logs.appFile).toBe(path.join(path.resolve(logDir), 'app.log'))
-    expect(pack.logs.shellFile).toBe(path.join(path.resolve(logDir), 'git-nest.log'))
+    expect(pack.logs.shellFile).toBe(path.join(path.resolve(logDir), 'roost.log'))
     expect(pack.logs.shellTail).toHaveLength(PACK_SHELL_TAIL_LINES)
     expect(pack.logs.shellTail[0]).toBe('shell line 50') // 250 行里只取最后 200 行
     expect(pack.logs.shellTail[198]).toBe('shell 248 https://***@github.com/a/b.git?token=***')
@@ -738,7 +738,7 @@ describe('诊断包的有界性：tail 行数、activity 条数、1.5MB 软上�
     expect(labels.at(-1)).toBe('fill-999') // 保留的是更新的那批
     expect(labels).not.toContain('fill-0') // 最旧的先被裁
     // 结构完整、JSON 可解析
-    expect(pack.format).toBe('git-nest-diagnostics')
+    expect(pack.format).toBe('roost-diagnostics')
     expect(pack.counts.projects).toBe(0)
     expect(pack.logs.appTail).toEqual([])
   })
@@ -866,7 +866,7 @@ describe('保留最近 10 份、同秒不覆盖、无关文件不动', () => {
     const oldFiles: string[] = []
     const t0 = Date.now() - 500_000
     for (let i = 1; i <= 11; i += 1) {
-      const name = `git-nest-diag-20260101-${String(i).padStart(6, '0')}.json`
+      const name = `roost-diag-20260101-${String(i).padStart(6, '0')}.json`
       const file = path.join(dir, name)
       fs.writeFileSync(file, JSON.stringify({ old: i }), 'utf8')
       fs.utimesSync(file, new Date(t0 + i * 1000), new Date(t0 + i * 1000))
@@ -874,7 +874,7 @@ describe('保留最近 10 份、同秒不覆盖、无关文件不动', () => {
     }
     const unrelated = path.join(dir, 'keep-me.json')
     fs.writeFileSync(unrelated, 'do not touch', 'utf8')
-    fs.writeFileSync(path.join(dir, 'git-nest-diag-not-a-date.json'), 'ignored', 'utf8')
+    fs.writeFileSync(path.join(dir, 'roost-diag-not-a-date.json'), 'ignored', 'utf8')
 
     const res = await app.inject({ method: 'POST', url: '/api/data/diagnostics', headers: json, payload: {} })
     expect(res.statusCode).toBe(200)
@@ -882,7 +882,7 @@ describe('保留最近 10 份、同秒不覆盖、无关文件不动', () => {
 
     const diagFiles = fs
       .readdirSync(dir)
-      .filter((n) => /^git-nest-diag-\d{8}-\d{6}(?:-\d+)?\.json$/.test(n))
+      .filter((n) => /^roost-diag-\d{8}-\d{6}(?:-\d+)?\.json$/.test(n))
     expect(diagFiles).toHaveLength(DIAGNOSTICS_KEEP)
     expect(diagFiles).toContain(newName)
     // 最旧两份（i=1、i=2）被裁掉；i=3..11 还在
@@ -891,7 +891,7 @@ describe('保留最近 10 份、同秒不覆盖、无关文件不动', () => {
     for (const name of oldFiles.slice(2)) expect(fs.existsSync(path.join(dir, name))).toBe(true)
     // 无关文件一个不动
     expect(fs.readFileSync(unrelated, 'utf8')).toBe('do not touch')
-    expect(fs.existsSync(path.join(dir, 'git-nest-diag-not-a-date.json'))).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'roost-diag-not-a-date.json'))).toBe(true)
   })
 
   it('同一秒内连导两份不覆盖：依次得到 base 与 -2（库层固定 now 验证）', async () => {
@@ -899,7 +899,7 @@ describe('保留最近 10 份、同秒不覆盖、无关文件不动', () => {
     const now = new Date('2026-12-19T08:09:10')
     const first = writeDirect(ctx, now, 'first')
     const second = writeDirect(ctx, now, 'second')
-    const expectedBase = `git-nest-diag-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}.json`
+    const expectedBase = `roost-diag-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}.json`
     expect(path.basename(first.path)).toBe(expectedBase)
     expect(path.basename(second.path)).toBe(expectedBase.replace(/\.json$/, '-2.json'))
     expect(first.generatedAt).toBe(now.toISOString())

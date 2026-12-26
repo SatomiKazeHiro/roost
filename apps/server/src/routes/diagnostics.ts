@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify'
-import { clearCommandLog, recentCommands } from '@git-nest/core/git'
+import { clearCommandLog, recentCommands } from '@roost/core/git'
 import type { DB } from '../db/index.ts'
 import { autoFetchStatus, lastAutoFetch, runAutoFetch } from '../lib/auto-fetch.ts'
 

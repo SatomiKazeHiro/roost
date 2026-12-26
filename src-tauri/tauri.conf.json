@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "git-nest",
+  "productName": "roost",
   "version": "0.1.0",
-  "identifier": "dev.git-nest.desktop",
+  "identifier": "dev.roost.desktop",
   "build": {
     "frontendDist": "../apps/web/dist",
     "beforeDevCommand": "pnpm dev",
@@ -25,10 +25,10 @@
       "icons/icon.ico"
     ],
     "externalBin": [
-      "binaries/git-nest-server"
+      "binaries/roost-server"
     ],
     "resources": [
-      "binaries/node-resources/git-nest-server/**/*"
+      "binaries/node-resources/roost-server/**/*"
     ],
     "windows": {
       "nsis": {

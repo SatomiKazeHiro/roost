@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest'
-import { recommendationFrom, type UpdateStatus, type UpdateVerdict } from '@git-nest/core'
+import { recommendationFrom, type UpdateStatus, type UpdateVerdict } from '@roost/core'
 import { openDatabase, type DB } from '../src/db/index.ts'
 import { insertProject, listProjects } from '../src/repos/projects.ts'
 import { writeRepoState } from '../src/repos/repo-state.ts'

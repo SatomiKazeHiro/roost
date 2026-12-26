@@ -108,23 +108,23 @@ function messageFor(kind: GitErrorKind, text: string, fallback: string): string 
   /*
     写不了 `.git`（典型是 `cannot open '.git/FETCH_HEAD': Permission denied`）：
     仓库能读、git 一写就失败。除了文件只读/安全软件，还有一种真实踩过的环境——
-    把 git-nest 放在代码工作区/沙箱限制的目录里运行，壳的子进程 git 能读仓库却
+    把 roost 放在代码工作区/沙箱限制的目录里运行，壳的子进程 git 能读仓库却
     写不了仓库。直接说清两种方向，别让用户去修仓库权限或网络。
   */
   if (/permission denied|access is denied|拒绝访问/.test(text.toLowerCase())) {
-    return '写不了仓库的 .git 目录（Permission denied）。检查仓库是否只读或被安全软件拦截；如果便携版放在代码工作区或沙箱受限目录下运行，请把整个应用目录移到普通可写位置（例如 D:\\Software\\git-nest-portable）再试。可先用终端 git fetch 对比确认'
+    return '写不了仓库的 .git 目录（Permission denied）。检查仓库是否只读或被安全软件拦截；如果便携版放在代码工作区或沙箱受限目录下运行，请把整个应用目录移到普通可写位置（例如 D:\\Software\\roost-portable）再试。可先用终端 git fetch 对比确认'
   }
   switch (kind) {
     case 'timeout':
       return 'git 命令超时被杀掉了（不是 git 自己报错，是我们按超时上限掐的）。多半是网络卡住或远程很大；私有仓库 / 大仓库可以在设置页把「git 超时」调大'
     case 'auth':
       /*
-        git-nest 不再清空 credential helper：已配置好的 GCM / gh host 级 helper 会被
-        git 正常调用，用户不需要把密码交给 git-nest，也不会有交互弹窗。
+        roost 不再清空 credential helper：已配置好的 GCM / gh host 级 helper 会被
+        git 正常调用，用户不需要把密码交给 roost，也不会有交互弹窗。
         文案必须与这个能力一致——旧版说「先在终端里认证（gh auth login）」却不使用
         认证结果，照做也没有用。
       */
-      return '需要认证。git-nest 不会弹交互式输入，但会使用已配置的 Git 凭据助手：请先在终端里完成认证（推荐 Git Credential Manager（GCM），或 gh auth login 后执行 gh auth setup-git），也可以改用 SSH 地址'
+      return '需要认证。roost 不会弹交互式输入，但会使用已配置的 Git 凭据助手：请先在终端里完成认证（推荐 Git Credential Manager（GCM），或 gh auth login 后执行 gh auth setup-git），也可以改用 SSH 地址'
     case 'network':
       return '连不上远程。检查网络、代理或 DNS'
     case 'locked':

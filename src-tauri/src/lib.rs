@@ -1,4 +1,4 @@
-//! git-nest 的桌面壳（Tauri v2）。
+//! roost 的桌面壳（Tauri v2）。
 //!
 //! ## 这个壳在架构里的位置
 //!
@@ -35,7 +35,7 @@
 //! 进程不建窗、不拉 sidecar、不初始化日志，只把自己的参数与工作目录交给已有实例，
 //! 然后立刻退出；已有实例的回调把主窗口 `unminimize` → `show` → `set_focus`
 //! （见 `focus_main_window`）。所以同一用户会话里不会出现第二组
-//! `git-nest.exe` + `git-nest-server.exe`。
+//! `roost.exe` + `roost-server.exe`。
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -56,10 +56,17 @@ mod ports {
 // ============================================================================
 
 /// 显式覆盖数据根的环境变量。
-const DATA_DIR_ENV: &str = "GIT_NEST_DATA_DIR";
+const DATA_DIR_ENV: &str = "ROOST_DATA_DIR";
 
-/// 数据根里的子目录名（数据根本身是 exe 旁边的 `git-nest-data/` 或系统的本地数据目录）。
-const DATA_DIR_NAME: &str = "git-nest-data";
+/// 数据根里的子目录名（数据根本身是 exe 旁边的 `roost-data/` 或系统的本地数据目录）。
+const DATA_DIR_NAME: &str = "roost-data";
+
+/// 数据根下的数据库文件名。
+const DB_FILE_NAME: &str = "roost.db";
+
+/// 旧品牌（git-nest）的数据目录与数据库名：只用于启动时一次性迁移，新版本不再写这些名字。
+const LEGACY_DATA_DIR_NAME: &str = "git-nest-data";
+const LEGACY_DB_FILE_NAME: &str = "git-nest.db";
 
 /// WebView2 读的环境变量名。设它 = 把 WebView2 的用户数据目录从
 /// `%LOCALAPPDATA%\<identifier>\EBWebView` 挪到我们指定的地方。
@@ -69,12 +76,12 @@ const WEBVIEW2_DATA_ENV: &str = "WEBVIEW2_USER_DATA_FOLDER";
 ///
 /// ## 规则（用户定的，只有一个来源 + 一个显式覆盖）
 ///
-/// **数据永远在 exe 旁边**：`<exe 所在目录>\git-nest-data\`。
+/// **数据永远在 exe 旁边**：`<exe 所在目录>\roost-data\`。
 /// 便携版 = 把整个目录拷走，数据跟着走；安装版 = 装在哪个目录，数据就在哪个目录。
 /// 这是用户的明确要求：「未来软件是安装到某目录或者使用便携版在某个目录下，
 /// 那么产生的数据就应该和这个 .exe 是一样的（同一）目录中的」。
 ///
-/// `GIT_NEST_DATA_DIR` 是**显式覆盖**（「我知道自己在做什么」的逃生口），
+/// `ROOST_DATA_DIR` 是**显式覆盖**（「我知道自己在做什么」的逃生口），
 /// 优先级最高。
 ///
 /// ## 这里刻意**没有**「退回系统数据目录」那一档
@@ -84,7 +91,7 @@ const WEBVIEW2_DATA_ENV: &str = "WEBVIEW2_USER_DATA_FOLDER";
 /// 另一件事：C 盘那个位置 WebView2 建不起 environment，窗口根本起不来）。
 ///
 /// 所以现在：**写不进去就是失败**，并且失败必须**大声且可操作**——
-/// 说清想写哪儿、为什么写不了、怎么办（换安装目录 / 设 `GIT_NEST_DATA_DIR`）。
+/// 说清想写哪儿、为什么写不了、怎么办（换安装目录 / 设 `ROOST_DATA_DIR`）。
 /// 绝不悄悄换个地方写。
 fn choose_data_root(
     explicit: Option<PathBuf>,
@@ -96,7 +103,7 @@ fn choose_data_root(
         None => {
             let dir = exe_dir.ok_or_else(|| {
                 "拿不到 exe 所在目录，没法确定数据该放哪。\
-                 可以设 GIT_NEST_DATA_DIR 显式指定一个位置。"
+                 可以设 ROOST_DATA_DIR 显式指定一个位置。"
                     .to_string()
             })?;
             (dir.join(DATA_DIR_NAME), "exe 所在目录")
@@ -107,7 +114,7 @@ fn choose_data_root(
         format!(
             "数据要写到 {}（由 {decided_by} 决定），但那里写不进去：{reason}。\
              怎么办（任选其一）：① 换一个可写的安装目录——便携版就是把整个目录放到可写的地方；\
-             未来的 NSIS 安装版默认装到 %LOCALAPPDATA%\\git-nest\\，那里可写、不弹 UAC；\
+             未来的 NSIS 安装版默认装到 %LOCALAPPDATA%\\roost\\，那里可写、不弹 UAC；\
              MSI 当前不交付，若启用需自行确认安装目录可写（它默认装到 Program Files 这类只读位置）；\
              ② 设环境变量 {DATA_DIR_ENV} 指到一个可写的位置；\
              ③ 用便携版，把整个目录放到可写的地方。",
@@ -127,7 +134,7 @@ fn choose_data_root(
 /// 所以判据必须是**真的写进去一次**。
 fn probe_writable_dir(dir: &std::path::Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("建目录失败：{e}"))?;
-    let marker = dir.join(".git-nest-writable");
+    let marker = dir.join(".roost-writable");
     std::fs::write(&marker, b"probe").map_err(|e| format!("写入探测文件失败：{e}"))?;
     // 删不掉不影响「能写」这个结论（比如被杀软锁住），所以这里不把失败当错误
     let _ = std::fs::remove_file(&marker);
@@ -153,7 +160,7 @@ fn probe_writable_dir(dir: &std::path::Path) -> Result<(), String> {
 /// sidecar 退出，code=Some(1)
 /// ```
 ///
-/// 后果是**装出来的应用界面永远显示「后端没启动」**，而 `git-nest.db` 从未被创建
+/// 后果是**装出来的应用界面永远显示「后端没启动」**，而 `roost.db` 从未被创建
 /// ——因为服务进程一启动就死了。
 ///
 /// ## 为什么冒烟没抓到
@@ -193,11 +200,51 @@ fn strip_verbatim_prefix(path: &str) -> String {
 /// 交给子进程（Node）用的路径字符串：剥掉 verbatim 前缀。
 ///
 /// 所有要跨进程边界的路径都必须走它——**入口脚本**（那次事故就是它）、
-/// `GIT_NEST_DB`、子进程的工作目录。日志里那次 `GIT_NEST_DB` 恰好是干净的，
+/// `ROOST_DB`、子进程的工作目录。日志里那次 `ROOST_DB` 恰好是干净的，
 /// 但那是运气，不是保证：同一个 `resource_dir()`/`app_data_dir()` 出来的东西
 /// 随时可能带上前缀。**一处收口，别到处各剥一次。**
 fn path_for_child(path: &std::path::Path) -> String {
     strip_verbatim_prefix(&path.to_string_lossy())
+}
+
+/// 旧版（git-nest）数据目录一次性迁移：`<exe>/git-nest-data` → `<exe>/roost-data`。
+///
+/// 只在默认位置（没设 `ROOST_DATA_DIR`）、新目录还不存在、旧目录存在时执行一次。
+/// 改名失败必须大声报错——否则会在旁边悄悄建一个新空库，用户会以为数据丢了。
+fn migrate_legacy_data_dir(exe_dir: &std::path::Path) -> Result<(), String> {
+    let current = exe_dir.join(DATA_DIR_NAME);
+    let legacy = exe_dir.join(LEGACY_DATA_DIR_NAME);
+    if current.exists() || !legacy.is_dir() {
+        return Ok(());
+    }
+    std::fs::rename(&legacy, &current).map_err(|e| {
+        format!(
+            "发现旧版数据目录 {}，但改名为 {} 失败：{e}。\
+             请先关闭仍占用它的程序；也可以手动改名，或用环境变量 {DATA_DIR_ENV} 指定数据位置。",
+            legacy.display(),
+            current.display()
+        )
+    })
+}
+
+/// 旧版数据库文件名一次性迁移：`git-nest.db`（连同 `-wal` / `-shm`）→ `roost.db`。
+///
+/// 数据目录被手动改名、或 `ROOST_DATA_DIR` 直接指向旧目录时，也靠这一步把库名对上。
+fn migrate_legacy_db_files(data_root: &std::path::Path) -> Result<(), String> {
+    for suffix in ["", "-wal", "-shm"] {
+        let from = data_root.join(format!("{LEGACY_DB_FILE_NAME}{suffix}"));
+        let to = data_root.join(format!("{DB_FILE_NAME}{suffix}"));
+        if !to.exists() && from.exists() {
+            std::fs::rename(&from, &to).map_err(|e| {
+                format!(
+                    "发现旧版数据库 {}，但改名为 {} 失败：{e}。请关闭占用它的程序后重试。",
+                    from.display(),
+                    to.display()
+                )
+            })?;
+        }
+    }
+    Ok(())
 }
 
 /// **读写环境**：把 `choose_data_root` 需要的现实值取出来。
@@ -208,13 +255,20 @@ fn data_root() -> Result<PathBuf, String> {
     let explicit = std::env::var_os(DATA_DIR_ENV)
         .map(PathBuf::from)
         // 覆盖值也可能是 verbatim 形式（用户从别处复制来的路径），同样规范化：
-        // 这个路径会一路传到 Node 的 GIT_NEST_DB
+        // 这个路径会一路传到 Node 的 ROOST_DB
         .map(|p| PathBuf::from(strip_verbatim_prefix(&p.to_string_lossy())));
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf));
 
-    choose_data_root(explicit, exe_dir.as_deref(), probe_writable_dir)
+    if explicit.is_none() {
+        if let Some(dir) = exe_dir.as_deref() {
+            migrate_legacy_data_dir(dir)?;
+        }
+    }
+    let root = choose_data_root(explicit, exe_dir.as_deref(), probe_writable_dir)?;
+    migrate_legacy_db_files(&root)?;
+    Ok(root)
 }
 
 /// WebView2 的用户数据目录。**必须在建窗之前**把它设为进程环境变量。
@@ -258,7 +312,7 @@ fn prepare_webview2_data_dir(root: &std::path::Path) {
 /// 返回 `None` 表示「这次不拉」（dev 形态下走 vite 代理，服务由 pnpm dev 提供），
 /// 让调用方能把「不拉」和「拉了但退出码非零」分开显示，而不是混成一句日志。
 ///
-/// `data_root` 是数据根（exe 旁边的 `git-nest-data\`，或 `GIT_NEST_DATA_DIR`）。
+/// `data_root` 是数据根（exe 旁边的 `roost-data\`，或 `ROOST_DATA_DIR`）。
 /// 数据库就落在它里面。
 fn spawn_api_server(
     app: &tauri::AppHandle,
@@ -283,7 +337,7 @@ fn spawn_api_server(
 
       **它和脚本不在同一个目录**（这一层很容易看错）：
       - externalBin（= 一支 Node 运行时）由 Tauri 放进**可执行文件所在目录**；
-      - 脚本走 resources，由 Tauri 解到**资源目录**（`git-nest-server/index.mjs`）。
+      - 脚本走 resources，由 Tauri 解到**资源目录**（`roost-server/index.mjs`）。
 
       所以下面 `command` 的第一段是 `exe 自己` + `脚本路径`，等于 `node <脚本>`。
       也正因为运行时随包带，**不**依赖用户机器上装了 Node。
@@ -306,18 +360,18 @@ fn spawn_api_server(
         }
     };
 
-    // 数据库落在**数据根**里（`<exe 目录>/git-nest-data/git-nest.db`，或 GIT_NEST_DATA_DIR 指定的位置）。
+    // 数据库落在**数据根**里（`<exe 目录>/roost-data/roost.db`，或 ROOST_DATA_DIR 指定的位置）。
     //
     // 数据根已经在 setup 里探测过可写（不可写就直接中止启动了），所以这里**没有**
     // 「拿不到就换别处」的分支——那正是用户要消除的行为（数据跑到没指定的地方）。
     //
     // dev 形态（`cfg!(debug_assertions)`）在上面就早返回了、根本不拉 sidecar，
     // 所以这里只影响打包形态；dev 下数据库仍走 apps/server 自己的默认值
-    // （仓库里的 `data/git-nest.db`），这一点**刻意不改**：现有开发流程与测试
+    // （仓库里的 `data/roost.db`），这一点**刻意不改**：现有开发流程与测试
     // 都依赖那个位置。
-    let db = data_root.join("git-nest.db");
+    let db = data_root.join(DB_FILE_NAME);
 
-    let mut command = match app.shell().sidecar("git-nest-server") {
+    let mut command = match app.shell().sidecar("roost-server") {
         Ok(command) => command,
         Err(e) => {
             log_line(&format!("sidecar 命令构造失败：{e}"));
@@ -334,12 +388,12 @@ fn spawn_api_server(
         // `EISDIR: illegal operation on a directory, lstat 'D:'` 并立刻退出，
         // 界面表现为「后端没启动」。详细来龙去脉见 `strip_verbatim_prefix` 的注释。
         .args([path_for_child(&launcher)])
-        .env("GIT_NEST_PORT", ports::API_PORT.to_string())
+        .env("ROOST_PORT", ports::API_PORT.to_string())
         // 打包形态下页面的来源**不是** localhost:36378，所以显式告诉服务端
         // 「这次的合法来源是谁」，不依赖服务端默认值里那份清单。
-        .env("GIT_NEST_CORS", webview_origin())
+        .env("ROOST_CORS", webview_origin())
         // 同理：凡是跨进程的路径都规范化，别指望「恰好是干净的」
-        .env("GIT_NEST_DB", path_for_child(&db));
+        .env("ROOST_DB", path_for_child(&db));
 
     let label = format!(
         "入口 {}，随包的运行时 {}，数据库 {}",
@@ -354,7 +408,7 @@ fn spawn_api_server(
 ///
 /// 为什么单独一个函数：排空管道这段逻辑**不能省**——管道缓冲区满了之后 Node 会
 /// 阻塞在写日志上，表现出来是「服务莫名其妙卡住」。而且它必须把内容转发到
-/// `log_line`（于是落进 `<数据根>\logs\git-nest.log`）：真实的 `EISDIR` 事故里，
+/// `log_line`（于是落进 `<数据根>\logs\roost.log`）：真实的 `EISDIR` 事故里，
 /// 那两行报错是 **Node** 打出来的，只有靠这条转发才能在双击启动、没有控制台的情况下留痕。
 fn spawn_sidecar(
     command: tauri_plugin_shell::process::Command,
@@ -368,7 +422,7 @@ fn spawn_sidecar(
             ));
             // 子进程的 stdout/stderr 必须有人读：管道缓冲区满了之后 Node 会阻塞在写日志上，
             // 表现出来是「服务莫名其妙卡住」。读出来并写进壳自己的日志
-            // （于是 sidecar 的报错也会落进 `<数据根>\logs\git-nest.log`——
+            // （于是 sidecar 的报错也会落进 `<数据根>\logs\roost.log`——
             //  真实的 EISDIR 事故里，`Error: EISDIR…` 那两行是 Node 打出来的，
             //  正是靠这条转发才留得下来）。
             tauri::async_runtime::spawn(async move {
@@ -400,11 +454,11 @@ fn spawn_sidecar(
 ///
 /// ## 这个相对路径必须与 `tauri.conf.json` 里 `resources` 那条 glob **一模一样**
 ///
-/// 那条 glob 是 `binaries/node-resources/git-nest-server/**/*`，而 Tauri **保留 glob 的
+/// 那条 glob 是 `binaries/node-resources/roost-server/**/*`，而 Tauri **保留 glob 的
 /// 目录结构、不剥掉任何前缀**——所以装出来是
-/// `<resource_dir>/binaries/node-resources/git-nest-server/index.mjs`。
+/// `<resource_dir>/binaries/node-resources/roost-server/index.mjs`。
 ///
-/// **这里曾经写错过**（第一版写成 `git-nest-server/index.mjs`，以为前缀会被剥掉）。
+/// **这里曾经写错过**（第一版写成 `roost-server/index.mjs`，以为前缀会被剥掉）。
 /// 那个错的来源是只看了 `tauri build --no-bundle` 的暂存目录
 /// （`target/release/binaries/node-resources/…`，恰好和期望的形状只差一层），
 /// 而「装出来长什么样」要看打包器生成的清单：
@@ -414,7 +468,7 @@ fn launcher_path(app: &tauri::AppHandle) -> Option<PathBuf> {
     let path = app
         .path()
         .resolve(
-            "binaries/node-resources/git-nest-server/index.mjs",
+            "binaries/node-resources/roost-server/index.mjs",
             tauri::path::BaseDirectory::Resource,
         )
         .ok()?;
@@ -424,14 +478,14 @@ fn launcher_path(app: &tauri::AppHandle) -> Option<PathBuf> {
 /// externalBin 落进可执行文件目录时用的文件名。
 ///
 /// 与 resources **不同**：externalBin 那条路会把 `-<target-triple>` 后缀去掉
-/// （实测清单里是 `<File Name="git-nest-server.exe">`，源文件是
-/// `git-nest-server-x86_64-pc-windows-msvc.exe`）。两条路的命名规则不一样，
+/// （实测清单里是 `<File Name="roost-server.exe">`，源文件是
+/// `roost-server-x86_64-pc-windows-msvc.exe`）。两条路的命名规则不一样，
 /// 是因为一条是「Tauri 认识的 sidecar」、另一条只是「随包的资源文件」。
 fn sidecar_exe_name() -> &'static str {
     if cfg!(windows) {
-        "git-nest-server.exe"
+        "roost-server.exe"
     } else {
-        "git-nest-server"
+        "roost-server"
     }
 }
 
@@ -489,8 +543,11 @@ fn webview_origin() -> &'static str {
 ///
 /// 端口来自 `build.rs` 从 `packages/core/src/types.ts` 生成的 `ports::API_PORT`
 /// ——Rust 侧没有第二份数字。**不**在构建期把地址烘进前端产物（那会在用户改
-/// `GIT_NEST_PORT` 时制造「服务在新端口、前端打旧端口」的组合故障，而且报错不说是端口问题）。
-fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWindow> {
+/// `ROOST_PORT` 时制造「服务在新端口、前端打旧端口」的组合故障，而且报错不说是端口问题）。
+fn create_main_window(
+    app: &tauri::AppHandle,
+    data_root: &std::path::Path,
+) -> tauri::Result<tauri::WebviewWindow> {
     // dev 形态下窗口打开的是 vite（`build.devUrl`，由 build.rs 从 core 的 web 端口生成）；
     // release 形态下是打进应用的静态文件。`WebviewUrl::default()` 两种形态各自取对的那个。
     //
@@ -540,6 +597,17 @@ fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWin
         .background_color(tauri::window::Color(255, 255, 255, 255))
         .center()
         .initialization_script(init_script)
+        /*
+          **显式指定 WebView2 数据目录**，指到数据根里的 `EBWebView`。
+
+          Tauri 2 在 Windows 上会强制给 webview 设 `data_directory`：不指定时默认用
+          `%LOCALAPPDATA%\<identifier>`（`app_local_data_dir()`），并在建窗前对它
+          `create_dir_all`。那既不符合「数据永远在 exe 旁、不迁 AppData」的约定，
+          在受限账户/沙箱里还会因为写不了 AppData 而直接失败：
+          `Io(Os { code: 5, kind: PermissionDenied })`，表现为「建窗口时拒绝访问」。
+          显式传我们的数据根后，Tauri 不再碰 AppData，WebView2 数据也真正跟着便携目录走。
+        */
+        .data_directory(data_root.join("EBWebView"))
         .build()?;
 
     log_line(&format!(
@@ -571,7 +639,7 @@ fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWin
 /// `get_webview_window("main")` 拿不到窗口（还没建出来/已经销毁）也只记一行。
 fn focus_main_window(app: &tauri::AppHandle, args: &[String], cwd: &str) {
     // 参数与工作目录现在不消费，只留痕：日后若要做「点文件/链接直接打开」，这里是
-    // 现成的入口。日志落进第一个实例的 <数据根>\logs\git-nest.log。
+    // 现成的入口。日志落进第一个实例的 <数据根>\logs\roost.log。
     log_line(&format!(
         "收到第二个实例的启动请求（参数 {args:?}，工作目录 {cwd}）：显示并聚焦已有主窗口"
     ));
@@ -683,12 +751,12 @@ fn watch_title_bar(window: tauri::WebviewWindow, mounted: Arc<AtomicBool>) {
 
 /// 壳注入 API 基地址用的全局变量名。
 /// 与 `apps/web/src/lib/api.ts` 里的 `BASE_GLOBAL` 必须一致（那边有对应说明）。
-const API_BASE_GLOBAL: &str = "__GIT_NEST_API_BASE__";
+const API_BASE_GLOBAL: &str = "__ROOST_API_BASE__";
 
 /// 壳的日志。
 ///
 /// 走 `log` crate → `tauri-plugin-log`（见 `run()` 里的注册）：
-/// **stderr** 一份（dev / 终端里直接看得到）+ **数据根下 `logs/git-nest.log`** 一份。
+/// **stderr** 一份（dev / 终端里直接看得到）+ **数据根下 `logs/roost.log`** 一份。
 ///
 /// 为什么文件那一份是必须的：用户在资源管理器里双击启动时**没有控制台**，
 /// 而 `log_line` 之前是 `eprintln!`（没有插件）——于是「已拉起 sidecar /
@@ -702,7 +770,7 @@ fn log_line(message: &str) {
 /// 日志文件的目录名（在数据根下）。**跟着数据走**：便携版整个目录拷走，日志也一起走。
 const LOG_DIR_NAME: &str = "logs";
 /// 日志文件名（不含扩展名；插件自己补 `.log`）。
-const LOG_FILE_NAME: &str = "git-nest";
+const LOG_FILE_NAME: &str = "roost";
 
 pub fn run() {
     // ---- 第一步（在建 app、建窗之前）：定数据根，并把 WebView2 与日志都指过去 ----
@@ -765,7 +833,7 @@ pub fn run() {
             move |app| {
                 let handle = app.handle();
                 log::info!(
-                    "git-nest 壳启动：版本 {}（{}）",
+                    "roost 壳启动：版本 {}（{}）",
                     env!("CARGO_PKG_VERSION"),
                     if cfg!(debug_assertions) { "debug" } else { "release" }
                 );
@@ -790,7 +858,7 @@ pub fn run() {
                 app.manage(ApiServer(Mutex::new(child)));
 
                 // 第三步：建窗口（它负责把 API 基地址注入页面）。
-                let window = create_main_window(handle)?;
+                let window = create_main_window(handle, &root)?;
                 let _ = window.set_focus();
 
                 // 页面没起来时把系统标题栏还回来（不然窗口没有关闭按钮）。
@@ -825,21 +893,21 @@ pub fn run() {
 /// 写不成就放弃（已经 `eprintln!` 过了），绝不因为「记录失败」而换个错误死法。
 fn panic_on_no_data_root(reason: &str) -> ! {
     let message = format!(
-        "无法确定数据目录（数据要放在 exe 旁边的 git-nest-data\\ 里），启动中止。\n{reason}\n"
+        "无法确定数据目录（数据要放在 exe 旁边的 roost-data\\ 里），启动中止。\n{reason}\n"
     );
-    eprintln!("[git-nest] {message}");
+    eprintln!("[roost] {message}");
 
     // 尽力落盘：exe 旁边（可能正是写不了的那个地方，所以再试 TEMP）
     let mut candidates = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("git-nest-startup-error.log"));
+            candidates.push(dir.join("roost-startup-error.log"));
         }
     }
-    candidates.push(std::env::temp_dir().join("git-nest-startup-error.log"));
+    candidates.push(std::env::temp_dir().join("roost-startup-error.log"));
     for path in candidates {
         if std::fs::write(&path, &message).is_ok() {
-            eprintln!("[git-nest] 这条错误也写到了：{}", path.display());
+            eprintln!("[roost] 这条错误也写到了：{}", path.display());
         }
     }
 
@@ -887,14 +955,44 @@ mod tests {
     }
 
     #[test]
-    fn 默认数据根就是_exe_旁边的_git_nest_data() {
+    fn 旧版数据目录与数据库文件一次性改名到新名字() {
+        // **刻意不用 std::env::temp_dir()**（C 盘可能不可写），与下面 probe 测试一致放 target/
+        let base = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("migrate-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let legacy = base.join("git-nest-data");
+        std::fs::create_dir_all(legacy.join("logs")).unwrap();
+        std::fs::write(legacy.join("git-nest.db"), b"db").unwrap();
+        std::fs::write(legacy.join("git-nest.db-wal"), b"wal").unwrap();
+
+        migrate_legacy_data_dir(&base).unwrap();
+        assert!(base.join("roost-data").is_dir(), "旧数据目录应改名为 roost-data");
+        assert!(!legacy.exists(), "旧目录改名后不应再存在");
+
+        migrate_legacy_db_files(&base.join("roost-data")).unwrap();
+        let data = base.join("roost-data");
+        assert!(data.join("roost.db").exists());
+        assert!(data.join("roost.db-wal").exists());
+        assert!(!data.join("git-nest.db").exists(), "旧库名不应残留");
+
+        // 已经有新目录时不动旧目录（不做合并/覆盖）
+        std::fs::create_dir_all(base.join("git-nest-data")).unwrap();
+        migrate_legacy_data_dir(&base).unwrap();
+        assert!(base.join("git-nest-data").is_dir(), "新目录已存在时不迁移旧目录");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn 默认数据根就是_exe_旁边的_roost_data() {
         let root = decide(None, Some("/exe/dir"), true).unwrap();
-        assert_eq!(root, PathBuf::from("/exe/dir/git-nest-data"));
+        assert_eq!(root, PathBuf::from("/exe/dir/roost-data"));
     }
 
     #[test]
     fn 显式覆盖优先于_exe_目录() {
-        // 即使 exe 目录可写，也听 GIT_NEST_DATA_DIR 的——「有就用，别猜」
+        // 即使 exe 目录可写，也听 ROOST_DATA_DIR 的——「有就用，别猜」
         let root = decide(Some("/custom/data"), Some("/exe/dir"), true).unwrap();
         assert_eq!(root, PathBuf::from("/custom/data"));
     }
@@ -904,10 +1002,10 @@ mod tests {
         // 这一条钉的是**规则本身**：exe 所在目录不可写时**不许**悄悄换地方写。
         // 原来那条「退回 %LOCALAPPDATA%」正是用户要消除的行为。
         // （安装版里会走到这条的是 MSI 默认装到 Program Files 那种只读位置；
-        //  NSIS 的 currentUser 安装默认在 %LOCALAPPDATA%\git-nest\，是可写的。）
+        //  NSIS 的 currentUser 安装默认在 %LOCALAPPDATA%\roost\，是可写的。）
         let err = decide(None, Some("/exe/dir"), false).unwrap_err();
         // 用 Path::join 拼期望值，别写字面量：Windows 上是反斜杠，
-        // 第一版写 "/exe/dir/git-nest-data" 就在这里红了
+        // 第一版写 "/exe/dir/roost-data" 就在这里红了
         let expected = Path::new("/exe/dir").join(DATA_DIR_NAME);
         assert!(
             err.contains(&expected.display().to_string()),
@@ -919,11 +1017,11 @@ mod tests {
         assert!(err.contains(DATA_DIR_ENV), "要给出覆盖变量：{err}");
         assert!(err.contains("安装目录"), "要给出换安装目录这条路：{err}");
         assert!(err.contains("便携"), "要给出便携版这条路：{err}");
-        // 安装路径必须是**事实**：NSIS currentUser 实际装到 %LOCALAPPDATA%\git-nest\。
+        // 安装路径必须是**事实**：NSIS currentUser 实际装到 %LOCALAPPDATA%\roost\。
         // 旧文案写的 %LOCALAPPDATA%\Programs 是错的（NSIS 不走那里），不能再出现。
         assert!(
-            err.contains("%LOCALAPPDATA%\\git-nest\\"),
-            "NSIS 安装版实际装到 %LOCALAPPDATA%\\git-nest\\，报错里要写对：{err}"
+            err.contains("%LOCALAPPDATA%\\roost\\"),
+            "NSIS 安装版实际装到 %LOCALAPPDATA%\\roost\\，报错里要写对：{err}"
         );
         assert!(
             !err.contains("%LOCALAPPDATA%\\Programs"),
@@ -955,8 +1053,8 @@ mod tests {
         // 事故里的原样路径（`resource_dir()` 给出来的形式）：
         // 交给 Node 之后它把主模块解析成了 `D:` → EISDIR → sidecar 立刻退出。
         assert_eq!(
-            strip_verbatim_prefix(r"\\?\D:\ToolSoftware\git-nest\binaries\node-resources\git-nest-server\index.mjs"),
-            r"D:\ToolSoftware\git-nest\binaries\node-resources\git-nest-server\index.mjs"
+            strip_verbatim_prefix(r"\\?\D:\ToolSoftware\roost\binaries\node-resources\roost-server\index.mjs"),
+            r"D:\ToolSoftware\roost\binaries\node-resources\roost-server\index.mjs"
         );
     }
 
@@ -977,8 +1075,8 @@ mod tests {
         );
         // 正斜杠在没有前缀时**不能被改写**（非 Windows 上 `/` 是合法分隔符）
         assert_eq!(
-            strip_verbatim_prefix("/home/me/git-nest/index.mjs"),
-            "/home/me/git-nest/index.mjs"
+            strip_verbatim_prefix("/home/me/roost/index.mjs"),
+            "/home/me/roost/index.mjs"
         );
     }
 
@@ -992,7 +1090,7 @@ mod tests {
 
     #[test]
     fn 交给子进程的路径统一走规范化() {
-        // `path_for_child` 是唯一的出口：入口脚本、GIT_NEST_DB、工作目录都用它
+        // `path_for_child` 是唯一的出口：入口脚本、ROOST_DB、工作目录都用它
         assert_eq!(
             path_for_child(Path::new(r"\\?\D:\a\b.mjs")),
             r"D:\a\b.mjs"
@@ -1013,7 +1111,7 @@ mod tests {
         probe_writable_dir(&base).unwrap_or_else(|e| panic!("探测应当成功，却失败：{e}"));
         assert!(base.is_dir(), "探测应该把目录建出来");
         // 探测文件不该留下垃圾
-        assert!(!base.join(".git-nest-writable").exists(), "探测文件应被删掉");
+        assert!(!base.join(".roost-writable").exists(), "探测文件应被删掉");
 
         // 反向验证：探测**真的**会失败，而不是恒真。
         // 拿一个已经存在的**文件**当目录用 → create_dir_all 必然失败。

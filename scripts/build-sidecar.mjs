@@ -9,8 +9,8 @@
  * 不依赖仓库的产物。这个脚本产出：
  *
  * ```
- * src-tauri/binaries/git-nest-server/
- *   git-nest-server-<target-triple>.exe   ← Tauri 的 externalBin（真正被 exec 的那支）
+ * src-tauri/binaries/roost-server/
+ *   roost-server-<target-triple>.exe   ← Tauri 的 externalBin（真正被 exec 的那支）
  *   index.mjs                             ← 打包后的服务（esbuild，单文件）
  *   run.cjs                               ← sidecar 入口：把 index.mjs 拉起来
  *   node.exe                              ← Node 运行时（随包分发，不依赖用户装 Node）
@@ -60,16 +60,16 @@ const serverRequire = createRequire(path.join(repoRoot, 'apps', 'server', 'packa
   - `externalBin` 的路径是相对 **`src-tauri/`**（不是相对 `tauri.conf.json` 所在目录——
     两者恰好同层所以极易混），而且必须写成 `<前缀>/<名字>`，Tauri 补的
     `-<target-triple>.exe` 是补在**整个路径的末尾**。所以
-    `externalBin: ["binaries/git-nest-server"]` 要求文件真的叫
-    `src-tauri/binaries/git-nest-server-<triple>.exe`。第一版写成了
-    `binaries/git-nest-server/git-nest-server-<triple>.exe`，构建报
+    `externalBin: ["binaries/roost-server"]` 要求文件真的叫
+    `src-tauri/binaries/roost-server-<triple>.exe`。第一版写成了
+    `binaries/roost-server/roost-server-<triple>.exe`，构建报
     `resource path ... doesn't exist`——**实测教训**。
   - 其余运行时文件走 `bundle.resources`。resources 里那条 glob 一旦带上前缀目录，
     那个前缀会被**剥掉**再落进资源目录，所以这里多包一层 `node-resources/`：
-    它在资源目录里被剥掉，`resource_dir()/git-nest-server/index.mjs` 就能直接对上。
+    它在资源目录里被剥掉，`resource_dir()/roost-server/index.mjs` 就能直接对上。
 */
 const binDir = path.join(repoRoot, 'src-tauri', 'binaries')
-const stageDir = path.join(binDir, 'node-resources', 'git-nest-server')
+const stageDir = path.join(binDir, 'node-resources', 'roost-server')
 const expressDir = path.join(stageDir, 'node_modules')
 
 /**
@@ -120,7 +120,7 @@ const exeSuffix = isWindows ? '.exe' : ''
 
 // 每次都从零开始：上一次的残留（换平台、换版本、或改了目录布局）比重新构建更危险。
 // 整个 binaries/ 都是这个脚本的地盘，所以整棵删掉重建——只删 stageDir 会留下旧布局的
-// 孤儿文件（实测：改布局那次就留下了旧的 binaries/git-nest-server/ 一整份）。
+// 孤儿文件（实测：改布局那次就留下了旧的 binaries/roost-server/ 一整份）。
 rmSync(binDir, { recursive: true, force: true })
 mkdirSync(expressDir, { recursive: true })
 
@@ -159,7 +159,7 @@ await esbuild.build({
     这是 esbuild 官方 FAQ 对「bundle 到 ESM 时 CJS 依赖要 require」给的解法。
   */
   banner: {
-    js: "import { createRequire as __gitNestCreateRequire } from 'node:module'; const require = __gitNestCreateRequire(import.meta.url);",
+    js: "import { createRequire as __roostCreateRequire } from 'node:module'; const require = __roostCreateRequire(import.meta.url);",
   },
   logLevel: 'info',
 })
@@ -217,7 +217,7 @@ for (const name of ['package.json', 'index.js']) {
 // **只在 externalBin 放一份**：它就是壳 exec 的那支 Node，内容与 node.exe 无异，
 // 再往 resources 里放第二份纯属把安装包撑大一倍（实测单份约 80MB）。
 const nodeSource = process.execPath
-const externalBin = path.join(binDir, `git-nest-server-${triple}${exeSuffix}`)
+const externalBin = path.join(binDir, `roost-server-${triple}${exeSuffix}`)
 cpSync(nodeSource, externalBin)
 
 /*
@@ -233,7 +233,7 @@ writeFileSync(
     '// 由 scripts/build-sidecar.mjs 生成，不要手改。',
     '// 上级目录里的 node_modules 就是 better-sqlite3 的家，不用额外设 NODE_PATH。',
     "import('./index.mjs').catch((err) => {",
-    "  console.error('[git-nest-server] 启动失败：', err)",
+    "  console.error('[roost-server] 启动失败：', err)",
     '  process.exit(1)',
     '})',
     '',
@@ -255,8 +255,8 @@ writeFileSync(
     `  ${path.basename(externalBin)} run.cjs`,
     '',
     '运行期环境变量：',
-    '  GIT_NEST_PORT  监听端口（壳会传 core 里的 API 端口）',
-    '  GIT_NEST_DB    数据库文件（壳传应用数据目录；不传就是仓库里的默认路径）',
+    '  ROOST_PORT  监听端口（壳会传 core 里的 API 端口）',
+    '  ROOST_DB    数据库文件（壳传应用数据目录；不传就是仓库里的默认路径）',
     '',
   ].join('\n'),
 )

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CATEGORY_ICON_KEYS } from '@git-nest/core'
+import { CATEGORY_ICON_KEYS } from '@roost/core'
 import { CATEGORY_ICONS, categoryIcon, categoryIconLabel } from './icons'
 import { searchCategoryIcons } from './iconSearch'
 

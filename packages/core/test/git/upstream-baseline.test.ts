@@ -33,7 +33,7 @@ interface Fork {
 
 /** upstream（主仓）+ fork（origin）+ clone；clone 的 main 跟踪 upstream/main。 */
 function makeFork(): Fork {
-  const root = track(tempDir('git-nest-fork-'))
+  const root = track(tempDir('roost-fork-'))
   const upstream = path.join(root, 'upstream')
   fs.mkdirSync(upstream, { recursive: true })
   git(upstream, 'init', '-b', 'main')

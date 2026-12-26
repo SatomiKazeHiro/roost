@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Trash2 } from 'lucide-react'
-import type { ProjectListItem } from '@git-nest/core'
+import type { ProjectListItem } from '@roost/core'
 import { ErrorNote } from '@/components/ui'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ApiError } from '@/lib/api'

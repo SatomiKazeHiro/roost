@@ -31,7 +31,7 @@ let app: ReturnType<typeof buildApp>['app']
 let root: string
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-history-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-history-')))
   db = openDatabase(':memory:')
   app = buildApp({ db, logger: false }).app
 })

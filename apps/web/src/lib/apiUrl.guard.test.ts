@@ -30,7 +30,7 @@ describe('API 地址的单一收口', () => {
   })
 
   it('扫描器真的抓得住违规（正对照 + 不误报）', () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'git-nest-scan-'))
+    const dir = mkdtempSync(path.join(tmpdir(), 'roost-scan-'))
     try {
       mkdirSync(path.join(dir, 'lib'))
       mkdirSync(path.join(dir, 'features'))
@@ -75,7 +75,7 @@ describe('API 地址的单一收口', () => {
   })
 
   it('注释与 import 行不会造成误报（误报的闸门等于没有闸门）', () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'git-nest-scan2-'))
+    const dir = mkdtempSync(path.join(tmpdir(), 'roost-scan2-'))
     try {
       writeFileSync(
         path.join(dir, 'a.ts'),

@@ -6,8 +6,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { APP_VERSION } from '@git-nest/core'
-import { clearCommandLog, runGit } from '@git-nest/core/git'
+import { APP_VERSION } from '@roost/core'
+import { clearCommandLog, runGit } from '@roost/core/git'
 import { buildApp } from '../src/app.ts'
 import { openDatabase, type DB } from '../src/db/index.ts'
 import { migrations } from '../src/db/migrations.ts'
@@ -70,12 +70,12 @@ const json = { 'content-type': 'application/json' }
 // 本文件会真起子进程 / 真跑 git（慢仓库超时、入口进程），给足预算（比全局默认 5s 宽）
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
 const ENV_KEYS = [
-  'GIT_NEST_LOG_DIR',
-  'GIT_NEST_LOG_LEVEL',
-  'GIT_NEST_LOG_MAX_BYTES',
-  'GIT_NEST_LOG_KEEP_FILES',
-  'GIT_NEST_DIAGNOSTICS_DIR',
-  'GIT_NEST_BACKUPS_DIR',
+  'ROOST_LOG_DIR',
+  'ROOST_LOG_LEVEL',
+  'ROOST_LOG_MAX_BYTES',
+  'ROOST_LOG_KEEP_FILES',
+  'ROOST_DIAGNOSTICS_DIR',
+  'ROOST_BACKUPS_DIR',
 ] as const
 
 let root: string
@@ -84,7 +84,7 @@ const savedEnv: Record<string, string | undefined> = {}
 const openApps: { app: FastifyApp; db: DB }[] = []
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-logging-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-logging-')))
   for (const key of ENV_KEYS) {
     savedEnv[key] = process.env[key]
     delete process.env[key]
@@ -195,9 +195,9 @@ async function waitUntil(check: () => boolean, timeoutMs = 15_000, intervalMs = 
 /** 本地 git 命令（测试里真建仓库，不 mock）。 */
 const GIT_IDENTITY = [
   '-c',
-  'user.email=dev@git-nest.test',
+  'user.email=dev@roost.test',
   '-c',
-  'user.name=git-nest test',
+  'user.name=roost test',
   '-c',
   'commit.gpgsign=false',
   '-c',
@@ -265,13 +265,13 @@ async function startHangingServer(): Promise<{ url: string; close: () => Promise
   }
 }
 
-/** 给入口进程准备一份干净的环境（清掉所有 GIT_NEST_LOG_* / BACKUPS / DIAGNOSTICS 覆盖）。 */
+/** 给入口进程准备一份干净的环境（清掉所有 ROOST_LOG_* / BACKUPS / DIAGNOSTICS 覆盖）。 */
 function entryEnv(dbFile: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    GIT_NEST_DB: dbFile,
-    GIT_NEST_PORT: '0',
-    GIT_NEST_HOST: '127.0.0.1',
+    ROOST_DB: dbFile,
+    ROOST_PORT: '0',
+    ROOST_HOST: '127.0.0.1',
     ...extra,
   }
   for (const key of ENV_KEYS) delete env[key]
@@ -312,21 +312,21 @@ describe('resolveLogDir', () => {
     expect(resolveLogDir(':memory:')).toBeNull()
     expect(resolveLogDir('')).toBeNull()
     expect(resolveLogDir('   ')).toBeNull()
-    const dbFile = path.join(root, 'db-root', 'git-nest.db')
+    const dbFile = path.join(root, 'db-root', 'roost.db')
     expect(resolveLogDir(dbFile)).toBe(path.join(root, 'db-root', 'logs'))
   })
 
   it('显式目录优先于 env；显式 null 最高优先；空串按没配处理', () => {
     const explicit = path.join(root, 'explicit-logs')
     const envDir = path.join(root, 'env-logs')
-    withEnv({ GIT_NEST_LOG_DIR: envDir }, () => {
+    withEnv({ ROOST_LOG_DIR: envDir }, () => {
       expect(resolveLogDir(':memory:', explicit)).toBe(explicit)
       expect(resolveLogDir(':memory:', null)).toBeNull()
       expect(resolveLogDir(':memory:')).toBe(envDir)
       expect(resolveLogDir(':memory:', '')).toBe(envDir)
       expect(resolveLogDir('')).toBe(envDir)
     })
-    withEnv({ GIT_NEST_LOG_DIR: '   ' }, () => {
+    withEnv({ ROOST_LOG_DIR: '   ' }, () => {
       expect(resolveLogDir(':memory:')).toBeNull()
     })
   })
@@ -351,7 +351,7 @@ describe('app.log 的 JSONL 与级别', () => {
     expect(Object.keys(lines[0]!).slice(0, 3)).toEqual(['ts', 'level', 'event'])
   })
 
-  it('GIT_NEST_LOG_LEVEL 过滤落盘，但内存环形缓冲仍收全（默认 info 时 debug 不落盘）', () => {
+  it('ROOST_LOG_LEVEL 过滤落盘，但内存环形缓冲仍收全（默认 info 时 debug 不落盘）', () => {
     const dir = tempDir('levels')
     resetAppLogForTests()
     configureAppLog({ dir, level: 'warn' })
@@ -371,7 +371,7 @@ describe('app.log 的 JSONL 与级别', () => {
   it('env 可调级别与上限；未配置目录时只进内存、不写盘', () => {
     const dir = tempDir('env-level')
     resetAppLogForTests()
-    withEnv({ GIT_NEST_LOG_LEVEL: 'error', GIT_NEST_LOG_MAX_BYTES: '12345', GIT_NEST_LOG_KEEP_FILES: '2' }, () => {
+    withEnv({ ROOST_LOG_LEVEL: 'error', ROOST_LOG_MAX_BYTES: '12345', ROOST_LOG_KEEP_FILES: '2' }, () => {
       configureAppLog({ dir })
     })
     logEvent('info', 'env.info')
@@ -620,21 +620,21 @@ describe('日志尾部与文件列表', () => {
     expect(tail.at(-1)).toBe(bigLines.at(-1))
   })
 
-  it('getLogInfo：files 只列 app*.log* 与 git-nest.log*，按 mtime 新→旧；目录不存在 → []', () => {
+  it('getLogInfo：files 只列 app*.log* 与 roost.log*，按 mtime 新→旧；目录不存在 → []', () => {
     const dir = tempDir('loginfo')
     resetAppLogForTests()
     configureAppLog({ dir, level: 'info', maxBytes: 1234, keepFiles: 2 })
     logEvent('info', 'info.event')
 
-    const names = ['app.1.log', 'git-nest.log', 'git-nest.log.1', 'other.txt', 'app.log.bak']
+    const names = ['app.1.log', 'roost.log', 'roost.log.1', 'other.txt', 'app.log.bak']
     for (const name of names) fs.writeFileSync(path.join(dir, name), `${name}\n`, 'utf8')
     fs.mkdirSync(path.join(dir, 'subdir.log'))
-    // 明确 mtime 顺序：git-nest.log 最新、app.1.log 次之、app.log 最旧……
+    // 明确 mtime 顺序：roost.log 最新、app.1.log 次之、app.log 最旧……
     const base = Date.now() - 100_000
     const mtimes: Record<string, number> = {
-      'git-nest.log': base + 60_000,
+      'roost.log': base + 60_000,
       'app.1.log': base + 50_000,
-      'git-nest.log.1': base + 40_000,
+      'roost.log.1': base + 40_000,
       'app.log.bak': base + 30_000,
       'app.log': base + 10_000,
     }
@@ -648,12 +648,12 @@ describe('日志尾部与文件列表', () => {
     const info = getLogInfo()
     expect(info.dir).toBe(path.resolve(dir))
     expect(info.appLog).toBe(path.join(path.resolve(dir), 'app.log'))
-    expect(info.shellLog).toBe(path.join(path.resolve(dir), 'git-nest.log'))
+    expect(info.shellLog).toBe(path.join(path.resolve(dir), 'roost.log'))
     expect(info.limits).toEqual({ maxBytes: 1234, keepFiles: 2 })
     expect(info.files.map((f) => f.name)).toEqual([
-      'git-nest.log',
+      'roost.log',
       'app.1.log',
-      'git-nest.log.1',
+      'roost.log.1',
       'app.log.bak',
       'app.log',
     ])
@@ -1011,11 +1011,11 @@ describe('GET /api/data/logs', () => {
     await app.inject({ method: 'GET', url: '/api/health' })
     // 写一条事件生成 app.log（GET health 本身不记日志）
     logEvent('info', 'logs.api.event')
-    fs.writeFileSync(path.join(paths.logDir!, 'git-nest.log'), 'shell line\n', 'utf8')
+    fs.writeFileSync(path.join(paths.logDir!, 'roost.log'), 'shell line\n', 'utf8')
     fs.writeFileSync(path.join(paths.logDir!, 'app.1.log'), '{"old":1}\n', 'utf8')
     fs.writeFileSync(path.join(base, 'not-in-logs.txt'), 'x', 'utf8')
     const t = Date.now() - 50_000
-    fs.utimesSync(path.join(paths.logDir!, 'git-nest.log'), new Date(t + 30_000), new Date(t + 30_000))
+    fs.utimesSync(path.join(paths.logDir!, 'roost.log'), new Date(t + 30_000), new Date(t + 30_000))
     fs.utimesSync(path.join(paths.logDir!, 'app.1.log'), new Date(t + 20_000), new Date(t + 20_000))
     fs.utimesSync(path.join(paths.logDir!, 'app.log'), new Date(t + 10_000), new Date(t + 10_000))
 
@@ -1027,16 +1027,16 @@ describe('GET /api/data/logs', () => {
     )
     expect(body.dir).toBe(paths.logDir)
     expect(body.appLog).toBe(path.join(paths.logDir!, 'app.log'))
-    expect(body.shellLog).toBe(path.join(paths.logDir!, 'git-nest.log'))
+    expect(body.shellLog).toBe(path.join(paths.logDir!, 'roost.log'))
     expect(body.diagnosticsDir).toBe(paths.diagnosticsDir)
     expect(body.limits).toEqual({ maxBytes: 123_456, keepFiles: 3 })
     expect(body.files.map((f: { name: string }) => f.name)).toEqual([
-      'git-nest.log',
+      'roost.log',
       'app.1.log',
       'app.log',
     ])
     expect(body.files[0]).toMatchObject({
-      name: 'git-nest.log',
+      name: 'roost.log',
       size: 'shell line\n'.length,
       updatedAt: new Date(t + 30_000).toISOString(),
     })
@@ -1309,7 +1309,7 @@ describe('导出 / 导入 / 备份 / 回收站事件', () => {
     expect(importRes.statusCode).toBe(200)
     expect(importRes.json()).toMatchObject({ projectsCreated: 0, projectsSkipped: 1 })
     expect(ring('data.imported').at(-1)).toMatchObject({
-      format: 'git-nest-export',
+      format: 'roost-export',
       version: 1,
       created: 0,
       skipped: 1,
@@ -1392,7 +1392,7 @@ describe('导出 / 导入 / 备份 / 回收站事件', () => {
 describe('迁移前自动备份事件（日志配置前的 pending 补写）', () => {
   it('旧库升级：openDatabase 里产生的 pre-migration backup.created 在 buildApp 后补写进 app.log', () => {
     const base = tempDir('pre-migration-log')
-    const dbFile = path.join(base, 'data', 'git-nest.db')
+    const dbFile = path.join(base, 'data', 'roost.db')
     writeLegacyDb(dbFile)
 
     // 此时 app-log 还没配置：openDatabase 里的迁移前备份把 backup.created 放进 pending
@@ -1414,7 +1414,7 @@ describe('迁移前自动备份事件（日志配置前的 pending 补写）', (
         reason: 'pre-migration',
         label: '迁移前自动备份',
       })
-      expect(String(created!.name)).toMatch(/^git-nest-pre-migration-\d{8}-\d{6}(?:-\d+)?\.db$/)
+      expect(String(created!.name)).toMatch(/^roost-pre-migration-\d{8}-\d{6}(?:-\d+)?\.db$/)
       expect(fs.existsSync(path.join(base, 'data', 'backups', String(created!.name)))).toBe(true)
       // 环形缓冲也保留（诊断包 activity 能看到启动前发生的这次备份）
       expect(
@@ -1729,7 +1729,7 @@ describe('入口进程（index.ts）：app.started 与关停事件', () => {
   it('真起一次入口：app.started 带版本/环境/路径/设置摘要；关停记 requested/step/done', async () => {
     const serverDir = fileURLToPath(new URL('..', import.meta.url))
     const base = tempDir('entrypoint')
-    const dbFile = path.join(base, 'data', 'git-nest.db')
+    const dbFile = path.join(base, 'data', 'roost.db')
     const port = await new Promise<number>((resolve, reject) => {
       const srv = net.createServer()
       srv.once('error', reject)
@@ -1745,7 +1745,7 @@ describe('入口进程（index.ts）：app.started 与关停事件', () => {
       })
     })
 
-    const env: NodeJS.ProcessEnv = { ...process.env, GIT_NEST_DB: dbFile, GIT_NEST_PORT: String(port), GIT_NEST_HOST: '127.0.0.1' }
+    const env: NodeJS.ProcessEnv = { ...process.env, ROOST_DB: dbFile, ROOST_PORT: String(port), ROOST_HOST: '127.0.0.1' }
     for (const key of ENV_KEYS) delete env[key]
 
     const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
@@ -1834,7 +1834,7 @@ describe('入口进程（index.ts）：app.started 与关停事件', () => {
 
   it('启动失败（库结构不兼容）：退出码 1，app.start_failed 写进数据库旁 logs/app.log', async () => {
     const base = tempDir('entry-schema-fail')
-    const dbFile = path.join(base, 'data', 'git-nest.db')
+    const dbFile = path.join(base, 'data', 'roost.db')
     fs.mkdirSync(path.dirname(dbFile), { recursive: true })
     const raw = new Database(dbFile)
     raw.exec('CREATE TABLE schema_migrations (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL)')
@@ -1856,7 +1856,7 @@ describe('入口进程（index.ts）：app.started 与关停事件', () => {
 
   it('启动失败（迁移前自动备份失败）：backup.failed 由 pending 补写 + app.start_failed，退出码 1', async () => {
     const base = tempDir('entry-backup-fail')
-    const dbFile = path.join(base, 'data', 'git-nest.db')
+    const dbFile = path.join(base, 'data', 'roost.db')
     writeLegacyDb(dbFile)
     // 备份目录被一个普通文件占住 → 迁移前备份失败（BackupError）→ 启动中止
     fs.writeFileSync(path.join(base, 'data', 'backups'), 'not a dir', 'utf8')

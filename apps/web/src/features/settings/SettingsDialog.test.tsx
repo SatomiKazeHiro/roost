@@ -320,7 +320,7 @@ describe('数据组', () => {
       http.get('/api/data/backups', () => {
         backupGets += 1
         return HttpResponse.json({
-          dir: 'D:/data/git-nest/backups',
+          dir: 'D:/data/roost/backups',
           items: [],
           retention: { manual: 10, 'pre-migration': 5, 'pre-import': 5, 'pre-purge': 3 },
         })
@@ -353,7 +353,7 @@ describe('数据组', () => {
     expect(screen.getByRole('heading', { name: '排查与日志' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '导出诊断包' })).toBeTruthy()
     expect(await screen.findByTestId('logs-empty')).toBeTruthy()
-    expect(screen.getByText('D:/data/git-nest/logs')).toBeTruthy()
+    expect(screen.getByText('D:/data/roost/logs')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: /回收站/ }))
     expect(useUiStore.getState().trashOpen).toBe(true)

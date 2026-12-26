@@ -69,11 +69,11 @@ describe('桌面壳能力检测', () => {
 
 describe('选目录', () => {
   it('只有核心 API（withGlobalTauri 的常见形态）：走 invoke 那条兜底路', async () => {
-    const invoke = vi.fn().mockResolvedValue('D:/Git/git-nest')
+    const invoke = vi.fn().mockResolvedValue('D:/Git/roost')
     installTauri({ core: { invoke } })
 
     expect(canPickDirectory()).toBe(true)
-    await expect(pickDirectory()).resolves.toBe('D:/Git/git-nest')
+    await expect(pickDirectory()).resolves.toBe('D:/Git/roost')
     // 插件命令的底层通道；options 原样带过去（参数名必须是 options）
     expect(invoke).toHaveBeenCalledWith('plugin:dialog|open', {
       options: { directory: true, multiple: false },

@@ -1,4 +1,4 @@
-import type { Category } from '@git-nest/core'
+import type { Category } from '@roost/core'
 
 /**
  * 把一个 key 翻成显示名。

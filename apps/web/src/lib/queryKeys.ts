@@ -19,7 +19,7 @@
  * 这不是风格偏好：`lib` 一旦 import 任何 feature，整张依赖图就出现反向边，
  * 那正是这一轮要拆掉的东西。
  */
-import type { Attention, ProjectSort, SortDir } from '@git-nest/core'
+import type { Attention, ProjectSort, SortDir } from '@roost/core'
 
 /**
  * 列表查询的参数。

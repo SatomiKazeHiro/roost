@@ -87,7 +87,7 @@
  * 「我已确认，继续」。此时**更新按钮收起**（服务端闸关着），联网同步 / 重读仍在；
  * 没有告警时（`null` / 不传）这张卡的每一处行为都与以前一样。
  *
- * **依赖方向**：只往下依赖 `@git-nest/core`、`@/components/ui`、`@/components/icons`、
+ * **依赖方向**：只往下依赖 `@roost/core`、`@/components/ui`、`@/components/icons`、
  * `@/lib/format`、`@/lib/updateState` 与同目录的 `text` / `badges`；不许反向依赖
  * `features/projects` 或 `pages`。
  */
@@ -100,7 +100,7 @@ import {
   type RepoStatus,
   type RewriteAlert,
   type UpdateStatus,
-} from '@git-nest/core'
+} from '@roost/core'
 import { Button } from '@/components/ui'
 import { Icon, STATUS_ICON_TONE, type IconName } from '@/components/icons'
 import { formatRelative } from '@/lib/format'

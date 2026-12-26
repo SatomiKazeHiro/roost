@@ -39,7 +39,7 @@ const png = () =>
   })
 
 beforeAll(() => {
-  cacheDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-imgcache-')))
+  cacheDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-imgcache-')))
   db = openDatabase(':memory:')
   app = buildApp({
     db,

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { Check, Download, Eraser, Trash2 } from 'lucide-react'
-import { MAX_SCAN_RESULTS } from '@git-nest/core'
+import { MAX_SCAN_RESULTS } from '@roost/core'
 import { ApiError } from '@/lib/api'
 import { Button } from '@/components/ui'
 import { Select } from '@/components/Select'

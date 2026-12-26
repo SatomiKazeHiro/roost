@@ -2,7 +2,7 @@ import path from 'node:path'
 import cors from '@fastify/cors'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import { ZodError, z } from 'zod'
-import { setCommandObserver, type Scheduler } from '@git-nest/core/git'
+import { setCommandObserver, type Scheduler } from '@roost/core/git'
 import { config } from './config.ts'
 import { openDatabase, type DB } from './db/index.ts'
 import { listActivities } from './lib/activity.ts'
@@ -44,29 +44,29 @@ import { imageRoutes } from './routes/image.ts'
   exportsDir?: string
   /**
    * 数据库备份目录（测试注入临时目录用；默认 `resolveBackupsDir(db.name, undefined)`：
-   * 数据库同目录的 `backups/`，或环境变量 `GIT_NEST_BACKUPS_DIR`）。传 `null` 可显式
+   * 数据库同目录的 `backups/`，或环境变量 `ROOST_BACKUPS_DIR`）。传 `null` 可显式
    * 禁用；**内存库默认就是 null**，所以测试不会把备份写进仓库的 `data/`。要测备份时
    * 注入临时目录，或用临时文件库。
    */
   backupsDir?: string | null
   /**
    * 排障日志目录（`logs/app.log` 所在）。默认 `resolveLogDir(db.name, undefined)`：
-   * 数据库同目录的 `logs/`，或环境变量 `GIT_NEST_LOG_DIR`；**内存库 / 显式 `null`
+   * 数据库同目录的 `logs/`，或环境变量 `ROOST_LOG_DIR`；**内存库 / 显式 `null`
    * 解析为 null**（不落盘，只保留内存环形缓冲），所以测试默认不会往仓库 `data/` 写日志。
    * 要测日志时注入临时目录。
    */
   logDir?: string | null
   /**
    * 诊断包目录。默认 `resolveDiagnosticsDir(db.name, undefined)`：数据库同目录的
-   * `diagnostics/`，或环境变量 `GIT_NEST_DIAGNOSTICS_DIR`；内存库 / 显式 `null` →
+   * `diagnostics/`，或环境变量 `ROOST_DIAGNOSTICS_DIR`；内存库 / 显式 `null` →
    * null（`POST /api/data/diagnostics` 回 409）。
    */
   diagnosticsDir?: string | null
-  /** 日志落盘级别（测试注入用；默认 `GIT_NEST_LOG_LEVEL` 或 info） */
+  /** 日志落盘级别（测试注入用；默认 `ROOST_LOG_LEVEL` 或 info） */
   logLevel?: string
-  /** 日志单文件上限（测试注入小值用；默认 2MB 或 `GIT_NEST_LOG_MAX_BYTES`） */
+  /** 日志单文件上限（测试注入小值用；默认 2MB 或 `ROOST_LOG_MAX_BYTES`） */
   logMaxBytes?: number
-  /** 日志保留份数（测试注入小值用；默认 5 或 `GIT_NEST_LOG_KEEP_FILES`） */
+  /** 日志保留份数（测试注入小值用；默认 5 或 `ROOST_LOG_KEEP_FILES`） */
   logKeepFiles?: number
   /** 慢请求阈值（毫秒；测试注入小值用，默认 5000） */
   slowRequestMs?: number

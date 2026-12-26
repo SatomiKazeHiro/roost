@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify'
-import { MAX_STATUS_IDS, idParamSchema, type RepoStatus } from '@git-nest/core'
+import { MAX_STATUS_IDS, idParamSchema, type RepoStatus } from '@roost/core'
 import type { DB } from '../db/index.ts'
 import {
   repoFacts,

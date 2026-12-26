@@ -3,12 +3,12 @@ import {
   type RewriteAlert,
   type UpdateStatus,
   type UpdateVerdict,
-} from '@git-nest/core'
+} from '@roost/core'
 import {
   sameScope,
   type UpdateReportEntry,
   type UpstreamBaseline,
-} from '@git-nest/core/git'
+} from '@roost/core/git'
 import type { DB } from '../db/index.ts'
 import type { UpdateReport } from '../lib/git.ts'
 

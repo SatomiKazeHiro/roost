@@ -36,7 +36,7 @@ const sha256 = (input: string) => createHash('sha256').update(input, 'utf8').dig
 let root: string
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-schema-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-schema-')))
 })
 
 afterAll(() => {

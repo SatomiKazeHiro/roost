@@ -1,7 +1,7 @@
 import { useMemo, type ComponentType, type ReactNode } from 'react'
 import { orderBy } from 'es-toolkit'
 import { MessageCircleQuestionMark, Tag } from 'lucide-react'
-import { type Attention } from '@git-nest/core'
+import { type Attention } from '@roost/core'
 import { categoryIcon } from '@/features/categories/icons'
 import { categoryLabelOf } from '@/features/categories/label'
 import { useCategories } from '@/features/categories/queries'

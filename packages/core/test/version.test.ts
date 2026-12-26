@@ -29,7 +29,7 @@ function cargoPackageVersion(): string {
 describe('APP_VERSION', () => {
   it('是 x.y.z 形状的字符串', () => {
     expect(APP_VERSION).toMatch(/^\d+\.\d+\.\d+$/)
-    expect(APP_NAME).toBe('git-nest')
+    expect(APP_NAME).toBe('roost')
   })
 
   it('与根 / 各 workspace 包的 package.json 一致', () => {

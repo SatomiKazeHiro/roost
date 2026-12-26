@@ -1,4 +1,4 @@
-import { CATEGORY_ICON_KEYS, type CategoryIconKey } from '@git-nest/core'
+import { CATEGORY_ICON_KEYS, type CategoryIconKey } from '@roost/core'
 import { CATEGORY_ICONS } from './icons'
 
 /**

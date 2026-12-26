@@ -62,7 +62,7 @@ beforeEach(() => {
   app = buildApp({ db, logger: false }).app
 })
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-categories-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-categories-')))
 })
 afterAll(() => {
   fs.rmSync(root, { recursive: true, force: true })

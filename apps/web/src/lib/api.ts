@@ -1,4 +1,4 @@
-import type { ApiErrorBody } from '@git-nest/core'
+import type { ApiErrorBody } from '@roost/core'
 
 /*
   ============================================================================
@@ -16,12 +16,12 @@ import type { ApiErrorBody } from '@git-nest/core'
   「dev 下一路正常，装出来整个界面是空的」——最难查的那一类。
 
   所以打包形态下地址必须由壳给：壳在**页面加载前**注入
-  `globalThis.__GIT_NEST_API_BASE__`（见 `src-tauri/src/lib.rs` 里
+  `globalThis.__ROOST_API_BASE__`（见 `src-tauri/src/lib.rs` 里
   `WebviewWindowBuilder::initialization_script` 的用法），这里把它读出来。
 
   ## 为什么是「壳注入」而不是构建期钉死
 
-  端口可被 `GIT_NEST_PORT` 覆盖（见 README）。构建期用 Vite `define` 把 `36379`
+  端口可被 `ROOST_PORT` 覆盖（见 README）。构建期用 Vite `define` 把 `36379`
   写死，会制造一个很难查的组合故障：用户改了端口 → 服务端监听新端口、前端还在
   打旧端口 → 报「连不上后端」，而那条报错**不会告诉你是端口没跟上**。
   这与 `src-tauri/tauri.conf.json` 里 CSP 的 `connect-src` **只写 host、不写端口**
@@ -34,7 +34,7 @@ import type { ApiErrorBody } from '@git-nest/core'
 */
 
 /** 壳注入的全局变量名。与 `src-tauri/src/lib.rs` 里那串字符串必须一致。 */
-const BASE_GLOBAL = '__GIT_NEST_API_BASE__'
+const BASE_GLOBAL = '__ROOST_API_BASE__'
 
 /**
  * 把注入值规范化成可用的基地址；不可用就返回空串（= 用相对路径）。

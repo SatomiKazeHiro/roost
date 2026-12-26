@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import type { LastUpdateAttempt, RepoStatus, RewriteAlert } from '@git-nest/core'
+import type { LastUpdateAttempt, RepoStatus, RewriteAlert } from '@roost/core'
 import { formatRelative } from '@/lib/format'
 import type { UpdateState } from '@/lib/updateState'
 import { StatusCard } from './StatusCard'

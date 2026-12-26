@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { CircleQuestionMark } from 'lucide-react'
-import { createProjectSchema } from '@git-nest/core'
+import { createProjectSchema } from '@roost/core'
 import { useCategories } from '@/features/categories/queries'
 import { categoryIcon } from '@/features/categories/icons'
 import { categoryLabelOf } from '@/features/categories/label'

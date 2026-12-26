@@ -11,7 +11,7 @@ export type DB = Database.Database
 export interface OpenDatabaseOptions {
   /**
    * 迁移前自动备份写去哪（见 `lib/backups.ts`）。`undefined` = 默认规则（环境变量
-   * `GIT_NEST_BACKUPS_DIR` 或数据库同目录的 `backups/`）；`null` = 显式禁用。
+   * `ROOST_BACKUPS_DIR` 或数据库同目录的 `backups/`）；`null` = 显式禁用。
    * 内存库（`:memory:`）默认解析为 null，不会把测试备份写进仓库的 `data/`。
    */
   backupsDir?: string | null

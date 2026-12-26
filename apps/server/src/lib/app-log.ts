@@ -7,10 +7,10 @@ import path from 'node:path'
  * ## 为什么不是 pino 的 stdout
  *
  * 壳（Rust + tauri-plugin-log）会把 sidecar 的 stdout/stderr 转存到
- * `<data>/logs/git-nest.log`，但那条路有三个问题，正好是「用户出问题后把日志发给
+ * `<data>/logs/roost.log`，但那条路有三个问题，正好是「用户出问题后把日志发给
  * 开发者」最需要的三件事做不到：
  * 1. 混着 Fastify 的请求日志、Node 的警告与 `console.error`，没有固定事件名可查；
- * 2. 用户关掉窗口后窗口里的输出就没了，`git-nest.log` 还有壳自己的轮转策略；
+ * 2. 用户关掉窗口后窗口里的输出就没了，`roost.log` 还有壳自己的轮转策略；
  * 3. 里面可能有 URL 里的凭据、token（git 报错原样带出来），**不能直接发给别人**。
  *
  * 所以这里写一份自己的 JSONL：每行 `{ts, level, event, ...fields}`，只记「发生了什么」
@@ -38,7 +38,7 @@ import path from 'node:path'
  * <logDir>/app.log     当前文件
  * <logDir>/app.1.log   上一份（最新归档）
  * <logDir>/app.2.log   …最多到 app.(KEEP_FILES-1).log
- * <logDir>/git-nest.log  壳转存的 stdout/stderr（不由本模块写，只读/列出/打包）
+ * <logDir>/roost.log  壳转存的 stdout/stderr（不由本模块写，只读/列出/打包）
  * ```
  *
  * 写入前若 `当前大小 + 本行 > maxBytes` 就先轮转（`app.4` 删掉、`app.3→app.4`…、
@@ -46,8 +46,8 @@ import path from 'node:path'
  * 也会先轮转。单行本身就超限时照写（不把一行 JSON 劈两半），下一行会触发轮转。
  *
  * 上限默认值可用环境变量/`configureAppLog` 参数调小（测试用）：
- * `GIT_NEST_LOG_MAX_BYTES`、`GIT_NEST_LOG_KEEP_FILES`；级别用 `GIT_NEST_LOG_LEVEL`；
- * 目录用 `GIT_NEST_LOG_DIR`（见 `resolveLogDir`）。
+ * `ROOST_LOG_MAX_BYTES`、`ROOST_LOG_KEEP_FILES`；级别用 `ROOST_LOG_LEVEL`；
+ * 目录用 `ROOST_LOG_DIR`（见 `resolveLogDir`）。
  */
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
@@ -68,7 +68,7 @@ const PENDING_LIMIT = 200
 
 export const CURRENT_LOG_NAME = 'app.log'
 /** Rust 壳（tauri-plugin-log）写的 stdout/stderr 文件；本模块只读/列出，不写。 */
-export const SHELL_LOG_NAME = 'git-nest.log'
+export const SHELL_LOG_NAME = 'roost.log'
 
 /** 诊断包读取日志尾部时每份最多读这么多字节（按行切，不读整个文件）。 */
 export const TAIL_MAX_BYTES = 131_072
@@ -119,17 +119,17 @@ export interface LogInfo {
  *
  * 1. `explicit === null` → `null`（**显式禁用**；内存库测试/不想落盘时用）；
  * 2. `explicit` 非空字符串 → 它；
- * 3. 环境变量 `GIT_NEST_LOG_DIR` 非空 → 它（便携版/测试可整体改位置）；
+ * 3. 环境变量 `ROOST_LOG_DIR` 非空 → 它（便携版/测试可整体改位置）；
  * 4. 数据库是 `:memory:` 或空 → `null`——**默认绝不把测试日志写进仓库的 `data/`**；
  * 5. 否则数据库同目录的 `logs/`，与 `backups/`、`exports/` 同级
- *    （便携版即 `git-nest-data/logs/`）。
+ *    （便携版即 `roost-data/logs/`）。
  *
  * 空字符串按「没配」处理（继续往下走），避免 `path.resolve('')` 把日志落到进程当前目录。
  */
 export function resolveLogDir(dbFile: string, explicit?: string | null): string | null {
   if (explicit === null) return null
   if (explicit !== undefined && explicit.trim() !== '') return explicit
-  const envDir = process.env['GIT_NEST_LOG_DIR']
+  const envDir = process.env['ROOST_LOG_DIR']
   if (envDir !== undefined && envDir.trim() !== '') return envDir
   if (dbFile.trim() === '' || dbFile === ':memory:') return null
   return path.join(path.dirname(dbFile), 'logs')
@@ -152,7 +152,7 @@ const SENSITIVE_FIELD_RE =
   3. 带引号的 `"token": "..."` 与 `token=...`/`token: ...` 这类赋值；
   4. 常见前缀的 token（GitHub / OpenAI / Slack）与 PEM 私钥块。
 
-  **宁可多擦一点，不可漏**：这些字符串会进 `git-nest.log`/诊断包/用户发来的截图，
+  **宁可多擦一点，不可漏**：这些字符串会进 `roost.log`/诊断包/用户发来的截图，
   本地路径与项目名要保留（排障需要），凭据不能留。
 */
 const URL_USERINFO_RE = /\b([a-z][a-z0-9+.-]*:\/\/)([^/\s@"'<>]+)@/gi
@@ -319,11 +319,11 @@ function resetClientLogState(): void {
 export interface ConfigureAppLogOptions {
   /** 日志目录；`null` = 不落盘（只保留内存环形缓冲） */
   dir: string | null
-  /** 落盘级别（`debug`/`info`/`warn`/`error`）；缺省读 `GIT_NEST_LOG_LEVEL`，再缺省 `info` */
+  /** 落盘级别（`debug`/`info`/`warn`/`error`）；缺省读 `ROOST_LOG_LEVEL`，再缺省 `info` */
   level?: string
-  /** 单文件上限（测试注入小值用）；缺省读 `GIT_NEST_LOG_MAX_BYTES`，再缺省 {@link MAX_BYTES} */
+  /** 单文件上限（测试注入小值用）；缺省读 `ROOST_LOG_MAX_BYTES`，再缺省 {@link MAX_BYTES} */
   maxBytes?: number
-  /** 保留文件数；缺省读 `GIT_NEST_LOG_KEEP_FILES`，再缺省 {@link KEEP_FILES} */
+  /** 保留文件数；缺省读 `ROOST_LOG_KEEP_FILES`，再缺省 {@link KEEP_FILES} */
   keepFiles?: number
 }
 
@@ -340,9 +340,9 @@ export function configureAppLog(options: ConfigureAppLogOptions): LogInfo {
   const first = !state.configured
   const dir = options.dir === null ? null : path.resolve(options.dir)
   state.dir = dir
-  state.level = normalizeLevel(options.level ?? process.env['GIT_NEST_LOG_LEVEL'])
-  state.maxBytes = positiveInt(MAX_BYTES, options.maxBytes, envPositiveInt('GIT_NEST_LOG_MAX_BYTES'))
-  state.keepFiles = positiveInt(KEEP_FILES, options.keepFiles, envPositiveInt('GIT_NEST_LOG_KEEP_FILES'))
+  state.level = normalizeLevel(options.level ?? process.env['ROOST_LOG_LEVEL'])
+  state.maxBytes = positiveInt(MAX_BYTES, options.maxBytes, envPositiveInt('ROOST_LOG_MAX_BYTES'))
+  state.keepFiles = positiveInt(KEEP_FILES, options.keepFiles, envPositiveInt('ROOST_LOG_KEEP_FILES'))
   state.currentSize = 0
   state.dirReady = false
   state.writeErrorReported = false
@@ -547,7 +547,7 @@ function prepareClientDetail(
 /* ====================================================================== 读日志信息 */
 
 /**
- * 日志目录里的相关文件（`app*.log*` + `git-nest.log*`），按 mtime 新→旧。
+ * 日志目录里的相关文件（`app*.log*` + `roost.log*`），按 mtime 新→旧。
  * 目录不存在/不是目录 → `[]`；其它读取错误照实抛（接口层据此 500，不假装没日志）。
  */
 export function listLogFiles(dir: string | null): LogFileInfo[] {
@@ -581,9 +581,9 @@ export function listLogFiles(dir: string | null): LogFileInfo[] {
   return found.map((f) => f.info)
 }
 
-/** 哪些文件名算「我们的日志」：`app*.log*` 与 `git-nest.log*`。 */
+/** 哪些文件名算「我们的日志」：`app*.log*`、`roost.log*`，以及改名前的 `git-nest.log*`。 */
 function isLogFileName(name: string): boolean {
-  return /^app.*\.log.*$/.test(name) || /^git-nest\.log.*$/.test(name)
+  return /^app.*\.log.*$/.test(name) || /^(?:roost|git-nest)\.log.*$/.test(name)
 }
 
 /**

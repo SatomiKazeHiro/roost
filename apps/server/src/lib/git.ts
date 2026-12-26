@@ -16,8 +16,8 @@ import {
   type RepoStatus,
   type ScanResult,
   type UpstreamBaseline,
-} from '@git-nest/core/git'
-import type { RewriteAlert } from '@git-nest/core'
+} from '@roost/core/git'
+import type { RewriteAlert } from '@roost/core'
 import type { DB } from '../db/index.ts'
 import { readSettings } from './settings.ts'
 import {
@@ -27,8 +27,8 @@ import {
 import { preferredTransport, rememberTransport } from '../repos/transports.ts'
 
 export { analyzeUpdates, getLog, getRepoStatus, pullRepo, readReadme }
-export { README_MAX_BYTES, README_FULL_MAX_BYTES } from '@git-nest/core'
-export type { UpdateReport } from '@git-nest/core/git'
+export { README_MAX_BYTES, README_FULL_MAX_BYTES } from '@roost/core'
+export type { UpdateReport } from '@roost/core/git'
 
 /**
  * git 层在 server 侧的统一入口。

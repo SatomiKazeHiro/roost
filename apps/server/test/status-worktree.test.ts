@@ -16,7 +16,7 @@ import { openDatabase, type DB } from '../src/db/index.ts'
 
 const GIT = [
   '-c',
-  'user.email=dev@git-nest.test',
+  'user.email=dev@roost.test',
   '-c',
   'user.name=test',
   '-c',
@@ -53,7 +53,7 @@ function makeRepo(name: string): string {
 }
 
 beforeAll(async () => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-worktree-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-worktree-')))
   db = openDatabase(':memory:')
   app = buildApp({ db, logger: false }).app
 })

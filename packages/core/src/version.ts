@@ -19,5 +19,5 @@
  */
 export const APP_VERSION = '0.1.0'
 
-/** 应用名（诊断包 `app.name`、日志里标识自己用；一般直接用 `git-nest`）。 */
-export const APP_NAME = 'git-nest'
+/** 应用名（诊断包 `app.name`、日志里标识自己用；一般直接用 `roost`）。 */
+export const APP_NAME = 'roost'

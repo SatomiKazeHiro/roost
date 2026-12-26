@@ -7,9 +7,9 @@ import path from 'node:path'
 
 const IDENTITY = [
   '-c',
-  'user.email=dev@git-nest.test',
+  'user.email=dev@roost.test',
   '-c',
-  'user.name=git-nest test',
+  'user.name=roost test',
   '-c',
   'commit.gpgsign=false',
   '-c',
@@ -26,7 +26,7 @@ export function git(cwd: string, ...args: string[]): string {
   })
 }
 
-export function tempDir(prefix = 'git-nest-'): string {
+export function tempDir(prefix = 'roost-'): string {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)))
 }
 

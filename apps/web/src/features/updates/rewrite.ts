@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
-import type { UpdateReport } from '@git-nest/core'
+import type { UpdateReport } from '@roost/core'
 import { ApiError, api } from '@/lib/api'
 import { useInvalidateRepoState } from '@/lib/invalidate'
 

@@ -17,7 +17,7 @@ import {
   type GitError,
   type GitErrorKind,
   type UpdateCheckSummary,
-} from '@git-nest/core'
+} from '@roost/core'
 
 interface ProjectRow {
   id: number

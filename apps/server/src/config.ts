@@ -1,26 +1,26 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DEFAULT_PORTS } from '@git-nest/core'
+import { DEFAULT_PORTS } from '@roost/core'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 /** 仓库根目录（apps/server → ../../..） */
  const repoRoot = path.resolve(here, '..', '..', '..')
-const dbFile = process.env['GIT_NEST_DB'] ?? path.join(repoRoot, 'data', 'git-nest.db')
+const dbFile = process.env['ROOST_DB'] ?? path.join(repoRoot, 'data', 'roost.db')
 
 export const config = {
-  port: Number(process.env['GIT_NEST_PORT'] ?? DEFAULT_PORTS.api),
-  host: process.env['GIT_NEST_HOST'] ?? '127.0.0.1',
+  port: Number(process.env['ROOST_PORT'] ?? DEFAULT_PORTS.api),
+  host: process.env['ROOST_HOST'] ?? '127.0.0.1',
   dbFile,
   /**
    * 导出文件（JSON / Markdown）落在哪。
    *
    * 默认是**数据库同目录下的 `exports/`**：便携版里数据库就在 exe 旁，导出物跟着数据走，
    * 用户不用去别处找。测试用 `buildApp({ exportsDir })` 注入临时目录——绝不能把用例的
-   * 导出写进仓库的 `data/`（那是真实用户数据的位置）。`GIT_NEST_EXPORTS_DIR` 可覆盖。
+   * 导出写进仓库的 `data/`（那是真实用户数据的位置）。`ROOST_EXPORTS_DIR` 可覆盖。
    */
-  exportsDir: process.env['GIT_NEST_EXPORTS_DIR'] ?? path.join(path.dirname(dbFile), 'exports'),
+  exportsDir: process.env['ROOST_EXPORTS_DIR'] ?? path.join(path.dirname(dbFile), 'exports'),
   /** 本地单用户工具，默认只监听回环地址 */
-  corsOrigin: process.env['GIT_NEST_CORS'] ?? `http://localhost:${DEFAULT_PORTS.web}`,
+  corsOrigin: process.env['ROOST_CORS'] ?? `http://localhost:${DEFAULT_PORTS.web}`,
   /**
    * 打包成桌面软件之后 webview 的来源。
    *
@@ -35,11 +35,11 @@ export const config = {
    * 浏览器里的普通网页拿不到，Origin 又不能伪造（值由浏览器按页面自己的来源
    * 填，脚本写不了），所以等于只认「我们自己那个窗口」。
    *
-   * 留 `GIT_NEST_TAURI_ORIGIN`（逗号分隔）是为了将来换壳或者自建 scheme 时
+   * 留 `ROOST_TAURI_ORIGIN`（逗号分隔）是为了将来换壳或者自建 scheme 时
    * 不用改代码；配成空字符串可以整个关掉。
    */
   tauriOrigins: (
-    process.env['GIT_NEST_TAURI_ORIGIN'] ??
+    process.env['ROOST_TAURI_ORIGIN'] ??
     'tauri://localhost,http://tauri.localhost,https://tauri.localhost'
   )
     .split(',')

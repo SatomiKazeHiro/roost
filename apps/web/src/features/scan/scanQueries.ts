@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import type { ScannedRepo } from '@git-nest/core'
+import type { ScannedRepo } from '@roost/core'
 import { api } from '@/lib/api'
 import { useInvalidate } from '@/lib/invalidate'
 import { queryKeys } from '@/lib/queryKeys'

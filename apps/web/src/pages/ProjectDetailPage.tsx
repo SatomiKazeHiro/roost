@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { AlertTriangle, Pencil, X } from 'lucide-react'
-import type { ProjectDetail } from '@git-nest/core'
+import type { ProjectDetail } from '@roost/core'
 import { categoryLabelOf } from '@/features/categories/label'
 import { useCategories } from '@/features/categories/queries'
 import { TabBar } from '@/components/TabBar'

@@ -29,7 +29,7 @@ describe('平台差异的单一收口', () => {
   })
 
   it('扫描器真的抓得住违规（正对照 + 不误报）', () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'git-nest-platform-'))
+    const dir = mkdtempSync(path.join(tmpdir(), 'roost-platform-'))
     try {
       mkdirSync(path.join(dir, 'lib'))
       mkdirSync(path.join(dir, 'components'))
@@ -68,7 +68,7 @@ describe('平台差异的单一收口', () => {
     - URL 里的 `//` 同理，它后面那半行还可能是真的实现。
   */
   it('注释不误报、字符串里的注释符不漏报（误报的闸门等于没有闸门）', () => {
-    const dir = mkdtempSync(path.join(tmpdir(), 'git-nest-platform2-'))
+    const dir = mkdtempSync(path.join(tmpdir(), 'roost-platform2-'))
     try {
       const file = path.join(dir, 'a.ts')
       writeFileSync(

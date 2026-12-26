@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { AlertTriangle, ChevronDown, Pencil, Trash2 } from 'lucide-react'
-import type { ProjectListItem, RepoStatus } from '@git-nest/core'
+import type { ProjectListItem, RepoStatus } from '@roost/core'
 import { formatRelative } from '@/lib/format'
 import {
   UPDATE_PHASE_TONE,

@@ -1,5 +1,5 @@
-import { REMOTE_TRANSPORTS } from '@git-nest/core/git'
-import type { RemoteTransport } from '@git-nest/core/git'
+import { REMOTE_TRANSPORTS } from '@roost/core/git'
+import type { RemoteTransport } from '@roost/core/git'
 import type { DB } from '../db/index.ts'
 
 /**

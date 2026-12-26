@@ -62,7 +62,7 @@ export const BACKUP_REASON_LABEL: Record<BackupReason, string> = {
  * 毫秒/更细的比较；mtime 恰好是文件真正写下来的时刻。
  */
 export interface BackupInfo {
-  /** 文件名（`git-nest-<reason>-YYYYMMDD-HHmmss(-N)?.db`） */
+  /** 文件名（`roost-<reason>-YYYYMMDD-HHmmss(-N)?.db`） */
   name: string
   /** 本地绝对路径 */
   path: string
@@ -97,9 +97,14 @@ export interface CreateBackupOptions {
   now?: Date
 }
 
-/** 备份文件名：`git-nest-<reason>-YYYYMMDD-HHmmss(.db 或 -N.db)`。 */
+/**
+ * 备份文件名：`roost-<reason>-YYYYMMDD-HHmmss(.db 或 -N.db)`。
+ *
+ * 也认旧品牌前缀 `git-nest-...`（改名前的备份仍在 backups/ 里）：列表/裁剪照常，
+ * 新备份只写 `roost-` 前缀——旧用户的历史备份不会从界面里消失。
+ */
 const BACKUP_NAME_RE =
-  /^git-nest-(manual|pre-migration|pre-import|pre-purge)-(\d{8})-(\d{6})(?:-(\d+))?\.db$/
+  /^(?:roost|git-nest)-(manual|pre-migration|pre-import|pre-purge)-(\d{8})-(\d{6})(?:-(\d+))?\.db$/
 
 /** 同一秒里最多尝试多少个后缀（`-2`…`-1000`）；正常不可能用完，兜底防死循环。 */
 const MAX_SAME_SECOND = 1000
@@ -109,17 +114,17 @@ const MAX_SAME_SECOND = 1000
  *
  * 1. `explicit === null` → `null`（**显式禁用**，优先级最高：内存库测试/不想落盘时用）；
  * 2. `explicit` 非空字符串 → 它；
- * 3. 环境变量 `GIT_NEST_BACKUPS_DIR` 非空 → 它（便携版/测试可整体改位置）；
+ * 3. 环境变量 `ROOST_BACKUPS_DIR` 非空 → 它（便携版/测试可整体改位置）；
  * 4. 数据库是 `:memory:`（或文件名为空，SQLite 的临时库）→ `null`
  *    ——**默认绝不把备份写进仓库的 `data/`**；
- * 5. 否则数据库同目录下的 `backups/`，与现有 `exports/` 同级（`git-nest-data/backups/`）。
+ * 5. 否则数据库同目录下的 `backups/`，与现有 `exports/` 同级（`roost-data/backups/`）。
  *
  * 空字符串按「没配」处理（继续往下走），避免 `path.resolve('')` 把备份落到进程当前目录。
  */
 export function resolveBackupsDir(dbFile: string, explicit?: string | null): string | null {
   if (explicit === null) return null
   if (explicit !== undefined && explicit.trim() !== '') return explicit
-  const envDir = process.env['GIT_NEST_BACKUPS_DIR']
+  const envDir = process.env['ROOST_BACKUPS_DIR']
   if (envDir !== undefined && envDir.trim() !== '') return envDir
   if (dbFile.trim() === '' || dbFile === ':memory:') return null
   return path.join(path.dirname(dbFile), 'backups')
@@ -237,7 +242,7 @@ function createBackupAt(db: DB, options: CreateBackupOptions, dirAbs: string): B
 /**
  * 列出备份目录里的备份（新→旧）。
  *
- * 只认 `git-nest-<reason>-YYYYMMDD-HHmmss(-N)?.db`，其它文件（导出 JSON、用户随手
+ * 只认 `roost-<reason>-YYYYMMDD-HHmmss(-N)?.db`，其它文件（导出 JSON、用户随手
  * 放的东西、同名目录）一律忽略。排序**先按文件 mtime（即 `createdAt`）降序**；mtime
  * 相同时再按文件名里的时间戳、后缀序号降序（`-3` 比 `-2` 新，`-2` 比无后缀新），
  * 这样同一毫秒内连备的多份也有确定顺序。
@@ -397,7 +402,7 @@ function readBackupInfo(file: string, reason: BackupReason): BackupInfo {
 
 /** 生成备份文件名：同一秒内第一份无后缀，之后 `-2`、`-3`…… */
 function backupFileName(reason: BackupReason, stamp: string, n: number): string {
-  return n === 1 ? `git-nest-${reason}-${stamp}.db` : `git-nest-${reason}-${stamp}-${n}.db`
+  return n === 1 ? `roost-${reason}-${stamp}.db` : `roost-${reason}-${stamp}-${n}.db`
 }
 
 /**

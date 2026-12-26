@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { builtinCategoryList, type Category } from '@git-nest/core'
+import { builtinCategoryList, type Category } from '@roost/core'
 import { api } from '@/lib/api'
 import { useInvalidate } from '@/lib/invalidate'
 import { queryKeys } from '@/lib/queryKeys'

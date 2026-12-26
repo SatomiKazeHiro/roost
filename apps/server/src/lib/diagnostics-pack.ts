@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { APP_NAME, APP_VERSION } from '@git-nest/core'
-import { recentCommands } from '@git-nest/core/git'
+import { APP_NAME, APP_VERSION } from '@roost/core'
+import { recentCommands } from '@roost/core/git'
 import type { DB } from '../db/index.ts'
 import { schemaStatus } from '../db/schema.ts'
 import {
@@ -30,7 +30,7 @@ import { listTasks, type Task, type TaskItem } from './tasks.ts'
  * 用户写一句现象即可发给开发者：
  *
  * ```
- * { format: 'git-nest-diagnostics', version: 1, generatedAt, note,
+ * { format: 'roost-diagnostics', version: 1, generatedAt, note,
  *   app, paths, schema, settings, counts,
  *   activity,   // 最近 300 条结构化事件（内存环形缓冲，含未落盘的 debug）
  *   tasks,      // 最近任务精简快照（去掉大块 report / commit 列表）
@@ -51,11 +51,11 @@ import { listTasks, type Task, type TaskItem } from './tasks.ts'
  * - **失败要明确**：目录不可用由路由回 409；生成/写入失败抛 {@link DiagnosticsError}，
  *   路由回 500 `diagnostics_failed`，不假装成功。
  *
- * 文件名：`<diagnosticsDir>/git-nest-diag-YYYYMMDD-HHmmss(-N)?.json`（本地时间，和
+ * 文件名：`<diagnosticsDir>/roost-diag-YYYYMMDD-HHmmss(-N)?.json`（本地时间，和
  * 导出/备份同一个格式，用户对着钟表好找）。
  */
 
-export const DIAGNOSTICS_FORMAT = 'git-nest-diagnostics'
+export const DIAGNOSTICS_FORMAT = 'roost-diagnostics'
 export const DIAGNOSTICS_VERSION = 1
 /** 保留最近这么多份诊断包；更旧的自动删。 */
 export const DIAGNOSTICS_KEEP = 10
@@ -70,7 +70,8 @@ export const PACK_SOFT_LIMIT_BYTES = 1_500_000
 /** 同一秒里最多尝试多少个文件名后缀（与备份/导出同一套兜底）。 */
 const MAX_SAME_SECOND = 1000
 
-const DIAG_FILE_RE = /^git-nest-diag-(\d{8})-(\d{6})(?:-(\d+))?\.json$/
+// 也认旧品牌前缀 `git-nest-diag-...`：改名前的诊断包继续可列出/裁剪，新包只写 roost-
+const DIAG_FILE_RE = /^(?:roost|git-nest)-diag-(\d{8})-(\d{6})(?:-(\d+))?\.json$/
 
 export interface DiagnosticsPaths {
   dbFile: string
@@ -203,14 +204,14 @@ export class DiagnosticsError extends Error {
 
 /**
  * 诊断目录该是哪（与备份/日志同一套优先级）：
- * `explicit === null` → null；非空 explicit → 它；`GIT_NEST_DIAGNOSTICS_DIR` → 它；
+ * `explicit === null` → null；非空 explicit → 它；`ROOST_DIAGNOSTICS_DIR` → 它；
  * `:memory:`/空库 → null；否则数据库同目录的 `diagnostics/`（与 `logs/`、`backups/`、
  * `exports/` 同级）。
  */
 export function resolveDiagnosticsDir(dbFile: string, explicit?: string | null): string | null {
   if (explicit === null) return null
   if (explicit !== undefined && explicit.trim() !== '') return explicit
-  const envDir = process.env['GIT_NEST_DIAGNOSTICS_DIR']
+  const envDir = process.env['ROOST_DIAGNOSTICS_DIR']
   if (envDir !== undefined && envDir.trim() !== '') return envDir
   if (dbFile.trim() === '' || dbFile === ':memory:') return null
   return path.join(path.dirname(dbFile), 'diagnostics')
@@ -344,7 +345,7 @@ export function writeDiagnosticsPack(db: DB, options: WriteDiagnosticsOptions): 
 /**
  * 只保留最近 `keep` 份诊断包，删掉更旧的；返回删掉几份。
  *
- * 只认 `git-nest-diag-YYYYMMDD-HHmmss(-N)?.json`，其它文件不动；按 mtime 新→旧，
+ * 只认 `roost-diag-YYYYMMDD-HHmmss(-N)?.json`，其它文件不动；按 mtime 新→旧，
  * mtime 相同再按文件名里的时间戳/序号（与备份列表同一套比较，保证稳定）。
  * 目录不存在 → 0。裁剪失败照实抛（写包路径里自己吞掉）。
  */
@@ -540,7 +541,7 @@ function dropOldestHalf<T>(items: T[]): boolean {
 
 function writeUniqueFile(dirAbs: string, stamp: string, content: string): string {
   for (let n = 1; n <= MAX_SAME_SECOND; n += 1) {
-    const name = n === 1 ? `git-nest-diag-${stamp}.json` : `git-nest-diag-${stamp}-${n}.json`
+    const name = n === 1 ? `roost-diag-${stamp}.json` : `roost-diag-${stamp}-${n}.json`
     const file = path.join(dirAbs, name)
     try {
       fs.writeFileSync(file, content, { encoding: 'utf8', flag: 'wx' })

@@ -9,7 +9,7 @@
 import { useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useDebounce } from 'ahooks'
-import type { ProjectDetail, ProjectListItem } from '@git-nest/core'
+import type { ProjectDetail, ProjectListItem } from '@roost/core'
 import { api } from '@/lib/api'
 import { useInvalidate } from '@/lib/invalidate'
 import { queryKeys, type ListParams } from '@/lib/queryKeys'

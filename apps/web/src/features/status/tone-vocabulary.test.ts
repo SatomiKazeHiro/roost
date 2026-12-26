@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { UPDATE_STATUSES, isRemoteCheckStatus } from '@git-nest/core'
+import { UPDATE_STATUSES, isRemoteCheckStatus } from '@roost/core'
 import { statusText, statusTone, textFor, toneFor } from './text'
 
 /**

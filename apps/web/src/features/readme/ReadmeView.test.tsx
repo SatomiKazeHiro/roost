@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { server } from '@/test/mocks/server'
-import { README_FULL_MAX_BYTES, README_MAX_BYTES } from '@git-nest/core'
+import { README_FULL_MAX_BYTES, README_MAX_BYTES } from '@roost/core'
 import { ReadmeView } from './ReadmeView'
 
 /**

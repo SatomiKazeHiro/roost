@@ -24,7 +24,7 @@
  * 回收站项目前服务端会自动留一份），所以这几条 mutation 成功后顺手失效它。
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { ProjectDetail } from '@git-nest/core'
+import type { ProjectDetail } from '@roost/core'
 import { api } from '@/lib/api'
 import { useInvalidate } from '@/lib/invalidate'
 

@@ -8,14 +8,14 @@
  * - 便携版与未来安装版共用同一份运行时布局（`scripts/lib/runtime-layout.mjs`）：
  *   exe + sidecar 运行时 + 服务资源。以后要做 NSIS/安装器，复制的是同一套东西，
  *   只是数据根与安装位置另行处理；不需要维护第二份「便携专用」运行时结构。
- * - 重新装配不会动 `git-nest-data/`（如果这个输出目录已经被拿来跑过）：
+ * - 重新装配不会动 `roost-data/`（如果这个输出目录已经被拿来跑过）：
  *   构建产物是产物，用户数据不能被构建脚本顺手删掉。
  *
  * 用法（通常由 `pnpm desktop:portable` 调起）：
  *   pnpm desktop:portable
  * 可用环境变量：
- *   GIT_NEST_PORTABLE_OUT   输出目录，默认 `dist/git-nest-portable`
- *   GIT_NEST_TARGET_TRIPLE  目标 triple，默认 `rustc --print host-tuple`（与 build-sidecar 一致）
+ *   ROOST_PORTABLE_OUT   输出目录，默认 `dist/roost-portable`
+ *   ROOST_TARGET_TRIPLE  目标 triple，默认 `rustc --print host-tuple`（与 build-sidecar 一致）
  */
 import {
   cpSync,
@@ -42,14 +42,14 @@ import {
   sidecarRuntimeSource,
 } from './lib/runtime-layout.mjs'
 
-const triple = process.env.GIT_NEST_TARGET_TRIPLE ?? hostTriple()
-const outDir = process.env.GIT_NEST_PORTABLE_OUT
-  ? path.resolve(process.env.GIT_NEST_PORTABLE_OUT)
+const triple = process.env.ROOST_TARGET_TRIPLE ?? hostTriple()
+const outDir = process.env.ROOST_PORTABLE_OUT
+  ? path.resolve(process.env.ROOST_PORTABLE_OUT)
   : portableOutDir
 
 const tauriConfig = JSON.parse(readFileSync(path.join(repoRoot, 'src-tauri', 'tauri.conf.json'), 'utf8'))
 const version = tauriConfig.version ?? '0.0.0'
-const productName = tauriConfig.productName ?? 'git-nest'
+const productName = tauriConfig.productName ?? 'roost'
 const platformLabel = isWindows ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux'
 const runtimeRequirement = isWindows
   ? '只用系统的 WebView2 Runtime（Windows 11 自带；Windows 10 通常也已安装）。'
@@ -71,7 +71,7 @@ if (missing.length > 0) {
 mkdirSync(outDir, { recursive: true })
 
 /*
-  只清理「本脚本负责的运行时文件」；保留 git-nest-data/ 与其它不认识的文件。
+  只清理「本脚本负责的运行时文件」；保留 roost-data/ 与其它不认识的文件。
   这样反复构建不会带走用户数据，也给未来安装版/额外资源留出扩展位。
 */
 const owned = [shellExeName, sidecarRuntimeName, 'binaries', 'README.txt']
@@ -104,13 +104,13 @@ writeFileSync(
     '      移动/备份前请先正常退出应用并复制整个数据目录；不要只拷贝单个可执行文件。',
     '      升级时保留数据目录，用新版本的其余文件覆盖。',
     '',
-    '恢复备份：先关闭应用 → 用 backups/ 里的备份替换 git-nest.db，同时删掉',
-    '      git-nest.db-wal 与 git-nest.db-shm → 重新打开应用。',
+    '恢复备份：先关闭应用 → 用 backups/ 里的备份替换 roost.db，同时删掉',
+    '      roost.db-wal 与 roost.db-shm → 重新打开应用。',
     '',
     '遇到问题：设置 → 数据 → 排查与日志 → 写一句当时在做什么 → 导出诊断包；',
     '      把 diagnostics/ 里生成的 json 文件发给开发者即可定位（只写本机，不会自动上传）。',
     '',
-    '运行位置：建议把本目录放在普通可写位置（如 D:\\Software\\git-nest-portable），',
+    '运行位置：建议把本目录放在普通可写位置（如 D:\\Software\\roost-portable），',
     '      不要直接从代码工作区/受限目录里运行；否则部分环境会限制子进程写仓库，',
     '      表现为所有仓库报 .git/FETCH_HEAD: Permission denied（把整个目录移出即可）。',
     '',
@@ -140,6 +140,6 @@ function dirSize(dir) {
 
 const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`
 const preservedData = existsSync(path.join(outDir, dataDirName))
-console.log(`[portable] 输出：${path.relative(repoRoot, outDir)}（${mb(dirSize(outDir))}${preservedData ? '，保留已有 git-nest-data/' : ''}）`)
+console.log(`[portable] 输出：${path.relative(repoRoot, outDir)}（${mb(dirSize(outDir))}${preservedData ? '，保留已有 roost-data/' : ''}）`)
 console.log(`[portable] 目标：${triple}`)
 console.log(`[portable] 启动：${path.join(path.relative(repoRoot, outDir), shellExeName)}`)

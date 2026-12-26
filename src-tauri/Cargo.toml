@@ -1,7 +1,7 @@
 [package]
-name = "git-nest"
+name = "roost"
 version = "0.1.0"
-description = "git-nest 的桌面壳"
+description = "roost 的桌面壳"
 edition = "2021"
 # 跟着 workspace 根 package.json 的 license/version 走；桌面壳本身不对外发布，
 # 这里只是 Cargo 要求的元数据。
@@ -11,7 +11,7 @@ publish = false
 [lib]
 # Tauri v2 的推荐形态：逻辑放 lib（desktop），bin 只做一行入口。
 # 理由写在 src/main.rs 与 src/lib.rs 的注释里（移动端入口复用同一个 lib）。
-name = "git_nest_lib"
+name = "roost_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -39,7 +39,7 @@ open = "5"
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Tauri v2 的日志插件：写 stderr + 数据根下的 logs/git-nest.log。
+# Tauri v2 的日志插件：写 stderr + 数据根下的 logs/roost.log。
 # 为什么需要它：Windows 的 release 没有控制台，资源管理器里双击启动时，
 # 之前只有 eprintln! 的那几行（「已拉起 sidecar」/「sidecar 退出 code=1」）会全部丢掉
 # ——真实的 EISDIR 事故就是这么被藏了一整轮的（那两行还是 Node 打出来的，

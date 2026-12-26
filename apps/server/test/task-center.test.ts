@@ -54,7 +54,7 @@ vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 })
 
 const GIT = [
   '-c',
-  'user.email=dev@git-nest.test',
+  'user.email=dev@roost.test',
   '-c',
   'user.name=test',
   '-c',
@@ -144,7 +144,7 @@ function makeSlowRepo(name: string, remote: string): string {
 }
 
 beforeAll(async () => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-taskcenter-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-taskcenter-')))
 
   slowServer = http.createServer((_req, res) => {
     // 故意不回应：连接一直挂着，直到 git 被我们自己的超时杀掉

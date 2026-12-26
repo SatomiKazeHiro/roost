@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { Scheduler } from '@git-nest/core/git'
+import { Scheduler } from '@roost/core/git'
 import { buildApp } from '../src/app.ts'
 import { openDatabase, type DB } from '../src/db/index.ts'
 import { clearStatusCache } from '../src/lib/git.ts'
@@ -33,7 +33,7 @@ const ids: number[] = []
 const json = { 'content-type': 'application/json' }
 const GIT = [
   '-c',
-  'user.email=dev@git-nest.test',
+  'user.email=dev@roost.test',
   '-c',
   'user.name=test',
   '-c',
@@ -62,7 +62,7 @@ class CacheClearingScheduler extends Scheduler {
 }
 
 beforeAll(async () => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-statusrace-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-statusrace-')))
   db = openDatabase(':memory:')
   app = buildApp({ db, logger: false, scheduler: new CacheClearingScheduler({ concurrency: 4 }) }).app
 

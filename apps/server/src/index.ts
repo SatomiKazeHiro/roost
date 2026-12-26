@@ -1,4 +1,4 @@
-import { APP_VERSION } from '@git-nest/core'
+import { APP_VERSION } from '@roost/core'
 import { buildApp } from './app.ts'
 import { config } from './config.ts'
 import { SchemaCompatibilityError, schemaStatus } from './db/schema.ts'
@@ -62,7 +62,7 @@ lifecycle = createLifecycle({
     process.exit(code)
   },
   log: (message) => {
-    // lifecycle 的每一步既进 stdout（壳会转存到 git-nest.log）也进结构化 app.log
+    // lifecycle 的每一步既进 stdout（壳会转存到 roost.log）也进结构化 app.log
     app.log.info(message)
     logEvent('info', 'app.shutdown_step', { message })
   },

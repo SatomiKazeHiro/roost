@@ -1,5 +1,5 @@
 {
-  "name": "git-nest",
+  "name": "roost",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,8 +9,8 @@
   },
   "scripts": {
     "dev": "pnpm -r --parallel dev",
-    "dev:server": "pnpm --filter @git-nest/server dev",
-    "dev:web": "pnpm --filter @git-nest/web dev",
+    "dev:server": "pnpm --filter @roost/server dev",
+    "dev:web": "pnpm --filter @roost/web dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",

@@ -1,4 +1,4 @@
-import type { LastUpdateAttempt, PullResult, UpdateReport } from '@git-nest/core'
+import type { LastUpdateAttempt, PullResult, UpdateReport } from '@roost/core'
 
 /**
  * 「更新 / 检查结果」在界面上的投影：**一份纯映射，所有入口共用**。
@@ -15,7 +15,7 @@ import type { LastUpdateAttempt, PullResult, UpdateReport } from '@git-nest/core
  * 3. 检查（`check`）与更新（`apply`）是两种任务：`stateOf` 只描述 apply。
  *    检查任务没有「更新结果」，拿它的 item 去显示「已更新 / 更新失败」是另一类假话。
  *
- * 本模块只依赖 `@git-nest/core` 的类型与 `@git-nest/core` 的纯工具；不碰 React、
+ * 本模块只依赖 `@roost/core` 的类型与 `@roost/core` 的纯工具；不碰 React、
  * 不碰网络，可被单测直接枚举。位置在 `lib/`（而不是某个 feature）是依赖方向的要求：
  * `features/projects` 与 `features/status` 都要用它，而 `lib` 不反向依赖 feature。
  */

@@ -6,7 +6,7 @@ import {
   readPendingAlert,
   writeRepoState,
 } from '../repos/repo-state.ts'
-import type { UpstreamBaseline } from '@git-nest/core/git'
+import type { UpstreamBaseline } from '@roost/core/git'
 
 /**
  * **取一个仓库此刻的远程状态：唯一的入口。**

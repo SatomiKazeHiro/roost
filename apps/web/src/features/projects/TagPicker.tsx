@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { groupBy } from 'es-toolkit'
-import { tagNameSchema } from '@git-nest/core'
+import { tagNameSchema } from '@roost/core'
 
 interface Props {
   tags: { name: string; color: string | null }[]

@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildApp } from '../src/app.ts'
 import { openDatabase, type DB } from '../src/db/index.ts'
-import { README_FULL_MAX_BYTES, README_MAX_BYTES } from '@git-nest/core'
+import { README_FULL_MAX_BYTES, README_MAX_BYTES } from '@roost/core'
 
 /**
  * README 接口。
@@ -26,7 +26,7 @@ let missingId: number
 
 const GIT = [
   '-c',
-  'user.email=dev@git-nest.test',
+  'user.email=dev@roost.test',
   '-c',
   'user.name=test',
   '-c',
@@ -55,7 +55,7 @@ function mkRepo(name: string, readme: string | null): string {
 }
 
 beforeAll(async () => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-readme-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-readme-')))
   db = openDatabase(':memory:')
   app = buildApp({ db, logger: false }).app
 

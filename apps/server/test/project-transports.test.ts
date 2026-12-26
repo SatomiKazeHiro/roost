@@ -7,7 +7,7 @@ import { openDatabase, type DB } from '../src/db/index.ts'
 import { analyze, bindSettings } from '../src/lib/git.ts'
 import { insertProject } from '../src/repos/projects.ts'
 import { forgetTransport, preferredTransport, rememberTransport } from '../src/repos/transports.ts'
-import type { FetchRemoteOptions, FetchRemoteResult } from '@git-nest/core/git'
+import type { FetchRemoteOptions, FetchRemoteResult } from '@roost/core/git'
 
 /**
  * 「按项目记住走通的传输方式」这条结论：**表怎么读写**，以及
@@ -26,7 +26,7 @@ import type { FetchRemoteOptions, FetchRemoteResult } from '@git-nest/core/git'
 /** 与其它 server 测试同一种做法：真的建仓库；只有 fetch 这一层被注入替换。 */
 const IDENTITY = [
   '-c',
-  'user.email=dev@git-nest.test',
+  'user.email=dev@roost.test',
   '-c',
   'user.name=test',
   '-c',
@@ -43,7 +43,7 @@ let root: string
 let projectId: number
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-transport-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-transport-')))
   db = openDatabase(':memory:')
   // `analyze` 走 server 的 scheduler 与设置表，必须先绑库（这也正是生产启动顺序）
   bindSettings(db)

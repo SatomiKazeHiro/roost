@@ -41,7 +41,7 @@ const schema = {
   storedFingerprint: fingerprint,
 }
 
-const backupsDir = 'D:/data/git-nest/backups'
+const backupsDir = 'D:/data/roost/backups'
 const retention = { manual: 10, 'pre-migration': 5, 'pre-import': 5, 'pre-purge': 3 }
 
 function backupItem(name: string, overrides: Partial<BackupInfo> = {}): BackupInfo {
@@ -124,9 +124,9 @@ describe('导出', () => {
         return HttpResponse.json({
           format: body.format,
           path: json
-            ? 'D:/data/git-nest/exports/git-nest-export-20261218-010203.json'
-            : 'D:/data/git-nest/exports/git-nest-export-20261218-010204.md',
-          dir: 'D:/data/git-nest/exports',
+            ? 'D:/data/roost/exports/roost-export-20261218-010203.json'
+            : 'D:/data/roost/exports/roost-export-20261218-010204.md',
+          dir: 'D:/data/roost/exports',
           bytes: json ? 2048 : 1024,
           projects: json ? 3 : 0,
           categories: json ? 1 : 0,
@@ -148,20 +148,20 @@ describe('导出', () => {
 
     const result = await screen.findByTestId('export-result')
     await waitFor(() => expect(result.textContent).toContain('已导出 JSON'))
-    expect(result.textContent).toContain('git-nest-export-20261218-010203.json')
+    expect(result.textContent).toContain('roost-export-20261218-010203.json')
     expect(result.textContent).toContain('3 个项目')
     expect(result.textContent).toContain('1 个分类')
     expect(result.textContent).toContain('2 个标签')
     expect(result.textContent).toContain('2.0 KB')
     expect(result.textContent).toContain(
-      'D:/data/git-nest/exports/git-nest-export-20261218-010203.json',
+      'D:/data/roost/exports/roost-export-20261218-010203.json',
     )
 
     // 桌面壳里路径旁的「打开目录」打开的是响应里的 dir（不是文件本身）。
     // 页面里还有备份目录的同类按钮，所以限定在导出结果块里找。
     fireEvent.click(within(result).getByRole('button', { name: '在文件资源管理器中打开' }))
     await waitFor(() =>
-      expect(invoke).toHaveBeenCalledWith('open_directory', { path: 'D:/data/git-nest/exports' }),
+      expect(invoke).toHaveBeenCalledWith('open_directory', { path: 'D:/data/roost/exports' }),
     )
 
     // 换 Markdown：调的是 markdown，结果换成新的那一条
@@ -170,7 +170,7 @@ describe('导出', () => {
       expect(screen.getByTestId('export-result').textContent).toContain('已导出 Markdown'),
     )
     const md = screen.getByTestId('export-result')
-    expect(md.textContent).toContain('git-nest-export-20261218-010204.md')
+    expect(md.textContent).toContain('roost-export-20261218-010204.md')
     expect(md.textContent).toContain('0 个项目')
     expect(md.textContent).toContain('1.0 KB')
     expect(formats).toEqual(['json', 'markdown'])
@@ -202,7 +202,7 @@ describe('导出', () => {
 
 describe('导入', () => {
   const payload = {
-    format: 'git-nest-export',
+    format: 'roost-export',
     version: 1,
     projects: [{ name: 'alpha', path: 'D:/repos/alpha', record: '一条记录' }],
   }
@@ -367,11 +367,11 @@ describe('数据库备份', () => {
     expect(text).toContain('导入前 5 份')
     expect(text).toContain('清空回收站前 3 份')
 
-    // 恢复步骤完整：关应用 → 替换 git-nest.db + 删 -wal/-shm → 重开
+    // 恢复步骤完整：关应用 → 替换 roost.db + 删 -wal/-shm → 重开
     expect(text).toContain('先关闭应用')
-    expect(text).toContain('替换数据目录里的 git-nest.db')
-    expect(text).toContain('git-nest.db-wal')
-    expect(text).toContain('git-nest.db-shm')
+    expect(text).toContain('替换数据目录里的 roost.db')
+    expect(text).toContain('roost.db-wal')
+    expect(text).toContain('roost.db-shm')
     expect(text).toContain('重新打开应用')
     // 明确不做应用内一键恢复，且页面上没有恢复按钮
     expect(text).toContain('不做应用内一键恢复')
@@ -449,13 +449,13 @@ describe('数据库备份', () => {
     const invoke = vi.fn().mockResolvedValue(undefined)
     ;(globalThis as { __TAURI__?: unknown }).__TAURI__ = { core: { invoke } }
 
-    const preMigration = backupItem('git-nest-pre-migration-20261219-100000.db', {
+    const preMigration = backupItem('roost-pre-migration-20261219-100000.db', {
       reason: 'pre-migration',
       label: '迁移前自动备份',
       size: 4096,
       createdAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
     })
-    const manual = backupItem('git-nest-manual-20261218-090000.db', {
+    const manual = backupItem('roost-manual-20261218-090000.db', {
       size: 1024,
       createdAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
     })
@@ -512,7 +512,7 @@ describe('数据库备份', () => {
     let items: BackupInfo[] = []
     let gets = 0
     let posts = 0
-    const created = backupItem('git-nest-manual-20261219-150000.db', {
+    const created = backupItem('roost-manual-20261219-150000.db', {
       size: 8192,
       createdAt: new Date().toISOString(),
     })
@@ -569,7 +569,7 @@ describe('数据库备份', () => {
   })
 
   it('手动备份失败（500）：ApiError.message 可见，不显示成功、列表不变', async () => {
-    const existing = backupItem('git-nest-manual-20261218-090000.db')
+    const existing = backupItem('roost-manual-20261218-090000.db')
     server.use(
       http.get('/api/data/backups', () =>
         HttpResponse.json({ dir: backupsDir, items: [existing], retention }),
@@ -632,7 +632,7 @@ describe('数据库备份', () => {
 
   it('读取失败：ErrorNote + 重试；不显示成空态，重试成功后列出备份', async () => {
     let gets = 0
-    const item = backupItem('git-nest-manual-20261219-140000.db')
+    const item = backupItem('roost-manual-20261219-140000.db')
     server.use(
       http.get('/api/data/backups', () => {
         gets += 1
@@ -778,7 +778,7 @@ describe('排查与日志', () => {
 
     // 默认 mock（test/mocks/server.ts）兜底：有日志目录、暂时没有文件
     const blockText = logsBlock.textContent ?? ''
-    expect(blockText).toContain('D:/data/git-nest/logs')
+    expect(blockText).toContain('D:/data/roost/logs')
     expect(blockText).toContain('还没有日志文件')
     // 服务端默认 2,000,000 字节，经 formatBytes（1024 进制）显示为 1.9 MB
     expect(blockText).toContain('单份最多 1.9 MB')
@@ -790,7 +790,7 @@ describe('排查与日志', () => {
     )
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith('open_directory', {
-        path: 'D:/data/git-nest/logs',
+        path: 'D:/data/roost/logs',
       }),
     )
   })
@@ -803,9 +803,9 @@ describe('排查与日志', () => {
 
     const result = await screen.findByTestId('diagnostics-result')
     expect(result.textContent).toContain('已生成：')
-    expect(result.textContent).toContain('git-nest-diag-20261219-120000.json')
+    expect(result.textContent).toContain('roost-diag-20261219-120000.json')
     expect(result.textContent).toContain(
-      'D:/data/git-nest/diagnostics/git-nest-diag-20261219-120000.json',
+      'D:/data/roost/diagnostics/roost-diag-20261219-120000.json',
     )
   })
 })

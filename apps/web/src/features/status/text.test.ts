@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { RepoStatus, UpdateRecommendation, UpdateStatus } from '@git-nest/core'
+import type { RepoStatus, UpdateRecommendation, UpdateStatus } from '@roost/core'
 import {
   STALE_AFTER_MS,
   VERDICT_TONE,

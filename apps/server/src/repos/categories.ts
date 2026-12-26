@@ -5,7 +5,7 @@ import {
   normalizeCategoryLabel,
   type Category,
   type CategoryLabelProblem,
-} from '@git-nest/core'
+} from '@roost/core'
 
 /**
  * 分类的读写。

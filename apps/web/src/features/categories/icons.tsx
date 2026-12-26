@@ -95,7 +95,7 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react'
-import type { CategoryIconKey } from '@git-nest/core'
+import type { CategoryIconKey } from '@roost/core'
 
 /**
  * 分类图标：**名字 → 组件 + 中文名 + 搜索关键词**。

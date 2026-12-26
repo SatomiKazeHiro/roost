@@ -36,7 +36,7 @@ const json = { 'content-type': 'application/json' }
 
 const GIT = [
   '-c',
-  'user.email=dev@git-nest.test',
+  'user.email=dev@roost.test',
   '-c',
   'user.name=test',
   '-c',
@@ -67,7 +67,7 @@ function makeOriginWithClone(name: string, remoteCommits: number) {
 }
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-batch-all-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-batch-all-')))
   db = openDatabase(':memory:')
   app = buildApp({ db, logger: false }).app
 })

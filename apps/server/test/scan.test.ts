@@ -14,7 +14,7 @@ let root: string
 
 const GIT = [
   '-c',
-  'user.email=dev@git-nest.test',
+  'user.email=dev@roost.test',
   '-c',
   'user.name=test',
   '-c',
@@ -55,7 +55,7 @@ function makeRepo(
 }
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-scan-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-scan-')))
   db = openDatabase(':memory:')
   app = buildApp({ db, logger: false }).app
 

@@ -32,7 +32,7 @@ describe('normalizePath 的 Windows 路径前缀', () => {
   })
 
   it('普通盘符路径照旧：正斜杠、无尾斜杠', () => {
-    expect(normalizePath('D:\\Git\\personal\\git-nest\\')).toBe('D:/Git/personal/git-nest')
+    expect(normalizePath('D:\\Git\\personal\\roost\\')).toBe('D:/Git/personal/roost')
   })
 
   it('重复分隔符折叠，但不动前缀', () => {

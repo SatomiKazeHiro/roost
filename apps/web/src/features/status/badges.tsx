@@ -1,4 +1,4 @@
-import { VERDICT_LABEL, type Attention, type UpdateRecommendation } from '@git-nest/core'
+import { VERDICT_LABEL, type Attention, type UpdateRecommendation } from '@roost/core'
 import { STALE_AFTER_MS, VERDICT_TONE } from './text'
 
 /**

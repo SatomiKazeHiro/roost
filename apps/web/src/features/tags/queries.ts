@@ -11,7 +11,7 @@
  * （项目的表单要选标签、详情页要显示标签），变的是**谁拥有读写它的接口**。
  */
 import { useMutation, useQuery } from '@tanstack/react-query'
-import type { Tag } from '@git-nest/core'
+import type { Tag } from '@roost/core'
 import { api } from '@/lib/api'
 import { useInvalidate } from '@/lib/invalidate'
 import { queryKeys } from '@/lib/queryKeys'

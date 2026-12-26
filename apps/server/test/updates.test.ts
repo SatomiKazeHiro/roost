@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { MAX_BATCH_IDS } from '@git-nest/core'
+import { MAX_BATCH_IDS } from '@roost/core'
 import { buildApp } from '../src/app.ts'
 import { openDatabase, type DB } from '../src/db/index.ts'
 
@@ -19,7 +19,7 @@ const dirs = new Map<number, string>()
 
 const GIT = [
   '-c',
-  'user.email=dev@git-nest.test',
+  'user.email=dev@roost.test',
   '-c',
   'user.name=test',
   '-c',
@@ -32,7 +32,7 @@ const git = (cwd: string, ...args: string[]) =>
 const json = { 'content-type': 'application/json' }
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-updates-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-updates-')))
   db = openDatabase(':memory:')
   app = buildApp({ db, logger: false }).app
 })

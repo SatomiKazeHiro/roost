@@ -5,7 +5,7 @@ import { queryKeys } from '@/lib/queryKeys'
 /**
  * wire 上的形状，**照抄服务端返回的四个字段**。
  *
- * 故意不从 `@git-nest/core/git` 引 `ReadmeResult`：那个入口带 node:child_process，
+ * 故意不从 `@roost/core/git` 引 `ReadmeResult`：那个入口带 node:child_process，
  * 浏览器侧一碰就炸（core/index.ts 顶部那段注释就是在说这件事）。
  */
  interface ReadmeData {

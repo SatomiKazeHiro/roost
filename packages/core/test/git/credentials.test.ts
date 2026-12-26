@@ -49,7 +49,7 @@ afterEach(async () => {
 
 /** 一个隔离了系统/全局 git 配置的临时仓库（本地 helper 仍然生效）。 */
 function isolatedRepo(): { repo: string; env: Record<string, string> } {
-  const root = tempDir('git-nest-cred-')
+  const root = tempDir('roost-cred-')
   dirs.push(root)
   const emptyGlobal = path.join(root, 'empty.gitconfig')
   fs.writeFileSync(emptyGlobal, '', 'utf8')

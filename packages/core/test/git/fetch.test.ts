@@ -28,7 +28,7 @@ const track = <T>(dir: T): T => (dirs.push(dir as unknown as string), dir)
  * （这里只验证「换路提示会不会拼上去」，归因语义由 `errors.test.ts` 钉）。
  */
 const AUTH_MESSAGE =
-  '需要认证。git-nest 不会弹交互式输入，但会使用已配置的 Git 凭据助手：请先在终端里完成认证（推荐 Git Credential Manager（GCM），或 gh auth login 后执行 gh auth setup-git），也可以改用 SSH 地址'
+  '需要认证。roost 不会弹交互式输入，但会使用已配置的 Git 凭据助手：请先在终端里完成认证（推荐 Git Credential Manager（GCM），或 gh auth login 后执行 gh auth setup-git），也可以改用 SSH 地址'
 
 afterAll(() => cleanup(...dirs))
 

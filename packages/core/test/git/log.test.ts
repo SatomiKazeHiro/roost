@@ -120,8 +120,8 @@ describe('getLog', () => {
     const entries = await getLog(dir, { branch: 'main' })
     expect(entries[0]?.authorDate).toMatch(/^\d{4}-\d{2}-\d{2}T/)
     expect(entries[0]?.committerDate).toMatch(/^\d{4}-\d{2}-\d{2}T/)
-    expect(entries[0]?.authorName).toBe('git-nest test')
-    expect(entries[0]?.authorEmail).toBe('dev@git-nest.test')
+    expect(entries[0]?.authorName).toBe('roost test')
+    expect(entries[0]?.authorEmail).toBe('dev@roost.test')
   })
 
   it('默认只取当前检出的分支，不混入别的分支', async () => {

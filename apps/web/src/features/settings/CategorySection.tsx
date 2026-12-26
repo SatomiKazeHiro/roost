@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Category } from '@git-nest/core'
+import type { Category } from '@roost/core'
 import { Button, ErrorNote, Input } from '@/components/ui'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { IconPicker } from '@/features/categories/IconPicker'

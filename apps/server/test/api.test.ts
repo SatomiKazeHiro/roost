@@ -12,7 +12,7 @@ let repoDir: string
 const json = { 'content-type': 'application/json' }
 
 beforeAll(() => {
-  repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-test-'))
+  repoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'roost-test-'))
   db = openDatabase(':memory:')
   app = buildApp({ db, logger: false }).app
 })
@@ -47,7 +47,7 @@ describe('GET /api/health', () => {
     const body = res.json() as Record<string, unknown>
     // `db` 这个键原来装的就是数据库文件路径，现在不再回它
     expect(body.db).toBeUndefined()
-    expect(JSON.stringify(body)).not.toContain('git-nest.db')
+    expect(JSON.stringify(body)).not.toContain('roost.db')
     expect(JSON.stringify(body)).not.toMatch(/[A-Za-z]:[\\/]/)
   })
 

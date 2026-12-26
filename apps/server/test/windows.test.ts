@@ -6,7 +6,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../src/app.ts'
 import { openDatabase, type DB } from '../src/db/index.ts'
-import { getRepoStatus } from '@git-nest/core/git'
+import { getRepoStatus } from '@roost/core/git'
 
 /**
  * M5：Windows 兼容与异常场景。
@@ -23,7 +23,7 @@ let authPort: number
 
 const GIT = [
   '-c',
-  'user.email=dev@git-nest.test',
+  'user.email=dev@roost.test',
   '-c',
   'user.name=test',
   '-c',
@@ -55,7 +55,7 @@ function makeRepo(dir: string, opts: { remote?: boolean; readme?: string } = {})
 }
 
 beforeAll(async () => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-m5-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-m5-')))
 
   // 一个只会回 401 的假远程：git 会因此要求输入用户名。
   // 我们保留系统凭据 helper（如本机装的 GCM）但禁掉交互，于是它应该快速失败并被归因成
@@ -182,7 +182,7 @@ describe('凭证与网络', () => {
     const dir = makeRepo(path.join(root, 'no-such-remote'), { remote: false })
     git(dir, 'remote', 'add', 'origin', 'https://github.com/this-org-does-not-exist-xyz-000/x.git')
 
-    const { classifyError } = await import('@git-nest/core/git')
+    const { classifyError } = await import('@roost/core/git')
     const err = classifyError({
       code: 128,
       stdout: '',
@@ -320,7 +320,7 @@ describe('锁文件残留', () => {
     //
     // 原来这里是 `if (status.error) { ... }` —— 没有 error 时零断言通过，
     // 永远不会失败（审计指出的假绿）。现在两个分支都显式断言。
-    const { getRepoStatus } = await import('@git-nest/core/git')
+    const { getRepoStatus } = await import('@roost/core/git')
     const dir = makeRepo(path.join(root, 'locked'))
     fs.writeFileSync(path.join(dir, '.git', 'index.lock'), '', 'utf8')
 

@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { Scheduler } from '@git-nest/core/git'
+import { Scheduler } from '@roost/core/git'
 import { buildApp } from '../src/app.ts'
 import { openDatabase, type DB } from '../src/db/index.ts'
 
@@ -48,7 +48,7 @@ const json = { 'content-type': 'application/json' }
 
 const GIT = [
   '-c',
-  'user.email=dev@git-nest.test',
+  'user.email=dev@roost.test',
   '-c',
   'user.name=test',
   '-c',
@@ -62,7 +62,7 @@ const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', [...GIT, ...args], { cwd, encoding: 'utf8' })
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-sched-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-sched-')))
   db = openDatabase(':memory:')
   app = buildApp({ db, logger: false, scheduler }).app
 })
@@ -156,7 +156,7 @@ describe('批量路径必须复用 server 的 scheduler', () => {
   })
 
   it('scan 会走注入的 scheduler', async () => {
-    const scanRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-scan-')))
+    const scanRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-scan-')))
     const clone = makeClone(0)
     const moved = path.join(scanRoot, 'a-repo')
     fs.renameSync(clone, moved)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PORTS } from '@git-nest/core'
+import { DEFAULT_PORTS } from '@roost/core'
 import { buildApp } from '../src/app.ts'
 import { openDatabase } from '../src/db/index.ts'
 

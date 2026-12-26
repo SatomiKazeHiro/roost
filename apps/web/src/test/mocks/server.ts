@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
-import { builtinCategoryList } from '@git-nest/core'
+import { builtinCategoryList } from '@roost/core'
 
 /** 清单页与更新面板用到的接口 */
 export const handlers = [
@@ -32,7 +32,7 @@ export const handlers = [
   */
   http.get('/api/data/backups', () =>
     HttpResponse.json({
-      dir: 'D:/data/git-nest/backups',
+      dir: 'D:/data/roost/backups',
       items: [],
       retention: { manual: 10, 'pre-migration': 5, 'pre-import': 5, 'pre-purge': 3 },
     }),
@@ -45,10 +45,10 @@ export const handlers = [
   */
   http.get('/api/data/logs', () =>
     HttpResponse.json({
-      dir: 'D:/data/git-nest/logs',
-      appLog: 'D:/data/git-nest/logs/app.log',
-      shellLog: 'D:/data/git-nest/logs/git-nest.log',
-      diagnosticsDir: 'D:/data/git-nest/diagnostics',
+      dir: 'D:/data/roost/logs',
+      appLog: 'D:/data/roost/logs/app.log',
+      shellLog: 'D:/data/roost/logs/roost.log',
+      diagnosticsDir: 'D:/data/roost/diagnostics',
       files: [],
       // 与服务端默认一致：单文件 2,000,000 字节、保留 5 份（界面读响应里的 limits，不写死）
       limits: { maxBytes: 2_000_000, keepFiles: 5 },
@@ -56,8 +56,8 @@ export const handlers = [
   ),
   http.post('/api/data/diagnostics', () =>
     HttpResponse.json({
-      path: 'D:/data/git-nest/diagnostics/git-nest-diag-20261219-120000.json',
-      dir: 'D:/data/git-nest/diagnostics',
+      path: 'D:/data/roost/diagnostics/roost-diag-20261219-120000.json',
+      dir: 'D:/data/roost/diagnostics',
       bytes: 16_384,
       generatedAt: '2026-12-19T12:00:00.000Z',
     }),

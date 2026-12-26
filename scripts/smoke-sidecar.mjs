@@ -4,13 +4,13 @@
  * 它回答一个具体问题：把 `src-tauri/binaries/` 里的东西挪到一个**仓库外面**的空目录，
  * 服务还能不能起来、还能不能真的应答？——这就是「随包分发」要成立的前提。
  *
- * 为什么必须复制出去：如果就地跑 `node src-tauri/binaries/node-resources/git-nest-server/index.mjs`，
+ * 为什么必须复制出去：如果就地跑 `node src-tauri/binaries/node-resources/roost-server/index.mjs`，
  * Node 的模块解析会沿着目录树往上走，`better-sqlite3` 会命中**仓库根或 apps/server 的
  * node_modules`——那样绿了也证明不了随包能起。复制到 %TEMP%（并清掉 NODE_PATH）之后，
  * 最近的祖先里只剩随包那份，才是有鉴别力的测试。
  *
  * 它还复刻了**打包后的落点**（externalBin 在可执行文件目录、resources 解到
- * `binaries/node-resources/git-nest-server/`），且直接复用 `scripts/lib/runtime-layout.mjs`
+ * `binaries/node-resources/roost-server/`），且直接复用 `scripts/lib/runtime-layout.mjs`
  * 的描述——便携版、未来安装版和这个冒烟测试看到的是同一份相对布局。
  *
  * 用法：
@@ -41,11 +41,11 @@ const typesSource = readFileSync(path.join(repoRoot, 'packages', 'core', 'src', 
 const at = typesSource.indexOf('DEFAULT_PORTS')
 const apiPort = Number(/api\s*:\s*(\d+)/.exec(typesSource.slice(at, typesSource.indexOf('}', at)))[1])
 
-const root = mkdtempSync(path.join(tmpdir(), 'git-nest-isolated-'))
+const root = mkdtempSync(path.join(tmpdir(), 'roost-isolated-'))
 /*
   这里按**真实发布布局**摆（与 scripts/lib/runtime-layout.mjs 一致）：
-    <root>/git-nest-server.exe
-    <root>/binaries/node-resources/git-nest-server/**
+    <root>/roost-server.exe
+    <root>/binaries/node-resources/roost-server/**
   与便携版/安装版运行时的相对位置一致，避免测试摆出来的形状与真机不同。
 */
 const copied = path.join(root, sidecarResourcesRel)
@@ -71,7 +71,7 @@ const child = spawn(command, args, {
   cwd: root, // 也不在仓库里
   // PATH 保持原样（Node 自己要跑 git 子进程时得找得到 git），但 NODE_PATH 清掉，
   // 不留任何「帮它找到仓库依赖」的后门。
-  env: { ...process.env, NODE_PATH: '', GIT_NEST_PORT: String(apiPort), GIT_NEST_DB: dbFile },
+  env: { ...process.env, NODE_PATH: '', ROOST_PORT: String(apiPort), ROOST_DB: dbFile },
   stdio: ['ignore', 'pipe', 'pipe'],
   windowsHide: true,
 })

@@ -26,7 +26,7 @@ export type {
  * 状态词表的**运行时**版本，权威数组在 `git/types.ts`。
  *
  * 前端要它：「词表与界面一一对应」那类用例必须能**枚举取值**，而类型在运行期不存在。
- * 从浏览器安全的这个 barrel 出去，前端就不必为了一个数组去碰 `@git-nest/core/git`
+ * 从浏览器安全的这个 barrel 出去，前端就不必为了一个数组去碰 `@roost/core/git`
  * （那一侧依赖 `node:child_process`）。
  */
 export { UPDATE_STATUSES, GIT_ERROR_KINDS } from './git/types.ts'
@@ -300,7 +300,7 @@ export interface RewriteAlert {
  *
  * ## 只有默认值在这里
  *
- * `GIT_NEST_PORT` / `GIT_NEST_CORS` / `GIT_NEST_API` 三个环境变量照旧各自能盖回去，
+ * `ROOST_PORT` / `ROOST_CORS` / `ROOST_API` 三个环境变量照旧各自能盖回去，
  * 所以这层约束**随时可撤**：谁要临时换端口，不用改代码。
  *
  * ## 选号理由

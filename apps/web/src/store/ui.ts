@@ -1,4 +1,4 @@
-import { DEFAULT_SORT_DIR, type Attention, type ProjectSort, type SortDir } from '@git-nest/core'
+import { DEFAULT_SORT_DIR, type Attention, type ProjectSort, type SortDir } from '@roost/core'
 import { create } from 'zustand'
 
 /** 未归类的项目在界面上归到这个桶 */

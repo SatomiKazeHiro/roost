@@ -25,7 +25,7 @@ let root: string
 const json = { 'content-type': 'application/json' }
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-import-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-import-')))
   db = openDatabase(':memory:')
   app = buildApp({ db, logger: false }).app
 })

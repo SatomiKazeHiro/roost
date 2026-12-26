@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { LastUpdateAttempt, PullResult, UpdateReport } from '@git-nest/core'
+import type { LastUpdateAttempt, PullResult, UpdateReport } from '@roost/core'
 import {
   UPDATE_PHASE_LABEL,
   UPDATE_PHASE_TONE,

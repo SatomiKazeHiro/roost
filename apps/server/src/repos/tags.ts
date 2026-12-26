@@ -1,5 +1,5 @@
 import type { DB } from '../db/index.ts'
-import type { Tag } from '@git-nest/core'
+import type { Tag } from '@roost/core'
 
 export function listTags(db: DB): Tag[] {
   const rows = db.prepare('SELECT * FROM tags ORDER BY name COLLATE NOCASE').all() as {

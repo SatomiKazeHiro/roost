@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { PullResult, UpdateReport } from '@git-nest/core'
+import type { PullResult, UpdateReport } from '@roost/core'
 import { ApiError, api, apiUrl } from '@/lib/api'
 
 export interface TaskItem {

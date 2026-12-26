@@ -39,7 +39,7 @@ interface Ctx {
 const openCtxs: Ctx[] = []
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-export-import-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-export-import-')))
 })
 
 afterEach(async () => {
@@ -196,7 +196,7 @@ interface ExportProject {
 }
 
 interface ExportData {
-  format: 'git-nest-export'
+  format: 'roost-export'
   version: 1
   exportedAt: string
   schemaFingerprint: string
@@ -245,7 +245,7 @@ async function importData(
 /** 一份合法导出载荷（不传的字段用空数组）；项目字段可以只写 name/path（其余有安全默认）。 */
 function payload(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    format: 'git-nest-export',
+    format: 'roost-export',
     version: 1,
     categories: [],
     tags: [],
@@ -332,7 +332,7 @@ describe('POST /api/data/export · JSON', () => {
     expect(body.dir).toBe(path.resolve(ctx.exportsDir))
     expect(fs.existsSync(ctx.exportsDir)).toBe(true)
     expect(path.dirname(body.path)).toBe(path.resolve(ctx.exportsDir))
-    expect(path.basename(body.path)).toMatch(/^git-nest-export-\d{8}-\d{6}\.json$/)
+    expect(path.basename(body.path)).toMatch(/^roost-export-\d{8}-\d{6}\.json$/)
     expect(body.projects).toBe(2)
     expect(body.categories).toBe(1)
     expect(body.tags).toBe(3)
@@ -348,7 +348,7 @@ describe('POST /api/data/export · JSON', () => {
     expect(Object.keys(data).sort()).toEqual(
       ['categories', 'exportedAt', 'format', 'projects', 'schemaFingerprint', 'tags', 'version'].sort(),
     )
-    expect(data.format).toBe('git-nest-export')
+    expect(data.format).toBe('roost-export')
     expect(data.version).toBe(1)
     expect(data.exportedAt).toBe(body.exportedAt)
     expect(data.schemaFingerprint).toBe(body.schemaFingerprint)
@@ -460,9 +460,9 @@ describe('POST /api/data/export · JSON', () => {
     const second = await exportRaw(ctx, 'json')
     const third = await exportRaw(ctx, 'json')
 
-    expect(path.basename(first.body.path)).toBe('git-nest-export-20261218-103000.json')
-    expect(path.basename(second.body.path)).toBe('git-nest-export-20261218-103000-2.json')
-    expect(path.basename(third.body.path)).toBe('git-nest-export-20261218-103000-3.json')
+    expect(path.basename(first.body.path)).toBe('roost-export-20261218-103000.json')
+    expect(path.basename(second.body.path)).toBe('roost-export-20261218-103000-2.json')
+    expect(path.basename(third.body.path)).toBe('roost-export-20261218-103000-3.json')
     expect(new Set([first.body.path, second.body.path, third.body.path]).size).toBe(3)
 
     for (const out of [first, second, third]) expect(fs.existsSync(out.body.path)).toBe(true)
@@ -488,14 +488,14 @@ describe('POST /api/data/export · JSON', () => {
 
     const { body, content } = await exportRaw(ctx, 'markdown')
     expect(body.format).toBe('markdown')
-    expect(path.basename(body.path)).toMatch(/^git-nest-export-\d{8}-\d{6}\.md$/)
+    expect(path.basename(body.path)).toMatch(/^roost-export-\d{8}-\d{6}\.md$/)
     expect(body.bytes).toBe(Buffer.byteLength(content, 'utf8'))
     expect(body.projects).toBe(2)
     expect(body.categories).toBe(1)
     expect(body.tags).toBe(1)
 
     // 人读版的基本结构
-    expect(content).toContain('# Git Nest 数据导出')
+    expect(content).toContain('# Roost 数据导出')
     expect(content).toContain(`- 导出时间：${body.exportedAt}`)
     expect(content).toContain(`- schema 指纹：\`${body.schemaFingerprint}\``)
     // 文件头明确：JSON 才是恢复用格式，本文件供阅读/归档
@@ -652,7 +652,7 @@ describe('POST /api/data/import · 往返与合并', () => {
     expect(data2.projects).toEqual(data1.projects)
     expect(data2.categories).toEqual(data1.categories)
     expect(data2.tags).toEqual(data1.tags)
-    expect(data2.format).toBe('git-nest-export')
+    expect(data2.format).toBe('roost-export')
     expect(data2.version).toBe(1)
     expect(data2.schemaFingerprint).toBe(data1.schemaFingerprint)
   })
@@ -904,7 +904,7 @@ describe('POST /api/data/import · 往返与合并', () => {
       { label: 'data 不是对象', data: 'nope' },
       { label: 'format 不对', data: payload({ format: 'some-other-export' }) },
       { label: 'version 不对', data: payload({ version: 2 }) },
-      { label: '缺 projects', data: { format: 'git-nest-export', version: 1 } },
+      { label: '缺 projects', data: { format: 'roost-export', version: 1 } },
       { label: 'name 为空', data: payload({ projects: [{ name: '  ', path: ghostPath('x') }] }) },
       { label: 'name 过长', data: payload({ projects: [{ name: 'n'.repeat(121), path: ghostPath('x') }] }) },
       { label: 'path 为空', data: payload({ projects: [{ name: 'x', path: ' ' }] }) },

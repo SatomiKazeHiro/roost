@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify'
 import type { ZodType } from 'zod'
-import { detectProjectType } from '@git-nest/core/git'
+import { detectProjectType } from '@roost/core/git'
 import {
   batchProjectsSchema,
   createCategorySchema,
@@ -14,7 +14,7 @@ import {
   updateProjectSchema,
   type CreateTagInput,
   type ProjectDetail,
-} from '@git-nest/core'
+} from '@roost/core'
 import type { DB } from '../db/index.ts'
 import { logEvent } from '../lib/app-log.ts'
 import { HttpError, badRequest, conflict, fromZodError, notFound } from '../lib/errors.ts'

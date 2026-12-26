@@ -41,7 +41,7 @@ let app: ReturnType<typeof buildApp>['app']
 let root: string
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-trash-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-trash-')))
   db = openDatabase(':memory:')
   app = buildApp({ db, logger: false, exportsDir: path.join(root, 'exports') }).app
 })

@@ -16,7 +16,7 @@
 2. **动工作区只在勾选后**：只 `--ff-only`；不产生 merge commit、不解决冲突；绝不 `merge`/`rebase`/`reset --hard`/`clean`/`push`/改写历史。
 3. **判决落库 + 服务端闸**：判决检查时算好并落 `repo_state`；更新前服务端复查待确认告警与拉前基线；前端禁勾只是建议。`rewritten`/`unrelated` 只有用户点「我已确认，继续」才解除，确认前没有可用更新；再次改写重新确认。
 4. **诚实状态**：失败不刷新新鲜度、不冒充最新；远程结论超 12 小时降级为「上次看是…」；更新四类结果及原因可见；脏工作区提前标「有改动，会跳过」；取消不算成功；读不出就写读不出。
-5. **用户资产优先**：记录/标签/分类是多年资产；移出 = 回收站可撤销；导出 JSON（恢复用）/ Markdown（阅读用）、导入只合并不覆盖；轻量备份 + 迁移前/导入前/清空回收站前快照；数据永远在 exe 旁 `git-nest-data/`；schema 指纹 + 单实例。
+5. **用户资产优先**：记录/标签/分类是多年资产；移出 = 回收站可撤销；导出 JSON（恢复用）/ Markdown（阅读用）、导入只合并不覆盖；轻量备份 + 迁移前/导入前/清空回收站前快照；数据永远在 exe 旁 `roost-data/`；schema 指纹 + 单实例。
 6. **安全默认、本机单用户**：回环监听、Origin 写闸、CORS 白名单、CSP、外链确认交系统浏览器、README/记录按不可信内容处理、不弹交互凭据（用已配置 helper，无凭据快速失败）、参数数组防注入、路径不出本机；无鉴权、不做云。
 
 **差异化与边界**：可读的风险判决 + 自己的记录 + 本地优先/安全默认，是它区别于 Gita/gitup 等 CLI 与 Fork/Tower 等 Git 客户端之处；只宣传批量更新会被前者替代，进入 merge/rebase/提交图则进入后者正面战场。当前是**个人本机工具**：不做通用 Git 客户端、云/多用户、浏览器独立产品、自动更新、目录自动分类、检查历史、安装器/签名/CI 工程，也不重写壳（原因见 §1）。
@@ -42,7 +42,7 @@
 | **「刷新」阻塞整轮 + 单槽任务 + 选择集失控** | 无进度/无取消，200 仓最坏约 100 分钟；任务槽互顶；隐藏勾选、移出后不清、批量 400 不显示；任务不可续看。 | 「检查更新」任务化 + 任务中心；全选当前可更新 +「更新全部可更新」+ 阈值确认；成功项移出、跳过/失败保留；选择集提示筛选外并可清理。 |
 | **做成通用 Git 客户端** | Fork/Tower/GitHub Desktop 的正面战场；违背「看状态 + 快进」红线，稀释风险判决与记录差异。 | 明确不做；只 fetch/ff-only、不 merge/rebase/push；只读提交列表（最近 200 条）；blocked/decide 给可复制下一步或终端出口。 |
 | **浏览器独立产品化** | 需 Node + pnpm 起服务；无鉴权/部署/静态托管；CORS 写闸只认开发与 Tauri origin；Web 服务是另一个产品。 | 不立项；桌面为主（`pnpm desktop:dev`），浏览器仅调试；`platform.ts` 降级能力保留给开发/测试。 |
-| **现在全面启用 NSIS/MSI** | MSI 默认 `Program Files` 与 exe 旁数据冲突；NSIS 路径与「删数据」勾选曾不符事实；无真实安装态验证。 | 只交付便携版（`desktop:portable` → `dist/git-nest-portable/`）；安装器入口保留、暂不启用；启用前先定数据根方案并做真实安装验证。 |
+| **现在全面启用 NSIS/MSI** | MSI 默认 `Program Files` 与 exe 旁数据冲突；NSIS 路径与「删数据」勾选曾不符事实；无真实安装态验证。 | 只交付便携版（`desktop:portable` → `dist/roost-portable/`）；安装器入口保留、暂不启用；启用前先定数据根方案并做真实安装验证。 |
 | **重写 Rust / 换 Electron** | 实测 NSIS 25.21 MB / MSI 36.98 MB、解压约 99 MB（Node 82.94 MB）；重写成本高、回归风险大，且不解决数据与安装；Electron 更大。 | 保留 Tauri + Node sidecar；仅当长期分发且 Node/native 跨平台构建成瓶颈，或端口/CORS 成持续负担时再评估。 |
 
 ## 2. 已落地批次
@@ -56,7 +56,7 @@
 | **第 2 批：30–200 仓库日常闭环**（`4646bf7`） | 表头三态全选 +「更新全部可更新」+ 阈值确认；选择集筛选外提示与回收；任务中心（`/api/tasks`、取消、重试、逐项结果）；「检查更新」任务化；关窗一次确认 + 取消 + 优雅关闭（`lib/lifecycle.ts`、`CloseGuard.tsx`）；删 `includeOwn`，`project_flags` 暂停/归档、候选由实际 remote 决定；导入分类/标签 + 自动检查；批量设置；SSH remote 可复制；提交页。 | 便携版真实窗口 E2E：无任务直接优雅退出；有任务只弹一次确认，取消则窗口/任务都在，确认后取消任务、8s 上限、超时仍 exit 0，无 sidecar/WAL/SHM 残留。自动化覆盖取消、活动、关停顺序/幂等、暂停归档、批量导入、SSH 与提交页。 |
 | **第 3 批：数据安全与交付**（`731493c`） | 移出 = 回收站（`project_trash`）+ 撤销/恢复/彻底删除；导出 JSON/Markdown + 导入只合并不覆盖（`exports/`）；schema 指纹先验后迁（`db/schema.ts`）；单实例；`lib.rs` 安装路径文案；删 `update_checks`、主题占位、`/preview` + `PreviewPage`；回收站恢复后待确认告警仍拦截。 | 真实旧库临时副本升级：10 迁移、项目保留、`update_checks` 删除、源库未动；便携版真实 E2E：导出/回收站/恢复/导入/清空/单实例/关窗全链路无残留；schema 不兼容中止；`cargo test` 通过。 |
 | **轻量备份**（`f82b587`，12-19） | `lib/backups.ts`：`VACUUM INTO` 运行期一致快照；手动 + 迁移前/导入前/清空回收站前自动触发；**失败取消对应操作**；按原因保留（手动 10 / 迁移前 5 / 导入前 5 / 清空回收站前 3）；设置→数据备份块与手工恢复步骤；不做应用内恢复/定时/每次写操作备份。 | WAL 在途快照可读自包含；真实旧库 001–009 + WAL 先生成 `pre-migration` 再升级；失败不迁移/不导入/不删；按恢复步骤替换 DB 回到备份时刻。 |
-| **本轮：日志与诊断包**（2026-12-19） | 壳日志 `git-nest-data/logs/git-nest.log`（2MB × 当前+4）与服务端结构化 `logs/app.log`（2MB × 5，按事件）；前端错误经 `/api/client-log` 进日志；设置 → 数据导出诊断包（环境、结构指纹、设置、任务摘要、命令日志、日志尾部、问题说明，脱敏、最近 10 份）；壳先拉 sidecar 再建窗 + 前端挂载前等 `/health`，消除首屏假报错；不含记录正文/README/请求体。 | 便携版真实 E2E：真实旧库 001–007 升级 → pre-migration 备份 → 10 迁移；`app.log` 记启动/备份/客户端上报/诊断导出/关停，诊断包含环境/结构/任务/命令/日志尾部/说明且脱敏；启动无假 `api.network`；壳日志含版本与 sidecar；关窗无残留。单测：日志 45 + 诊断 10 + 前端 clientLog/LogsBlock 等。 |
+| **本轮：日志与诊断包**（2026-12-19） | 壳日志 `roost-data/logs/roost.log`（2MB × 当前+4）与服务端结构化 `logs/app.log`（2MB × 5，按事件）；前端错误经 `/api/client-log` 进日志；设置 → 数据导出诊断包（环境、结构指纹、设置、任务摘要、命令日志、日志尾部、问题说明，脱敏、最近 10 份）；壳先拉 sidecar 再建窗 + 前端挂载前等 `/health`，消除首屏假报错；不含记录正文/README/请求体。 | 便携版真实 E2E：真实旧库 001–007 升级 → pre-migration 备份 → 10 迁移；`app.log` 记启动/备份/客户端上报/诊断导出/关停，诊断包含环境/结构/任务/命令/日志尾部/说明且脱敏；启动无假 `api.network`；壳日志含版本与 sidecar；关窗无残留。单测：日志 45 + 诊断 10 + 前端 clientLog/LogsBlock 等。 |
 
 ## 3. 仍开放 / 后续
 
@@ -104,14 +104,14 @@
 
 | 想查什么 | 入口 | 说明 / 位置 |
 |---|---|---|
-| 日志（壳 / 服务端）与诊断包 | `git-nest-data/logs/git-nest.log`、`logs/app.log`；设置 → 数据导出诊断包 | 壳日志与转发输出、服务端结构化事件，均有界轮转；诊断包含环境、结构指纹、设置、任务摘要、命令日志、日志尾部、问题说明；不含记录正文/README/请求体，URL 凭据与 token 脱敏；详见 README 与 DESIGN §14。 |
+| 日志（壳 / 服务端）与诊断包 | `roost-data/logs/roost.log`、`logs/app.log`；设置 → 数据导出诊断包 | 壳日志与转发输出、服务端结构化事件，均有界轮转；诊断包含环境、结构指纹、设置、任务摘要、命令日志、日志尾部、问题说明；不含记录正文/README/请求体，URL 凭据与 token 脱敏；详见 README 与 DESIGN §14。 |
 | git 实际跑了什么（含自动检查） | 设置 → 命令日志；`GET /api/commands` | 内存最近 1000 条、重启清空；自动检查 label=`auto-fetch`。 |
 | 自动检查 / 任务 / 关停进度 | 底部状态栏；任务中心 | `GET /api/auto-fetch`、`/api/tasks`、`/api/activity`、`POST /api/shutdown`。 |
-| 数据备份与恢复 | `git-nest-data/backups/`（`GIT_NEST_BACKUPS_DIR` 可覆盖）；设置 → 数据 → 数据库备份 | 手动 + 迁移前/导入前/清空回收站前；按原因保留；**恢复：关闭应用 → 用备份替换 `git-nest.db` 并删 `-wal`/`-shm` → 重开**；不做应用内恢复。 |
-| 记录迁移 / 换机器 | `git-nest-data/exports/`（`GIT_NEST_EXPORTS_DIR` 可覆盖）；设置 → 数据 | 导出 JSON（恢复用）+ Markdown（阅读用）；导入 JSON 只合并不覆盖、目录暂缺也能恢复记录；不含派生状态与回收站。 |
+| 数据备份与恢复 | `roost-data/backups/`（`ROOST_BACKUPS_DIR` 可覆盖）；设置 → 数据 → 数据库备份 | 手动 + 迁移前/导入前/清空回收站前；按原因保留；**恢复：关闭应用 → 用备份替换 `roost.db` 并删 `-wal`/`-shm` → 重开**；不做应用内恢复。 |
+| 记录迁移 / 换机器 | `roost-data/exports/`（`ROOST_EXPORTS_DIR` 可覆盖）；设置 → 数据 | 导出 JSON（恢复用）+ Markdown（阅读用）；导入 JSON 只合并不覆盖、目录暂缺也能恢复记录；不含派生状态与回收站。 |
 | 误删 / 恢复项目 | 清单页撤销条；设置 → 数据 → 回收站 | 移出即入回收站；可恢复（记录/标签/分类/暂停归档/检查状态/待确认告警）；彻底删除前自动备份，不可恢复。 |
 | 启动失败 / 结构不兼容 / 迁移前备份失败 | 启动日志「启动失败：…」与退出码 1；`GET /api/schema` | schema 先验后迁；未知迁移或迁移被改中止；迁移前备份失败同样中止（下次启动可重试）。 |
-| 所有仓库瞬间报 `.git/FETCH_HEAD: Permission denied` | `app.log` 的 `sync.error`（含归因建议 + 原始 stderr）；README 排查第 5 条 | 通常不是仓库坏了，而是应用放在代码工作区/沙箱受限目录运行、子进程 git 能读不能写；把整个应用目录移到普通可写位置（如 `D:\Software\git-nest-portable`）再试。 |
+| 所有仓库瞬间报 `.git/FETCH_HEAD: Permission denied` | `app.log` 的 `sync.error`（含归因建议 + 原始 stderr）；README 排查第 5 条 | 通常不是仓库坏了，而是应用放在代码工作区/沙箱受限目录运行、子进程 git 能读不能写；把整个应用目录移到普通可写位置（如 `D:\Software\roost-portable`）再试。 |
 
 ## 6. 架构内核要点与代码索引
 
@@ -119,7 +119,7 @@
 
 **内核不变量**
 
-- **数据根与关停**：`git-nest-data/` 永远在 exe 旁，不迁 AppData；单实例锁按 identifier，第二实例还原聚焦后退出。关停：停定时器 → 取消/等待活动（≤8s）→ **先 `db.close()` 再 `app.close()`** → `process.exit(0)`；`POST /api/shutdown`、SIGINT、SIGTERM 共用幂等编排，壳超时兜底。有活动任务时前端守卫先弹一次确认；守卫失败也放行关窗。
+- **数据根与关停**：`roost-data/` 永远在 exe 旁，不迁 AppData；单实例锁按 identifier，第二实例还原聚焦后退出。关停：停定时器 → 取消/等待活动（≤8s）→ **先 `db.close()` 再 `app.close()`** → `process.exit(0)`；`POST /api/shutdown`、SIGINT、SIGTERM 共用幂等编排，壳超时兜底。有活动任务时前端守卫先弹一次确认；守卫失败也放行关窗。
 - **判决与结果**：core 纯函数算 `verdict/canPull` → 落 `repo_state`；`upstream_baselines`/`rewrite_alerts` 存基线与待确认告警；`runApply` 先查告警，`pull` 拉前复查基线，更新后 `syncRepo` 回写；`attention` 由服务端 SQL 统一给出。`pull` 先真实归因，只有 `unknown` 才 `explainBlocked`；`skipped` 不写状态；取消只拦未开始项，正在跑的那项收尾。
 - **数据安全**：schema 指纹先于迁移（不兼容 → `SchemaCompatibilityError` 中止）；迁移前/导入前/清空回收站前先 `VACUUM INTO` 快照，**失败取消对应操作**；回收站存全量快照、恢复后告警仍生效；导出不含派生状态。
 - **安全默认**：回环监听、Origin 写闸 + CORS 白名单、CSP、外链确认交系统浏览器、README/记录按不可信内容（丢 HTML、图片白名单、每跳重验）、不弹交互凭据、git 参数数组、路径归一化与仓库范围内解析。

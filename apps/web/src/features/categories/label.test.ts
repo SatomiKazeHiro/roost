@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RESERVED_CATEGORY_LABELS, builtinCategoryList } from '@git-nest/core'
+import { RESERVED_CATEGORY_LABELS, builtinCategoryList } from '@roost/core'
 import { UNCATEGORIZED } from '@/store/ui'
 import { categoryLabelOf } from './label'
 

@@ -13,16 +13,16 @@ import { FakeEventSource } from '@/test/setup'
  * 背景（完整版见 `lib/api.ts` 顶部）：dev 下 `/api` 是相对路径、由 vite 代理转到
  * 36379；打包后没有 dev server、没有代理，相对路径会打到 webview 自己身上
  * （`http://tauri.localhost`），于是**一个请求都到不了服务端**。
- * 壳于是在页面加载前注入 `globalThis.__GIT_NEST_API_BASE__`。
+ * 壳于是在页面加载前注入 `globalThis.__ROOST_API_BASE__`。
  *
  * 这个文件钉两件事：**没注入时行为一字不变**（相对路径，代理照旧），
  * **注入后 fetch 与 EventSource 都真的打到注入地址**。
  */
 
 /** 与 `lib/api.ts` 里那个常量一致；这里刻意重抄一个字面量，因为测的就是这个名字。 */
-const BASE_GLOBAL = '__GIT_NEST_API_BASE__'
+const BASE_GLOBAL = '__ROOST_API_BASE__'
 
-/** 装/卸注入值。写在函数里，免得 `__GIT_NEST_API_BASE__` 这个字面量散在用例里。 */
+/** 装/卸注入值。写在函数里，免得 `__ROOST_API_BASE__` 这个字面量散在用例里。 */
 function installInjectedBase(value: string | undefined): void {
   if (value === undefined) {
     delete (globalThis as Record<string, unknown>)[BASE_GLOBAL]

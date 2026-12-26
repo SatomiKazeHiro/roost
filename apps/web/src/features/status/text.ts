@@ -5,7 +5,7 @@ import {
   type UpdateRecommendation,
   type UpdateStatus,
   type UpdateVerdict,
-} from '@git-nest/core'
+} from '@roost/core'
 
 /**
  * 状态这台机器在界面上的**文字与色彩**：一堆纯函数，没有一行 JSX。

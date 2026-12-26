@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { MAX_BATCH_IDS, MAX_SCAN_RESULTS, MAX_STATUS_IDS } from '@git-nest/core'
+import { MAX_BATCH_IDS, MAX_SCAN_RESULTS, MAX_STATUS_IDS } from '@roost/core'
 import { buildApp } from '../src/app.ts'
 import { openDatabase, type DB } from '../src/db/index.ts'
 import { getRemoteUrl } from '../src/lib/git.ts'
@@ -29,7 +29,7 @@ let root: string
 const json = { 'content-type': 'application/json' }
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-limits-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-limits-')))
   db = openDatabase(':memory:')
   app = buildApp({ db, logger: false }).app
 })
@@ -134,7 +134,7 @@ describe('导入的条数上限（与扫描列出的上限是同一个常量）'
 describe('读 origin 地址不会自锁（排队只做一次）', () => {
   it('同一个仓库并发读两次都能返回', async () => {
     // 要用**真仓库**：`git remote get-url` 在只有 .git/config 的假目录里会直接失败
-    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-remote-')))
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-remote-')))
     const url = 'https://example.invalid/self-lock.git'
     execFileSync('git', ['init', '-b', 'main'], { cwd: dir })
     execFileSync('git', ['remote', 'add', 'origin', url], { cwd: dir })

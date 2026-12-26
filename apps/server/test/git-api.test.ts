@@ -14,7 +14,7 @@ let projectId: number
 const json = { 'content-type': 'application/json' }
 const GIT = [
   '-c',
-  'user.email=dev@git-nest.test',
+  'user.email=dev@roost.test',
   '-c',
   'user.name=test',
   '-c',
@@ -25,7 +25,7 @@ const GIT = [
 const git = (cwd: string, ...args: string[]) => execFileSync('git', [...GIT, ...args], { cwd })
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-api-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-api-')))
   const repo = path.join(root, 'repo')
   fs.mkdirSync(repo, { recursive: true })
   git(repo, 'init', '-b', 'main')

@@ -16,12 +16,12 @@ import {
   startAutoFetch,
   stopAutoFetch,
 } from '../src/lib/auto-fetch.ts'
-import { clearCommandLog, recentCommands } from '@git-nest/core/git'
+import { clearCommandLog, recentCommands } from '@roost/core/git'
 
 /** 与其它 server 测试同一种做法：真的建 git 仓库，不 mock git。 */
 const GIT = [
   '-c',
-  'user.email=dev@git-nest.test',
+  'user.email=dev@roost.test',
   '-c',
   'user.name=test',
   '-c',
@@ -56,7 +56,7 @@ let projectId: number
 const json = { 'content-type': 'application/json' }
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-autofetch-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-autofetch-')))
   origin = path.join(root, 'origin')
   fs.mkdirSync(origin, { recursive: true })
   git(origin, 'init', '-b', 'main')

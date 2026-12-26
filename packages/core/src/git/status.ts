@@ -52,7 +52,7 @@ export async function getRepoStatuses(
 /**
  * 状态机本身搬到了 `types.ts`（浏览器安全的 barrel）：详情页摘要要用**同一份**
  * 优先级重算结论（让「跟远程差多少」当主角、脏标记降级），两处各写一份必然飘开。
- * 这里原样再导出，保持 `@git-nest/core/git` 的对外形状不变。
+ * 这里原样再导出，保持 `@roost/core/git` 的对外形状不变。
  */
 export { deriveStatus, type DeriveInput } from '../types.ts'
 

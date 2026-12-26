@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { DEFAULT_PORTS } from '@git-nest/core'
+import { DEFAULT_PORTS } from '@roost/core'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../src/app.ts'
 import { openDatabase, type DB } from '../src/db/index.ts'
@@ -29,7 +29,7 @@ let root: string
 const json = { 'content-type': 'application/json' }
 const GIT = [
   '-c',
-  'user.email=dev@git-nest.test',
+  'user.email=dev@roost.test',
   '-c',
   'user.name=test',
   '-c',
@@ -40,7 +40,7 @@ const GIT = [
 const git = (cwd: string, ...args: string[]) => execFileSync('git', [...GIT, ...args], { cwd })
 
 beforeAll(async () => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-sse-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-sse-')))
   db = openDatabase(':memory:')
   app = buildApp({ db, logger: false }).app
   await app.listen({ port: 0, host: '127.0.0.1' })

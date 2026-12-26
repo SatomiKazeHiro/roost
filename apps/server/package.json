@@ -1,5 +1,5 @@
 {
-  "name": "@git-nest/server",
+  "name": "@roost/server",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@fastify/cors": "^11.1.0",
-    "@git-nest/core": "workspace:*",
+    "@roost/core": "workspace:*",
     "better-sqlite3": "^12.4.1",
     "fastify": "^5.6.1",
     "zod": "^4.1.11"

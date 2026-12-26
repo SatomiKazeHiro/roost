@@ -18,7 +18,7 @@ import { formatBytes, formatRelative } from '@/lib/format'
  * ## 为什么放在设置里、而不是让用户去翻文件
  *
  * 排障线索现在分三处：前端错误（`clientLog` 上报）、服务端结构化日志
- * （`logs/app.log`）、壳与服务输出（`logs/git-nest.log`）。让一个只想「报个 bug」
+ * （`logs/app.log`）、壳与服务输出（`logs/roost.log`）。让一个只想「报个 bug」
  * 的人去数据目录里找这三样东西，等于把排查成本全推给用户；而且日志有上限、会自动
  * 轮转，手动翻容易拿到过期或残缺的一段。
  *
@@ -175,7 +175,7 @@ export function LogsBlock() {
           {'服务端结构化事件写在 '}
           <span className="font-mono text-[11.5px]">logs/app.log</span>
           {'，壳与服务输出写在 '}
-          <span className="font-mono text-[11.5px]">logs/git-nest.log</span>
+          <span className="font-mono text-[11.5px]">logs/roost.log</span>
           {'（都在日志目录）。'}
           {limitsSentence(data?.limits)}
         </p>

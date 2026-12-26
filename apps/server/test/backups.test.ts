@@ -40,11 +40,11 @@ import {
  */
 
 const json = { 'content-type': 'application/json' }
-const ENV_KEY = 'GIT_NEST_BACKUPS_DIR'
-const MANUAL_NAME = /^git-nest-manual-\d{8}-\d{6}(?:-\d+)?\.db$/
-const PRE_MIGRATION_NAME = /^git-nest-pre-migration-\d{8}-\d{6}(?:-\d+)?\.db$/
-const PRE_IMPORT_NAME = /^git-nest-pre-import-\d{8}-\d{6}(?:-\d+)?\.db$/
-const PRE_PURGE_NAME = /^git-nest-pre-purge-\d{8}-\d{6}(?:-\d+)?\.db$/
+const ENV_KEY = 'ROOST_BACKUPS_DIR'
+const MANUAL_NAME = /^roost-manual-\d{8}-\d{6}(?:-\d+)?\.db$/
+const PRE_MIGRATION_NAME = /^roost-pre-migration-\d{8}-\d{6}(?:-\d+)?\.db$/
+const PRE_IMPORT_NAME = /^roost-pre-import-\d{8}-\d{6}(?:-\d+)?\.db$/
+const PRE_PURGE_NAME = /^roost-pre-purge-\d{8}-\d{6}(?:-\d+)?\.db$/
 
 type FastifyApp = ReturnType<typeof buildApp>['app']
 
@@ -62,9 +62,9 @@ let originalBackupEnv: string | undefined
 const apps: { app: FastifyApp; db: DB }[] = []
 const dbs: DB[] = []
 
-/** 隔离环境变量：本文件默认在「没有 GIT_NEST_BACKUPS_DIR」下跑（单独用例会自己设置再还原）。 */
+/** 隔离环境变量：本文件默认在「没有 ROOST_BACKUPS_DIR」下跑（单独用例会自己设置再还原）。 */
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-backups-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-backups-')))
   originalBackupEnv = process.env[ENV_KEY]
   delete process.env[ENV_KEY]
 })
@@ -135,7 +135,7 @@ function memoryApp(tag: string, options: { backupsDir?: string | null } = {}): A
   }
 }
 
-/** 在当前测试期间设置/清除 GIT_NEST_BACKUPS_DIR，结束后还原。 */
+/** 在当前测试期间设置/清除 ROOST_BACKUPS_DIR，结束后还原。 */
 function withBackupsEnv<T>(value: string | undefined, fn: () => T): T {
   const previous = process.env[ENV_KEY]
   if (value === undefined) delete process.env[ENV_KEY]
@@ -215,9 +215,9 @@ function buildLegacyDb(file: string, projectName = '老项目'): void {
 describe('resolveBackupsDir', () => {
   it('显式 null 禁用（压过 env）；显式字符串压过 env；env 非空生效', () => {
     withBackupsEnv('/env/backups', () => {
-      expect(resolveBackupsDir('C:/app/data/git-nest.db', null)).toBeNull()
-      expect(resolveBackupsDir('C:/app/data/git-nest.db', '/explicit/backups')).toBe('/explicit/backups')
-      expect(resolveBackupsDir('C:/app/data/git-nest.db')).toBe('/env/backups')
+      expect(resolveBackupsDir('C:/app/data/roost.db', null)).toBeNull()
+      expect(resolveBackupsDir('C:/app/data/roost.db', '/explicit/backups')).toBe('/explicit/backups')
+      expect(resolveBackupsDir('C:/app/data/roost.db')).toBe('/env/backups')
       // 按约定顺序：env 的判断在内存库之前（显式 null 才是最高优先级的禁用）。
       expect(resolveBackupsDir(':memory:')).toBe('/env/backups')
     })
@@ -227,7 +227,7 @@ describe('resolveBackupsDir', () => {
     withBackupsEnv(undefined, () => {
       expect(resolveBackupsDir(':memory:', undefined)).toBeNull()
       expect(resolveBackupsDir('', undefined)).toBeNull()
-      const dbFile = path.join(root, 'data-layout', 'git-nest.db')
+      const dbFile = path.join(root, 'data-layout', 'roost.db')
       expect(resolveBackupsDir(dbFile)).toBe(path.join(root, 'data-layout', 'backups'))
       // 空字符串视为「没配」，继续落到默认规则；不会把备份写进进程当前目录。
       expect(resolveBackupsDir(dbFile, '')).toBe(path.join(root, 'data-layout', 'backups'))
@@ -243,7 +243,7 @@ describe('resolveBackupsDir', () => {
 describe('createBackup · VACUUM INTO 整库快照', () => {
   it('连接不关、数据还在 WAL 里时备份：备份能读到已提交项目，自包含且旁边无 -wal/-shm', () => {
     const work = tempDir('wal-snapshot')
-    const dbFile = path.join(work, 'git-nest.db')
+    const dbFile = path.join(work, 'roost.db')
     const backupsDir = path.join(work, 'backups')
     const db = trackDb(openDatabase(dbFile, { backupsDir }))
 
@@ -356,9 +356,9 @@ describe('命名、不覆盖与列表', () => {
     const third = createBackup(mem, { reason: 'manual', dir, now })!
 
     expect([first.name, second.name, third.name]).toEqual([
-      'git-nest-manual-20261218-103000.db',
-      'git-nest-manual-20261218-103000-2.db',
-      'git-nest-manual-20261218-103000-3.db',
+      'roost-manual-20261218-103000.db',
+      'roost-manual-20261218-103000-2.db',
+      'roost-manual-20261218-103000-3.db',
     ])
     expect(new Set([first.path, second.path, third.path]).size).toBe(3)
     for (const info of [first, second, third]) {
@@ -385,24 +385,24 @@ describe('命名、不覆盖与列表', () => {
       return file
     }
     // 文件名里的时间戳与 mtime 故意不一致：排序按 createdAt（mtime），不是按名字里的秒。
-    const manualOldName = write('git-nest-manual-20260101-000000.db', '2026-12-18T10:00:00.000Z')
-    const manualNewName = write('git-nest-manual-20260102-000000.db', '2026-12-18T09:00:00.000Z')
-    const importFile = write('git-nest-pre-import-20260103-000000.db', '2026-12-18T11:00:00.000Z')
+    const manualOldName = write('roost-manual-20260101-000000.db', '2026-12-18T10:00:00.000Z')
+    const manualNewName = write('roost-manual-20260102-000000.db', '2026-12-18T09:00:00.000Z')
+    const importFile = write('roost-pre-import-20260103-000000.db', '2026-12-18T11:00:00.000Z')
     const junk = [
       write('README.txt', '2026-12-18T12:00:00.000Z'),
-      write('git-nest-export-20260101-000000.json', '2026-12-18T12:00:00.000Z'),
-      write('git-nest-manual-20260101-000000.db.bak', '2026-12-18T12:00:00.000Z'),
-      write('git-nest-unknown-20260101-000000.db', '2026-12-18T12:00:00.000Z'),
-      write('git-nest-manual-20260101-000000.db-wal', '2026-12-18T12:00:00.000Z'),
+      write('roost-export-20260101-000000.json', '2026-12-18T12:00:00.000Z'),
+      write('roost-manual-20260101-000000.db.bak', '2026-12-18T12:00:00.000Z'),
+      write('roost-unknown-20260101-000000.db', '2026-12-18T12:00:00.000Z'),
+      write('roost-manual-20260101-000000.db-wal', '2026-12-18T12:00:00.000Z'),
     ]
     // 同名的目录不是备份，忽略。
-    fs.mkdirSync(path.join(dir, 'git-nest-manual-20260104-000000.db'))
+    fs.mkdirSync(path.join(dir, 'roost-manual-20260104-000000.db'))
 
     const items = listBackups(dir)
     expect(items.map((b) => b.name)).toEqual([
-      'git-nest-pre-import-20260103-000000.db',
-      'git-nest-manual-20260101-000000.db',
-      'git-nest-manual-20260102-000000.db',
+      'roost-pre-import-20260103-000000.db',
+      'roost-manual-20260101-000000.db',
+      'roost-manual-20260102-000000.db',
     ])
     expect(items.map((b) => b.reason)).toEqual(['pre-import', 'manual', 'manual'])
     expect(items.map((b) => b.label)).toEqual([
@@ -432,12 +432,12 @@ describe('命名、不覆盖与列表', () => {
     expect(fs.existsSync(manualNewName)).toBe(false)
     expect(fs.existsSync(manualOldName)).toBe(true)
     expect(listBackups(dir).map((b) => b.name)).toEqual([
-      'git-nest-pre-import-20260103-000000.db',
-      'git-nest-manual-20260101-000000.db',
+      'roost-pre-import-20260103-000000.db',
+      'roost-manual-20260101-000000.db',
     ])
     // 非备份文件（含同名目录）一个都没动。
     for (const file of junk) expect(fs.existsSync(file), `${path.basename(file)} 不该被删`).toBe(true)
-    expect(fs.existsSync(path.join(dir, 'git-nest-manual-20260104-000000.db'))).toBe(true)
+    expect(fs.existsSync(path.join(dir, 'roost-manual-20260104-000000.db'))).toBe(true)
     expect(pruneBackups(null)).toBe(0)
     expect(pruneBackups(path.join(root, 'missing-backups-dir'))).toBe(0)
   })
@@ -529,17 +529,17 @@ describe('保留策略：按 reason 各自计数', () => {
     for (let i = 0; i < 12; i += 1) {
       all.push(createBackup(mem, { reason: 'manual', dir, now })!)
     }
-    expect(all[0]!.name).toBe('git-nest-manual-20261218-103000.db')
-    expect(all[11]!.name).toBe('git-nest-manual-20261218-103000-12.db')
+    expect(all[0]!.name).toBe('roost-manual-20261218-103000.db')
+    expect(all[11]!.name).toBe('roost-manual-20261218-103000-12.db')
 
     const kept = listBackups(dir)
     expect(kept).toHaveLength(10)
     // 最新的是 -12，最旧被留下的是 -3；无后缀与 -2 被裁掉。
-    expect(kept[0]!.name).toBe('git-nest-manual-20261218-103000-12.db')
-    expect(kept[9]!.name).toBe('git-nest-manual-20261218-103000-3.db')
+    expect(kept[0]!.name).toBe('roost-manual-20261218-103000-12.db')
+    expect(kept[9]!.name).toBe('roost-manual-20261218-103000-3.db')
     const keptNames = new Set(kept.map((b) => b.name))
-    expect(keptNames.has('git-nest-manual-20261218-103000.db')).toBe(false)
-    expect(keptNames.has('git-nest-manual-20261218-103000-2.db')).toBe(false)
+    expect(keptNames.has('roost-manual-20261218-103000.db')).toBe(false)
+    expect(keptNames.has('roost-manual-20261218-103000-2.db')).toBe(false)
   })
 })
 
@@ -548,7 +548,7 @@ describe('保留策略：按 reason 各自计数', () => {
 describe('迁移前自动备份（openDatabase / migrate）', () => {
   it('旧库（001–009、无指纹、旧 update_checks 还在）升级：先生成 pre-migration 备份，再补 010', () => {
     const work = tempDir('legacy-upgrade')
-    const file = path.join(work, 'git-nest.db')
+    const file = path.join(work, 'roost.db')
     const backupsDir = path.join(work, 'backups')
     buildLegacyDb(file, '老项目')
 
@@ -599,7 +599,7 @@ describe('迁移前自动备份（openDatabase / migrate）', () => {
 
   it('全新库首次初始化不备份；升级完成后再次打开也不备份', () => {
     const work = tempDir('fresh-no-backup')
-    const file = path.join(work, 'git-nest.db')
+    const file = path.join(work, 'roost.db')
     const backupsDir = path.join(work, 'backups')
 
     const first = trackDb(openDatabase(file, { backupsDir }))
@@ -618,8 +618,8 @@ describe('迁移前自动备份（openDatabase / migrate）', () => {
   it('默认备份位置：旧库同目录 backups/（与 exports/ 同级），不传 backupsDir 也生效', () => {
     withBackupsEnv(undefined, () => {
       const work = tempDir('default-layout')
-      const dataDir = path.join(work, 'git-nest-data')
-      const file = path.join(dataDir, 'git-nest.db')
+      const dataDir = path.join(work, 'roost-data')
+      const file = path.join(dataDir, 'roost.db')
       const backupsDir = path.join(dataDir, 'backups')
       buildLegacyDb(file)
 
@@ -632,9 +632,9 @@ describe('迁移前自动备份（openDatabase / migrate）', () => {
     })
   })
 
-  it('GIT_NEST_BACKUPS_DIR 覆盖默认位置（迁移前备份落到 env 指定目录）', () => {
+  it('ROOST_BACKUPS_DIR 覆盖默认位置（迁移前备份落到 env 指定目录）', () => {
     const work = tempDir('env-override')
-    const file = path.join(work, 'data', 'git-nest.db')
+    const file = path.join(work, 'data', 'roost.db')
     buildLegacyDb(file)
     const envDir = path.join(work, 'env-backups')
 
@@ -648,7 +648,7 @@ describe('迁移前自动备份（openDatabase / migrate）', () => {
 
   it('backupsDir:null 显式禁用：迁移照跑，但一份备份都不写', () => {
     const work = tempDir('disabled')
-    const file = path.join(work, 'git-nest.db')
+    const file = path.join(work, 'roost.db')
     buildLegacyDb(file)
 
     const db = trackDb(openDatabase(file, { backupsDir: null }))
@@ -658,7 +658,7 @@ describe('迁移前自动备份（openDatabase / migrate）', () => {
 
   it('迁移前备份失败：抛 BackupError、一条迁移都不跑、DB 已关；修好后重启仍能升级', () => {
     const work = tempDir('legacy-backup-fail')
-    const file = path.join(work, 'git-nest.db')
+    const file = path.join(work, 'roost.db')
     buildLegacyDb(file)
     const notADir = path.join(work, 'not-a-dir')
     fs.writeFileSync(notADir, 'i am a file, not a directory')
@@ -717,7 +717,7 @@ interface ImportResponse {
 function importPayload(projects: { name: string; path: string }[]): { data: Record<string, unknown> } {
   return {
     data: {
-      format: 'git-nest-export',
+      format: 'roost-export',
       version: 1,
       categories: [],
       tags: [],
@@ -1051,8 +1051,8 @@ describe('备份 API：GET /api/data/backups · POST /api/data/backup', () => {
     expect(secondRes.statusCode, secondRes.body).toBe(200)
     const second = (secondRes.json() as { backup: BackupInfo }).backup
 
-    expect(first.name).toBe('git-nest-manual-20261218-103000.db')
-    expect(second.name).toBe('git-nest-manual-20261218-103000-2.db')
+    expect(first.name).toBe('roost-manual-20261218-103000.db')
+    expect(second.name).toBe('roost-manual-20261218-103000-2.db')
     expect(second.path).not.toBe(first.path)
 
     const list = (await ctx.app.inject({ method: 'GET', url: '/api/data/backups' })).json() as BackupsListBody
@@ -1064,9 +1064,9 @@ describe('备份 API：GET /api/data/backups · POST /api/data/backup', () => {
     delete process.env[ENV_KEY]
     try {
       const work = tempDir('api-default-dir')
-      const dataDir = path.join(work, 'git-nest-data')
+      const dataDir = path.join(work, 'roost-data')
       fs.mkdirSync(dataDir, { recursive: true })
-      const file = path.join(dataDir, 'git-nest.db')
+      const file = path.join(dataDir, 'roost.db')
       const db = openDatabase(file) // 全新库：不触发迁移前备份
       const exportsDir = tempDir('api-default-dir-exports')
       const app = buildApp({ db, logger: false, exportsDir }).app
@@ -1083,7 +1083,7 @@ describe('备份 API：GET /api/data/backups · POST /api/data/backup', () => {
       const backup = (post.json() as { backup: BackupInfo }).backup
       expect(path.dirname(backup.path)).toBe(expectedDir)
       expect(fs.existsSync(backup.path)).toBe(true)
-      // 与默认导出目录同级（git-nest-data/backups 与 git-nest-data/exports）。
+      // 与默认导出目录同级（roost-data/backups 与 roost-data/exports）。
       expect(path.dirname(expectedDir)).toBe(dataDir)
     } finally {
       if (previous === undefined) delete process.env[ENV_KEY]

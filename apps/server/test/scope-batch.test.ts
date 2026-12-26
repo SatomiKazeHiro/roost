@@ -19,7 +19,7 @@ import { readRepoState } from '../src/repos/repo-state.ts'
 
 const GIT = [
   '-c',
-  'user.email=dev@git-nest.test',
+  'user.email=dev@roost.test',
   '-c',
   'user.name=test',
   '-c',
@@ -49,7 +49,7 @@ let app: ReturnType<typeof buildApp>['app']
 let root: string
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-scope-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-scope-')))
   db = openDatabase(':memory:')
   app = buildApp({ db, logger: false }).app
 })

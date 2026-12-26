@@ -30,7 +30,7 @@ import { SettingGroup, SettingRow } from './SettingRow'
  *    换机器 / 重装系统时目录可能还没扫回来，但记录不该因此进不来；
  * 3. **数据库备份**：整库快照（含检查结论、基线、改写告警、回收站），运行中也能
  *    安全做；迁移前 / 导入前 / 彻底删除回收站项目前由服务端自动留一份。恢复要
- *    在应用关闭时替换 `git-nest.db`，所以这里**只备份、不提供应用内一键恢复**；
+ *    在应用关闭时替换 `roost.db`，所以这里**只备份、不提供应用内一键恢复**；
  * 4. **回收站**：移出清单的项目先落在那里，可以恢复；入口与清单页撤销条打开的是
  *    同一个全局弹窗（`features/data/TrashDialog`）。
  * 5. **排查与日志**：日志目录 / 文件列表与诊断包导出（`LogsBlock`）。它是排查工具，
@@ -321,7 +321,7 @@ export function DataSection() {
 
       {/*
         数据库备份：整库快照（不是导出 JSON）——含记录、分类、标签、检查结论、基线、
-        待确认改写告警与回收站。恢复必须在应用关闭时替换 git-nest.db 并清掉 -wal /
+        待确认改写告警与回收站。恢复必须在应用关闭时替换 roost.db 并清掉 -wal /
         -shm，所以**只提供备份与打开目录，不提供应用内一键恢复**；自动触发点由
         服务端完成，界面负责说清楚并让列表跟上。
       */}
@@ -361,11 +361,11 @@ export function DataSection() {
           <p>
             <span className="font-medium text-ink">恢复步骤（不做应用内一键恢复）：</span>
             {'先关闭应用 → 用备份文件替换数据目录里的 '}
-            <span className="font-mono text-[11.5px]">git-nest.db</span>
+            <span className="font-mono text-[11.5px]">roost.db</span>
             {'（同时删掉 '}
-            <span className="font-mono text-[11.5px]">git-nest.db-wal</span>
+            <span className="font-mono text-[11.5px]">roost.db-wal</span>
             {' 与 '}
-            <span className="font-mono text-[11.5px]">git-nest.db-shm</span>
+            <span className="font-mono text-[11.5px]">roost.db-shm</span>
             {'）→ 重新打开应用。恢复必须在应用关闭时手动完成，避免运行中的进程把库写坏；所以这里只负责备份与打开目录，不给恢复按钮。'}
           </p>
         </div>

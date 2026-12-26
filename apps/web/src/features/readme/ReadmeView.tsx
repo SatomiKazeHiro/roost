@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Button, ErrorNote } from '@/components/ui'
 import { ApiError } from '@/lib/api'
 import { formatBytes } from '@/lib/format'
-import { README_FULL_MAX_BYTES } from '@git-nest/core'
+import { README_FULL_MAX_BYTES } from '@roost/core'
 import { MarkdownBody } from './MarkdownBody'
 import { useReadme } from './queries'
 

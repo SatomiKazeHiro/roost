@@ -1,10 +1,10 @@
 import { fileURLToPath } from 'node:url'
-import { DEFAULT_PORTS } from '@git-nest/core'
+import { DEFAULT_PORTS } from '@roost/core'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
 
-const apiTarget = process.env['GIT_NEST_API'] ?? `http://127.0.0.1:${DEFAULT_PORTS.api}`
+const apiTarget = process.env['ROOST_API'] ?? `http://127.0.0.1:${DEFAULT_PORTS.api}`
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],

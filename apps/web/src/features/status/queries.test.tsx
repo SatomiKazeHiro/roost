@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { renderHook, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
-import type { RepoStatus } from '@git-nest/core'
+import type { RepoStatus } from '@roost/core'
 import { server } from '@/test/mocks/server'
 import {
   mergeWorktreeIntoStatuses,

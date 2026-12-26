@@ -10,7 +10,7 @@ import {
   normalizeCategoryLabel,
   tagNameSchema,
   type Category,
-} from '@git-nest/core'
+} from '@roost/core'
 import type { DB } from '../db/index.ts'
 import { schemaFingerprint, schemaStatus } from '../db/schema.ts'
 import { getLogInfo, logEvent } from '../lib/app-log.ts'
@@ -99,11 +99,11 @@ export interface ExportProject {
 }
 
 /**
- * `git-nest-export` v1。**`format` / `version` 是恢复时的身份判据**：认不出来就明确
+ * `roost-export` v1。**`format` / `version` 是恢复时的身份判据**：认不出来就明确
  * 拒绝（422），不要猜一份长得像的 JSON。
  */
 export interface ExportData {
-  format: 'git-nest-export'
+  format: 'roost-export'
   version: 1
   exportedAt: string
   schemaFingerprint: string
@@ -112,7 +112,9 @@ export interface ExportData {
   projects: ExportProject[]
 }
 
-const EXPORT_FORMAT = 'git-nest-export'
+const EXPORT_FORMAT = 'roost-export'
+/** 改名前的导出格式：导入仍接受，新导出只写 `roost-export`。 */
+const LEGACY_EXPORT_FORMAT = 'git-nest-export'
 const EXPORT_VERSION = 1
 
 const exportBodySchema = z.object({
@@ -177,7 +179,7 @@ const importProjectSchema = z.object({
  * 失败。形状不对或超限（名字/路径长度、记录长度、标签数、颜色、项目数）仍然 422。
  */
 const exportImportDataSchema = z.object({
-  format: z.literal(EXPORT_FORMAT),
+  format: z.enum([EXPORT_FORMAT, LEGACY_EXPORT_FORMAT]),
   version: z.literal(EXPORT_VERSION),
   exportedAt: z.string().optional(),
   schemaFingerprint: z.string().optional(),
@@ -298,7 +300,7 @@ export const dataRoutes = (db: DB, options: DataRoutesOptions): FastifyPluginAsy
     fs.mkdirSync(dir, { recursive: true })
 
     const ext = format === 'json' ? 'json' : 'md'
-    const base = `git-nest-export-${fileStamp(new Date(exportedAt))}`
+    const base = `roost-export-${fileStamp(new Date(exportedAt))}`
     const file = writeUniqueFile(dir, base, ext, content)
     const response = {
       format,
@@ -625,7 +627,7 @@ function renderMarkdown(data: ExportData, allCategories: Category[]): string {
   }
 
   const lines: string[] = []
-  lines.push('# Git Nest 数据导出')
+    lines.push('# Roost 数据导出')
   lines.push('')
   lines.push(
     '> **JSON 才是恢复用格式，本文件供阅读/归档。** 恢复数据请用同名 `.json` 导出文件走 `POST /api/data/import`；这份 Markdown 不能导入。',
@@ -718,7 +720,7 @@ function canonicalTagName(raw: string): string | null {
 }
 
 /**
- * 导入一份 `git-nest-export` v1（整批一个事务：要么按结果落库，要么一条都不落）。
+ * 导入一份 `roost-export` v1（整批一个事务：要么按结果落库，要么一条都不落）。
  *
  * 顺序是刻意的：**分类 → 标签 → 项目**。项目和标签都引用分类/标签行，先把它们解析好，
  * 项目循环里只做映射查询，不存在「写到一半又去建分类」的半截状态。

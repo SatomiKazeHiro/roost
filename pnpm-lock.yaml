@@ -127,7 +127,7 @@ importers:
       '@fastify/cors':
         specifier: ^11.1.0
         version: 11.3.0
-      '@git-nest/core':
+      '@roost/core':
         specifier: workspace:*
         version: link:../../packages/core
       better-sqlite3:
@@ -158,7 +158,7 @@ importers:
 
   apps/web:
     dependencies:
-      '@git-nest/core':
+      '@roost/core':
         specifier: workspace:*
         version: link:../../packages/core
       '@tanstack/react-query':

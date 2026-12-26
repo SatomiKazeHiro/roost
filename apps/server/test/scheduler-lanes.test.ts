@@ -23,7 +23,7 @@ let root: string
 
 const GIT = [
   '-c',
-  'user.email=dev@git-nest.test',
+  'user.email=dev@roost.test',
   '-c',
   'user.name=test',
   '-c',
@@ -34,7 +34,7 @@ const GIT = [
 const git = (cwd: string, ...args: string[]) => execFileSync('git', [...GIT, ...args], { cwd })
 
 beforeAll(() => {
-  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-nest-lanes-')))
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'roost-lanes-')))
   const dir = path.join(root, 'repo')
   fs.mkdirSync(dir, { recursive: true })
   git(dir, 'init', '-b', 'main')

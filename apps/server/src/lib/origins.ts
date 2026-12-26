@@ -3,7 +3,7 @@ import { config } from '../config.ts'
 /**
  * 允许的浏览器来源（CORS 白名单）。
  *
- * - `GIT_NEST_CORS`（默认是 web 端口那个来源）里的那一个，外加本机的等价
+ * - `ROOST_CORS`（默认是 web 端口那个来源）里的那一个，外加本机的等价
  *   写法——vite 端口用 127.0.0.1 打开时 Origin 就不是 localhost，
  *   那不是「跨站」，不该被拦
  * - 打包成桌面软件后 webview 自己的来源（见 `config.tauriOrigins`）。

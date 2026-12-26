@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import type { GitLogEntry } from '@git-nest/core/git'
+import type { GitLogEntry } from '@roost/core/git'
 import { ApiError, api } from '@/lib/api'
 import { formatRelative } from '@/lib/format'
 import { Button, ErrorNote } from '@/components/ui'

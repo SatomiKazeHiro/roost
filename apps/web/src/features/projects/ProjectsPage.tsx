@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { RotateCcw, X } from 'lucide-react'
-import type { ProjectListItem } from '@git-nest/core'
+import type { ProjectListItem } from '@roost/core'
 import { Button, ErrorNote } from '@/components/ui'
 import { ApiError } from '@/lib/api'
 import { useUiStore } from '@/store/ui'

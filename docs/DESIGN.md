@@ -79,10 +79,10 @@
 
 ## 10. 数据区
 
-- **导出**（设置→数据，`routes/data.ts`）：JSON（恢复用）/ Markdown（阅读），写 `git-nest-data/exports/`，同名不覆盖（`-2`…`-1000`）。JSON 含用户资产（项目/记录/标签含颜色/自定义分类/暂停归档/加入时间等），不含派生状态与回收站，带 `schemaFingerprint`。
+- **导出**（设置→数据，`routes/data.ts`）：JSON（恢复用）/ Markdown（阅读），写 `roost-data/exports/`，同名不覆盖（`-2`…`-1000`）。JSON 含用户资产（项目/记录/标签含颜色/自定义分类/暂停归档/加入时间等），不含派生状态与回收站，带 `schemaFingerprint`。
 - **导入**：JSON 只合并不覆盖——按归一路径匹配已有则跳过并说明；幂等；不要求目录存在；分类按 key→同 label→新建映射，标签保留颜色。导入前自动备份，失败则取消整次导入。
 - **回收站/撤销**：移出清单=移到回收站（快照项目、标签色、分类、暂停/归档、`repo_state`、基线、改写告警）；磁盘仓库与 git 历史不动。清单撤销条 + 回收站弹窗；恢复沿用空闲原 id 或新 id，路径已在清单则 409；彻底删除不可恢复、删前自动备份（同批复用最近 `pre-purge`）。归档≠回收站。
-- **备份**（`backups.ts`）：`VACUUM INTO` 运行期一致快照（自包含、不依赖 WAL），`backups/git-nest-<reason>-YYYYMMDD-HHmmss(-N).db`；触发：手动/迁移前（仅旧库升级）/导入前/彻底删除前；按原因留 10/5/5/3；失败取消对应操作；恢复手工（关应用→替换 `git-nest.db` 并删 `-wal/-shm`→重开）。不做一键恢复/定时/每次写操作备份；整目录复制仍是兜底。
+- **备份**（`backups.ts`）：`VACUUM INTO` 运行期一致快照（自包含、不依赖 WAL），`backups/roost-<reason>-YYYYMMDD-HHmmss(-N).db`；触发：手动/迁移前（仅旧库升级）/导入前/彻底删除前；按原因留 10/5/5/3；失败取消对应操作；恢复手工（关应用→替换 `roost.db` 并删 `-wal/-shm`→重开）。不做一键恢复/定时/每次写操作备份；整目录复制仍是兜底。
 - **schema 指纹**（`schema.ts`）：每条迁移 `sha256(id+"\n"+sql)` 汇总存 `schema_meta`；启动先验后迁；未知迁移或已应用迁移被改 → `SchemaCompatibilityError` 中止；旧库首次升级以当前为基线；`GET /api/schema` 与导出 JSON 带同一指纹；已发布迁移只追加不改。
 - **单实例**：按应用 identifier 只允许一个实例；重复启动聚焦已有窗口后退出。
 
@@ -94,7 +94,7 @@
 ## 12. 边界与代码位置
 
 - 四块：`apps/web`（只渲染结论）、`apps/server`（Fastify + better-sqlite3 + git 子进程）、`packages/core`（共用类型/schema/常量）、`src-tauri`（窗口、sidecar、两条壳能力：`app_mounted`、`open_directory`；无业务命令）。
-- 文件系统与 git 全在 Node，前端只走 `/api`；不拼 shell 字符串、用参数数组；受控并发（默认 4）；不开放任意文件/命令。前端不直接依赖 Tauri API：平台差异只在 `lib/platform.ts`；打包形态 API 地址由壳注入 `__GIT_NEST_API_BASE__`，拼接走 `lib/api.ts` 的 `apiUrl()`（有源码闸门）；端口单一来源 `DEFAULT_PORTS`，Rust 由 `build.rs` 生成。
+- 文件系统与 git 全在 Node，前端只走 `/api`；不拼 shell 字符串、用参数数组；受控并发（默认 4）；不开放任意文件/命令。前端不直接依赖 Tauri API：平台差异只在 `lib/platform.ts`；打包形态 API 地址由壳注入 `__ROOST_API_BASE__`，拼接走 `lib/api.ts` 的 `apiUrl()`（有源码闸门）；端口单一来源 `DEFAULT_PORTS`，Rust 由 `build.rs` 生成。
 - **代码位置**：`apps/web/src/index.css`、`features/{projects,status,updates,data,settings,readme}/`、`components/ExternalLink.tsx`、`pages/ProjectDetailPage.tsx`；`apps/server/src/{routes,db,lib}/`（`lifecycle.ts`、`backups.ts`）；`packages/core/src/`；日志见 §14。
 
 ## 13. 已拍板的交互约定
@@ -123,15 +123,15 @@
 
 ### 13.5 数据与便携
 
-- 数据永远在 exe 旁 `git-nest-data/`，不迁 AppData；当前只正式支持 Windows 便携版，安装版（NSIS currentUser）保留入口不启用、MSI 不交付；不做跨平台安装包、签名、自动更新与浏览器产品化。
+- 数据永远在 exe 旁 `roost-data/`，不迁 AppData；当前只正式支持 Windows 便携版，安装版（NSIS currentUser）保留入口不启用、MSI 不交付；不做跨平台安装包、签名、自动更新与浏览器产品化。
 
 ## 14. 日志与排查
 
 - **三个来源，两个文件 + 一个包**：
-  - `git-nest-data/logs/git-nest.log`：Rust 壳日志 + sidecar stdout/stderr 转存（`tauri-plugin-log`，2MB × 当前 + 4 份历史）；看启动、sidecar、单实例、关窗等壳层事件。
-  - `git-nest-data/logs/app.log`：服务端结构化 JSONL（一行一个 `{ts, level, event, …}`；单文件 2MB、`app.log` + `app.1.log`…`app.4.log` 共 5 份）；`GIT_NEST_LOG_LEVEL=debug` 可把每次 git 命令也落盘（默认只落 warn/error 级命令）。
+  - `roost-data/logs/roost.log`：Rust 壳日志 + sidecar stdout/stderr 转存（`tauri-plugin-log`，2MB × 当前 + 4 份历史）；看启动、sidecar、单实例、关窗等壳层事件。
+  - `roost-data/logs/app.log`：服务端结构化 JSONL（一行一个 `{ts, level, event, …}`；单文件 2MB、`app.log` + `app.1.log`…`app.4.log` 共 5 份）；`ROOST_LOG_LEVEL=debug` 可把每次 git 命令也落盘（默认只落 warn/error 级命令）。
   - 前端错误（渲染崩溃、未捕获异常、网络/5xx、关窗异常）经 `POST /api/client-log` 进 `app.log`（批量、5s 去重、100 条/分钟上限；上报失败静默，不影响业务；4xx 用户错误由服务端 `http.error` 记，不重复报）。
 - **app.log 记什么**：启动/关闭（版本、端口、数据根、schema 指纹、设置摘要）；HTTP 4xx/5xx（含 code/message、5xx 调用栈、422 字段问题）与慢请求；任务创建/取消/完成/失败与逐项失败/跳过；sync 失败；自动 fetch 轮次；备份创建/失败；导入导出；回收站移动/恢复/彻底删除；项目/设置/扫描/改写确认等写操作；前端日志。**不记**记录正文、README、请求 body；URL userinfo / token 参数 / Authorization / 敏感字段在写盘与打包时脱敏。
-- **诊断包**（设置 → 数据 → 排查与日志 → 填一句现象 → 导出）：`diagnostics/git-nest-diag-YYYYMMDD-HHmmss.json`，保留最近 10 份；含 `app`（版本/进程/环境）、`paths`、`schema`、`settings`、`counts`、`activity`（最近 300 条事件，含 debug 级）、`tasks`（最近任务的精简项，去掉报告/提交列表）、`backups`、`commands`（最近 1000 条 git 命令，已脱敏）、`logs`（`app.log` 尾 300 行、`git-nest.log` 尾 200 行）与 `note`；超过约 1.5MB 时从最旧内容裁剪并标 `truncated`。生成/写入失败明确报错，不假装成功。日志只写本机，不会自动上传；有上限、自动轮转，不保证永久保留。
-- **排查顺序**：先看诊断包与 `app.log` 末尾的 `http.error` → 任务问题看 `task.*`（含逐项失败/跳过）→ 数据问题看 `backup.*` / `data.*` / `trash.*` → 具体 git 命令看诊断包 `commands` 或临时开 `GIT_NEST_LOG_LEVEL=debug`；启动/关窗/端口看 `git-nest.log` 与「启动失败：…」。
+- **诊断包**（设置 → 数据 → 排查与日志 → 填一句现象 → 导出）：`diagnostics/roost-diag-YYYYMMDD-HHmmss.json`，保留最近 10 份；含 `app`（版本/进程/环境）、`paths`、`schema`、`settings`、`counts`、`activity`（最近 300 条事件，含 debug 级）、`tasks`（最近任务的精简项，去掉报告/提交列表）、`backups`、`commands`（最近 1000 条 git 命令，已脱敏）、`logs`（`app.log` 尾 300 行、`roost.log` 尾 200 行）与 `note`；超过约 1.5MB 时从最旧内容裁剪并标 `truncated`。生成/写入失败明确报错，不假装成功。日志只写本机，不会自动上传；有上限、自动轮转，不保证永久保留。
+- **排查顺序**：先看诊断包与 `app.log` 末尾的 `http.error` → 任务问题看 `task.*`（含逐项失败/跳过）→ 数据问题看 `backup.*` / `data.*` / `trash.*` → 具体 git 命令看诊断包 `commands` 或临时开 `ROOST_LOG_LEVEL=debug`；启动/关窗/端口看 `roost.log` 与「启动失败：…」。
 - **代码位置**：`apps/server/src/lib/app-log.ts`（轮转/脱敏/限流/环形缓冲）、`lib/diagnostics-pack.ts`、`app.ts`（HTTP 钩子、`/client-log`、`/data/logs`、`/data/diagnostics`）、`packages/core/src/git/runner.ts`（命令 observer）、`apps/web/src/lib/clientLog.ts`、`features/settings/LogsBlock.tsx`；Rust 日志轮转在 `src-tauri/src/lib.rs` 的日志插件配置。

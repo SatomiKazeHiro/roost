@@ -1,4 +1,4 @@
-import type { ProjectDetail } from '@git-nest/core'
+import type { ProjectDetail } from '@roost/core'
 import type { DB } from '../db/index.ts'
 import { deleteProject, getProject, pathExists, setProjectFlags } from './projects.ts'
 

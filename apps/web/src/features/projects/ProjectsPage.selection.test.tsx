@@ -9,7 +9,7 @@ import type {
   RepoStatus,
   RewriteAlert,
   UpdateStatus,
-} from '@git-nest/core'
+} from '@roost/core'
 import { server } from '@/test/mocks/server'
 import { FakeEventSource } from '@/test/setup'
 import { useUiStore } from '@/store/ui'

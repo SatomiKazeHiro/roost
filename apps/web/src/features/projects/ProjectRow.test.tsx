@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import type { ProjectListItem, RepoStatus } from '@git-nest/core'
+import type { ProjectListItem, RepoStatus } from '@roost/core'
 import { formatRelative } from '@/lib/format'
 import type { UpdateState } from '@/lib/updateState'
 import { ProjectRow } from './ProjectRow'

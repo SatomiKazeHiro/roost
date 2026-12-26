@@ -7,7 +7,7 @@
  * 改一处另一处不会报错，只会**默默地不再失效**。
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { MAX_STATUS_IDS, type RepoStatus } from '@git-nest/core'
+import { MAX_STATUS_IDS, type RepoStatus } from '@roost/core'
 import { api } from '@/lib/api'
 import { normalizedIds, queryKeys } from '@/lib/queryKeys'
 

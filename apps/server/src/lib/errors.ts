@@ -1,5 +1,5 @@
 import type { ZodError } from 'zod'
-import type { ApiErrorBody } from '@git-nest/core'
+import type { ApiErrorBody } from '@roost/core'
 
 export class HttpError extends Error {
   constructor(

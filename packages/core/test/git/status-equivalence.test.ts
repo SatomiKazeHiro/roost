@@ -281,7 +281,7 @@ describe('状态行为等价表', () => {
   it('最后提交：没有上游时退回本地 HEAD（纯本地仓库也得有东西可显示）', async () => {
     const dir = track(initRepo('第一条提交'))
     const status = await getRepoStatus(dir)
-    expect(status.lastCommit).toMatchObject({ subject: '第一条提交', author: 'git-nest test' })
+    expect(status.lastCommit).toMatchObject({ subject: '第一条提交', author: 'roost test' })
     expect(status.lastCommit?.hash).toMatch(/^[0-9a-f]{7,}$/)
   })
 })

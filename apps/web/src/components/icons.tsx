@@ -31,7 +31,7 @@
  *
  * ## 原始素材
  *
- * `.reference/git-nest-status-icons/`，24×24，与 lucide 的网格对齐。
+ * `.reference/roost-status-icons/`，24×24，与 lucide 的网格对齐。
  * 当前这一版把描边圆改成了实心圆底，内容改成白色，是在这个素材之上的改动。
  */
 

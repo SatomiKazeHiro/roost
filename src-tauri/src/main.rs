@@ -8,5 +8,5 @@
 // （iOS/Android 的入口由各平台的工程文件调同一个 lib），入口不用重写一遍。
 // 桌面这里两者等价，但保持与 v2 生态一致的形状，省得以后多一次搬运。
 fn main() {
-    git_nest_lib::run()
+    roost_lib::run()
 }

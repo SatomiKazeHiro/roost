@@ -6,7 +6,7 @@ import {
   VERDICT_REASON,
   idParamSchema,
   type UpdateVerdict,
-} from '@git-nest/core'
+} from '@roost/core'
 import type { DB } from '../db/index.ts'
 import { describeError, logEvent } from '../lib/app-log.ts'
 import { badRequest, notFound } from '../lib/errors.ts'
