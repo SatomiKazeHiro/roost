@@ -102,4 +102,25 @@ describe('CommitList', () => {
     expect(screen.getByRole('button', { name: '重试' })).toBeTruthy()
     expect(screen.queryByText(/这个分支还没有提交/)).toBeNull()
   })
+
+  it('达到 200 条上限时在顶部标题行直接说明「接口上限」，不再单独加底部提示', async () => {
+    const many = Array.from({ length: 200 }, (_, i) => ({
+      ...entries[0],
+      hash: `c${String(i).padStart(6, '0')}`,
+      shortHash: `c${String(i).padStart(6, '0')}`,
+      subject: `提交 ${i}`,
+      parents: [],
+      refs: [],
+    }))
+    server.use(
+      http.get('/api/projects/9/log', () => HttpResponse.json({ entries: many, branch: 'main' })),
+    )
+    renderList(true, 9)
+    await waitFor(() => expect(screen.getByTestId('commit-list')).toBeTruthy())
+
+    const header = screen.getByText(/当前分支/)
+    expect(header.textContent).toContain('接口上限')
+    expect(header.textContent).toContain('只列本机已有的历史，不联网')
+    expect(screen.queryByText(/只显示最近 200 个提交/)).toBeNull()
+  })
 })

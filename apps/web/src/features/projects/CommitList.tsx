@@ -53,12 +53,19 @@ export function CommitList({ projectId, active }: { projectId: number; active: b
     )
   }
 
+  /*
+    接口上限命中时把「接口上限」写在**顶部标题行**里，而不是只在底部加一条提示：
+    列表有 200 行，底部的提示要滚到最后才看得见，第一眼会把「最近 200 个提交」
+    误读成这条分支一共只有 200 条。一个位置说清列表的全部信息，也不再重复同一句。
+  */
+  const capped = data.entries.length >= 200
+
   return (
     <div className="flex h-full flex-col">
       <p className="border-b border-line-soft px-4 py-2 text-[12px] text-ink-3">
         当前分支 <span className="font-mono text-ink-2">{data.branch}</span> 最近{' '}
         <span className="font-mono text-ink-2">{data.entries.length}</span> 个提交
-        <span className="text-ink-3">（只列本机已有的历史，不联网）</span>
+        <span className="text-ink-3">（{capped ? '接口上限；' : ''}只列本机已有的历史，不联网）</span>
       </p>
       <ol className="min-h-0 flex-1 overflow-auto px-4 py-2" data-testid="commit-list">
         {data.entries.map((c) => (
@@ -90,11 +97,6 @@ export function CommitList({ projectId, active }: { projectId: number; active: b
           </li>
         ))}
       </ol>
-      {data.entries.length >= 200 ? (
-        <p className="border-t border-line-soft px-4 py-2 text-[11.5px] text-ink-3">
-          只显示最近 200 个提交（接口上限）。
-        </p>
-      ) : null}
     </div>
   )
 }
