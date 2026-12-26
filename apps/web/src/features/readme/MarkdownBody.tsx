@@ -32,7 +32,7 @@ import { readmeUrl } from './urlPolicy'
  * 2. **原始 HTML 一律丢掉**（`skipHtml`）：不装 `rehype-raw` 时，react-markdown 的
  *    默认行为是把 raw HTML **渲染成文本**，于是 `# store-install` 那种锚点会在界面上
  *    原样显示成一行尖括号标签。`skipHtml` 才是「不渲染」：丢的是标记，不是内容。
- * 3. **放行的外链一定经过 `ExternalLink`**：先弹「要离开 git-nest 吗」，确认后交给
+ * 3. **放行的外链一定经过 `ExternalLink`**：先弹「要离开 Roost 吗」，确认后交给
  *    系统默认程序打开，不在 webview 里导航；链接仍保留 `target="_blank"` 与
  *    `rel="noreferrer noopener"` 作为右键菜单的兜底。README 不向外部发请求这条
  *    不变量由**代理层**兑现（`ReadmeImg` 把 https 图改写成本机 `/api/img?u=…`，

@@ -1,4 +1,6 @@
-# git-nest
+# Roost（栖栈）
+
+> 散落的本机仓库，各归其位。英文品牌 **Roost**，中文名 **栖栈**。
 
 把散在本机各处的 git 仓库收进一张表：每个仓库**现在什么状态、落后远程多少、推不推荐更新**一目了然，选好之后**批量更新**。
 个人本机工具，当前以 Windows 桌面为主（Tauri 2，已验证）；macOS / Linux 需自行构建验证。开发时可在本机浏览器调试（需要 Node ≥ 22 与 pnpm）。
@@ -23,7 +25,7 @@
 - **出了问题能查**：`git-nest-data/logs/` 有壳/服务日志 `git-nest.log` 与服务端结构化事件 `app.log`（都有界轮转）；
   设置 → 数据可填一句现象后**导出诊断包**（环境、结构指纹、设置、任务摘要、命令日志、日志尾部、说明；URL 凭据/token 脱敏），把文件发来即可定位。详见 [`DESIGN.md`](docs/DESIGN.md) §14。
 
-![git-nest 主界面](docs/screenshots/main.png)
+![Roost 主界面](docs/screenshots/main.png)
 
 ## 快速开始
 

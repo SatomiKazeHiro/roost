@@ -32,7 +32,7 @@ export function StatusBar() {
         <AutoCheckStatus />
         <ProjectCount />
       </div>
-      <span className="shrink-0 font-mono" title={`GitNest ${APP_VERSION}`}>
+      <span className="shrink-0 font-mono" title={`Roost ${APP_VERSION}`}>
         v{APP_VERSION}
       </span>
     </footer>

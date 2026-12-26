@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="256" height="256"
+     viewBox="0 0 256 256">
+  <title>Roost — Small Transparent Icon</title>
+  <desc>Blue geometric R with a transparent nest-shaped cavity and a blue repository node. No background.</desc>
+
+  <defs>
+    <mask id="roost-cutout" maskUnits="userSpaceOnUse"
+          x="0" y="0" width="256" height="256">
+      <rect width="256" height="256" fill="#FFFFFF"/>
+      <path fill="#000000" d="
+        M 104 83
+        H 143
+        C 160 83 172 95 172 111
+        C 179 106 186 103 192 104
+        C 197 105 198 109 194 112
+        C 185 115 178 122 169 129
+        C 160 137 149 141 137 141
+        C 123 141 112 135 102 127
+        C 95 121 88 116 82 114
+        C 77 112 78 107 82 105
+        C 86 103 92 107 98 111
+        L 104 116
+        Z
+      "/>
+    </mask>
+  </defs>
+
+  <!-- Blue R with transparent nest-shaped cavity -->
+  <path
+    fill="#2563EB"
+    mask="url(#roost-cutout)"
+    d="
+      M 63 46
+      H 143
+      C 182 46 204 68 204 105
+      C 204 130 189 149 165 157
+      L 211 210
+      H 161
+      L 121 163
+      H 104
+      V 210
+      H 63
+      Z
+    "
+  />
+
+  <!-- Repository node -->
+  <circle
+    cx="136" cy="111"
+    r="13"
+    fill="#2563EB"
+  />
+</svg>

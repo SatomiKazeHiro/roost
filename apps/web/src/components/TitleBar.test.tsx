@@ -39,7 +39,9 @@ describe('TitleBar', () => {
   it('浏览器里不画窗口控件（没有真窗口可控制）', () => {
     render(<TitleBar />)
 
-    expect(screen.getByText('GitNest')).toBeTruthy()
+    expect(screen.getByText('Roost')).toBeTruthy()
+    expect(screen.getByText('栖栈 · 本地仓库清单')).toBeTruthy()
+    expect(document.querySelector('img[src="/brand/roost-small.svg"]')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '关闭' })).toBeNull()
     expect(screen.queryByRole('button', { name: '最小化' })).toBeNull()
   })

@@ -502,7 +502,7 @@ fn create_main_window(app: &tauri::AppHandle) -> tauri::Result<tauri::WebviewWin
     );
 
     let window = tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
-        .title("git-nest")
+        .title("Roost · 栖栈")
         .inner_size(1280.0, 840.0)
         // 尺寸下限：三栏（导航 / 列表 / 详情）是设计基线，再窄就没有并排的意义了
         .min_inner_size(960.0, 600.0)
@@ -848,7 +848,7 @@ fn panic_on_no_data_root(reason: &str) -> ! {
     // 所以走 rfd（纯系统对话框，不依赖事件循环）。弹不出来也无所谓——
     // stderr 和落盘文件已经在了，不因为「通知失败」换个死法。
     let _ = rfd::MessageDialog::new()
-        .set_title("git-nest 无法启动")
+        .set_title("Roost 无法启动")
         .set_description(&message)
         .set_level(rfd::MessageLevel::Error)
         .show();

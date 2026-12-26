@@ -1,4 +1,4 @@
-import { FolderGit2, Minus, Square, X } from 'lucide-react'
+import { Minus, Square, X } from 'lucide-react'
 import { requestAppClose } from '@/lib/appClose'
 import { desktopWindow, type DesktopWindow } from '@/lib/platform'
 
@@ -21,28 +21,36 @@ export function TitleBar() {
       /*
         拖拽区。**桌面壳里系统标题栏已经被去掉了**（`src-tauri/src/lib.rs` 的
         `decorations(false)`），所以这一条是窗口唯一的拖动入口——
-        Tauri 判断的是「按下时那个元素有没有这个属性」，于是品牌文字与副标题
-        也各带一份：不然拖着"git-nest"那四个字时窗口纹丝不动，只有点空白处才行。
+        Tauri 判断的是「按下时那个元素有没有这个属性」，于是品牌图标、文字与副标题
+        也各带一份：不然拖着"Roost"那几个字时窗口纹丝不动，只有点空白处才行。
         浏览器里它什么也不是，正好现在就能把布局看清楚，将来不用改。
       */
       data-tauri-drag-region
     >
       {/*
-        logo。原来是一段手写的 inline SVG（一小段提交图），现在与页面其余图标同源。
-
-        选 FolderGit2 而不是 GitBranch：后者的意思是「git 分支」，
-        听起来是这个软件要做 git 操作——而这个软件明确不做 git 客户端。
-        这个软件是「本机一堆仓库的清单」，文件夹 + 分叉正好说的是这件事。
+        品牌小图标：`public/brand/roost-small.svg`（透明底蓝色 R，巢形内腔 + 节点）。
+        它是品牌源文件，直接由 Vite 从 public 提供；主图标（蓝底白字）只给应用图标 /
+        favicon 用。`draggable={false}` + `data-tauri-drag-region`：整条都是拖拽区，
+        鼠标按在 logo 上也得能拖窗口。
       */}
-      <FolderGit2 size={16} aria-hidden className="shrink-0 text-accent" />
+      <img
+        src="/brand/roost-small.svg"
+        width={16}
+        height={16}
+        alt=""
+        aria-hidden
+        draggable={false}
+        data-tauri-drag-region
+        className="block shrink-0"
+      />
       <span
         data-tauri-drag-region
         className="font-mono text-[13px] font-semibold tracking-tight text-ink"
       >
-        GitNest
+        Roost
       </span>
       <span data-tauri-drag-region className="text-[12px] text-ink-3">
-        本地仓库清单
+        栖栈 · 本地仓库清单
       </span>
 
       {win ? <WindowControls win={win} /> : null}

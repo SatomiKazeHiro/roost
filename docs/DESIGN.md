@@ -1,6 +1,6 @@
-# Git Nest — 设计参考
+# Roost（栖栈）— 设计参考
 
-> Git Nest 把本机 Git 仓库收进一张表：有哪些、哪些值得关注、选中的仓库发生了什么。
+> Roost（栖栈）把本机 Git 仓库收进一张表：有哪些、哪些值得关注、选中的仓库发生了什么。
 > 本文记「为什么这么做」（原则、约定、被否掉的路）；类名/色值/列宽在代码里（`apps/web/src/index.css`、`components/`、`features/`），只指向、不复制。
 >
 > 分工：定位与产品约定以 [`软件定位.md`](./软件定位.md) 为准；现状差异与评审见 [`REVIEW.md`](./REVIEW.md)；桌面壳、数据根、CSP 与关窗停服见 [`src-tauri/README.md`](../src-tauri/README.md)；日志与排查见 §14。

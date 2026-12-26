@@ -13,7 +13,7 @@ import { ErrorNote } from './ui'
  * - 桌面壳里那一下的去向由 WebView2 决定——可能开第二个 webview 窗口、可能什么都不
  *   发生，也可能把当前界面导航走。这个应用要的是「打开电脑上的浏览器」；
  * - README 与 remote 都是**不可信内容**，点一下就把当前应用交出去，不该没有提示。
- *   所以这里对齐各大站点对出站链接的处理：先弹一句「你要离开 git-nest」，
+ *   所以这里对齐各大站点对出站链接的处理：先弹一句「你要离开 Roost」，
  *   确认后才调 `openExternal`（`lib/platform.ts`，桌面壳走 shell 插件）。
  *
  * 文字和后面的图标是**同一个入口**：点哪个都弹同一个确认。图标只是让「这是外链」
@@ -110,7 +110,7 @@ export function ExternalLink({
               icon={<ExternalLinkIcon size={16} aria-hidden />}
               description={
                 <>
-                  即将离开 git-nest，用系统默认程序打开这个地址：
+                  即将离开 Roost，用系统默认程序打开这个地址：
                   <span className="mt-1 block break-all font-mono text-[12px] text-ink-2">
                     {href}
                   </span>
