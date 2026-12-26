@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { useDebounce } from 'ahooks'
 import { RotateCcw, X } from 'lucide-react'
 import type { ProjectListItem } from '@git-nest/core'
 import { Button, ErrorNote } from '@/components/ui'
 import { ApiError } from '@/lib/api'
 import { useUiStore } from '@/store/ui'
-import { useProjects } from './queries'
+import { useProjects, useVisibleProjectListParams } from './queries'
 import {
   mergeWorktreeIntoStatuses,
   useReadyWorktrees,
@@ -54,11 +53,9 @@ export function ProjectsPage({ detail }: { detail?: ReactNode }) {
   const currentId = Number(id) || null
   // 没选中项目就没有详情
   const showDetail = currentId !== null
-  const filters = useUiStore((s) => s.filters)
   const openScan = useUiStore((s) => s.openScan)
   const openTasks = useUiStore((s) => s.openTasks)
   const openTrash = useUiStore((s) => s.openTrash)
-  const showArchived = useUiStore((s) => s.showArchived)
   const [pendingRemoval, setPendingRemoval] = useState<ProjectListItem | null>(null)
   const [batchOpen, setBatchOpen] = useState(false)
   /*
@@ -83,23 +80,12 @@ export function ProjectsPage({ detail }: { detail?: ReactNode }) {
   */
   useAutoFetchWatch()
 
-  const debouncedQuery = useDebounce(filters.q, { wait: 200 })
   /*
-    **整个 `filters` 传下去**，只把 `q` 换成防抖后的那个。
-
-    它的形状与 `ListParams` 是同一个（store 里那份就是为这个查询准备的），所以
-    以后再加一个筛选 / 排序字段，这里不需要有人记得补一行。
-
-    以前这里是**逐字段手写**的，加 `dir` 时就没人记得补——症状是「箭头翻了、行没动」：
-    缓存键里没有 `dir`，于是方向一变**不重发请求**，而箭头是按 store 画的，
-    界面在宣称一个并没有生效的排序。逐字段清单就是这种漏的来源。
+    可见列表的查询参数（`filters` 全量 + 防抖 q + 显示归档）收在
+    `useVisibleProjectListParams` 里，与底部状态栏共用同一份——见 `queries.ts` 的注释。
   */
-  const { data: projects, isPending, error } = useProjects({
-    ...filters,
-    q: debouncedQuery,
-    // 归档默认隐藏（「显示归档」开关在过滤面板底部）；它是视图开关、不进 filters
-    includeArchived: showArchived ? '1' : undefined,
-  })
+  const listParams = useVisibleProjectListParams()
+  const { data: projects, isPending, error } = useProjects(listParams)
 
   /*
     行内「更新」：单个仓库，一次 ff-only。
@@ -371,7 +357,6 @@ export function ProjectsPage({ detail }: { detail?: ReactNode }) {
   return (
     <div className="pane-list">
       <Toolbar
-        total={projects?.length ?? 0}
         onScan={openScan}
         onCheckUpdates={onCheckUpdates}
         checking={sync.checking}

@@ -10,6 +10,7 @@ import { SettingsDialog } from '@/features/settings/SettingsDialog'
 import { CommandsLogDialog } from '@/features/diagnostics/CommandsLogDialog'
 import { TaskCenter } from '@/features/updates/TaskCenter'
 import { TrashDialog } from '@/features/data/TrashDialog'
+import { StatusBar } from '@/layouts/StatusBar'
 
 export function App() {
   /*
@@ -23,7 +24,7 @@ export function App() {
   */
   return (
     <>
-      <AppShell>
+      <AppShell statusBar={<StatusBar />}>
         {/* 兜住页面渲染期的异常：只炸内容区，外壳（标题栏）还能用，
             所以用户仍然点得回清单，而不是白屏。 */}
         <ErrorBoundary>

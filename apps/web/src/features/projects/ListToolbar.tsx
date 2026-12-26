@@ -1,16 +1,13 @@
 import { Eraser, FolderPlus, FolderSearch, ListTodo, RefreshCw } from 'lucide-react'
-import { ApiError } from '@/lib/api'
-import { formatRelative } from '@/lib/format'
 import { Button, Input } from '@/components/ui'
-import {
-  useAutoFetchStatus,
-  type AutoFetchStatus,
-} from '@/features/updates/autoFetch'
 import { hasFilter, useUiStore } from '@/store/ui'
 import { FilterToggle } from './FilterToggle'
 
 /**
- * 清单页的控件行：搜索 / 计数 / 顶部动作 / 批量更新区。
+ * 清单页的控件行：过滤开关 / 顶部动作 / 批量更新区 / 搜索。
+ *
+ * **常驻信息（自动检查状态、项目计数、版本）已挪到底部状态栏**
+ * （`layouts/StatusBar.tsx`）：这一行只留「现在能做什么」，状态栏放「现在是什么状态」。
  *
  * **这里原来还有第二行**（状态 / 分组 / 排序 三个下拉）。它被删掉了，因为那三件事
  * 各自都有更好的入口：
@@ -26,7 +23,6 @@ import { FilterToggle } from './FilterToggle'
  * 状态变化（比如详情栏折叠）都重渲染这一行。
  */
 export function Toolbar({
-  total,
   onScan,
   onCheckUpdates,
   checking,
@@ -38,7 +34,6 @@ export function Toolbar({
   onBatchEdit,
   selection,
 }: {
-  total: number
   onScan: () => void
   /**
    * 顶部「检查更新」：走任务式检查（`POST /updates/check` + SSE）。
@@ -137,7 +132,6 @@ export function Toolbar({
         <ListTodo size={14} aria-hidden />
         任务
       </Button>
-      <AutoCheckStatus />
 
       {/*
         **批量更新区**：勾选发生在表格里，动完就在上面，视线不用来回跳。
@@ -236,7 +230,6 @@ export function Toolbar({
           搜索框在**右侧**：左侧留给「勾选之后的动作」，而搜索是随时会用、
           用完就离开的控件，贴着动作那一组放，宽的搜索框也不会把动作挤到第二行。
         */}
-        <span className="shrink-0 font-mono text-[12px] text-ink-3">{total} 个项目</span>
         <div className="w-56 min-w-32">
           <Input
             id="project-search"
@@ -285,95 +278,4 @@ function SelectionSummary({ summary }: { summary: Record<string, number> }) {
       {cancelled > 0 ? <span>已取消 {cancelled} 个</span> : null}
     </span>
   )
-}
-
-/**
- * 常驻的自动检查状态：`正在检查` / `上次自动检查（相对时间）` / `等待首轮`。
- *
- * 它回答的是「后台那个每 30 分钟一轮的东西到底有没有在干活、上一次是什么时候」。
- * 之前这个信息只在设置页的「上一轮」里，清单页完全看不见——于是「自动检查是不是
- * 坏了」只能靠猜。这里做成一行紧凑的灰字（与工具条其他计数同一字号），
- * `title` 里放完整计数与下一轮时间（HH:mm）——常驻内容要短，明细放悬浮。
- *
- * 失败数用告警色（`text-signal-bad`）：0 个失败不该被涂红，有失败也不能藏在灰字里。
- */
-function AutoCheckStatus() {
-  const { data, error } = useAutoFetchStatus()
-
-  if (!data) {
-    if (!error) return null
-    const message = error instanceof ApiError ? error.message : '服务端没应答'
-    return (
-      <span
-        className="shrink-0 whitespace-nowrap text-[12px] text-signal-bad"
-        title={`读不到自动检查状态：${message}`}
-      >
-        自动检查状态读不到
-      </span>
-    )
-  }
-
-  const title = autoStatusTitle(data)
-
-  if (data.running) {
-    return (
-      <span
-        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[12px] text-ink-3"
-        title={title}
-        aria-live="polite"
-      >
-        <RefreshCw size={12} aria-hidden className="animate-spin" />
-        正在检查…
-      </span>
-    )
-  }
-
-  const last = data.last
-  if (!last) {
-    return (
-      <span
-        className="shrink-0 whitespace-nowrap text-[12px] text-ink-3"
-        title={title}
-        aria-live="polite"
-      >
-        等待首轮自动检查
-      </span>
-    )
-  }
-
-  return (
-    <span
-      className="shrink-0 whitespace-nowrap text-[12px] text-ink-3"
-      title={title}
-      aria-live="polite"
-    >
-      上次自动检查 {formatRelative(last.at)}
-      {last.failed > 0 ? <span className="text-signal-bad"> · 失败 {last.failed} 个</span> : null}
-    </span>
-  )
-}
-
-/** `title` 里的明细：上次的四个计数 + 下次时间（本地 HH:mm）。 */
-function autoStatusTitle(status: AutoFetchStatus): string {
-  const lines: string[] = []
-  if (status.running) lines.push('正在跑一轮自动检查（只 fetch 远程引用，不碰工作区）')
-  if (status.last) {
-    const { projects, checked, skipped, failed } = status.last
-    lines.push(
-      `上次自动检查：${projects} 个参与，${checked} 个有结论，${skipped} 个跳过，${failed} 个失败`,
-    )
-  } else if (!status.running) {
-    lines.push('自动检查还没跑过：启动约 30 秒后跑首轮，之后每 30 分钟一轮')
-  }
-  const next = hhmm(status.nextAt)
-  lines.push(next ? `下次自动检查：${next}` : '下次自动检查：未排程')
-  return lines.join('\n')
-}
-
-/** ISO → 本地 HH:mm；非法/空值给 null。 */
-function hhmm(iso: string | null): string | null {
-  if (!iso) return null
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return null
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }

@@ -6,12 +6,15 @@
  * feature ↔ feature 的边——`settings` / `updates` / `readme` 以前都得
  * import 这个文件才能干活。理由写在那两个文件各自的头部。
  */
+import { useMemo } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useDebounce } from 'ahooks'
 import type { ProjectDetail, ProjectListItem } from '@git-nest/core'
 import { api } from '@/lib/api'
 import { useInvalidate } from '@/lib/invalidate'
 import { queryKeys, type ListParams } from '@/lib/queryKeys'
 import { dataKeys } from '@/features/data/queries'
+import { useUiStore } from '@/store/ui'
 
 /**
  * 列表参数 → 线路上那串 query string。
@@ -49,6 +52,27 @@ export function useProjects(params: ListParams) {
     queryFn: () =>
       api.get<{ projects: ProjectListItem[] }>(`/projects${toQuery(params)}`).then((r) => r.projects),
   })
+}
+
+/**
+ * 「清单页当前可见列表」的查询参数：防抖后的 `q` + 「显示归档」开关。
+ *
+ * 清单页（`ProjectsPage`）与底部状态栏（`StatusBar` 的「显示 M / 共 N」）共用这一份，
+ * 保证两边是**同一个缓存键、同一份计数**。各写一遍参数，改了一处忘了另一处时，
+ * 状态栏显示的筛选结果就会和表里的不是同一份。
+ */
+export function useVisibleProjectListParams(): ListParams {
+  const filters = useUiStore((s) => s.filters)
+  const showArchived = useUiStore((s) => s.showArchived)
+  const debouncedQuery = useDebounce(filters.q, { wait: 200 })
+  return useMemo<ListParams>(
+    () => ({
+      ...filters,
+      q: debouncedQuery,
+      includeArchived: showArchived ? '1' : undefined,
+    }),
+    [filters, debouncedQuery, showArchived],
+  )
 }
 
 export function useProject(id: number | null) {

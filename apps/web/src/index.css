@@ -389,8 +389,26 @@
   container-type: inline-size;
 }
 
-/* 每栏各自滚。桌面软件不会有两个嵌套滚动区抢同一个滚轮。 */
-.content,
+/*
+  主内容区 = 路由内容（第一行）+ 底部状态栏（第二行，高度随内容；没有状态栏时为 0）。
+  `.content` 自己不再滚动：滚动归清单栏 / 详情栏自己管，状态栏因此固定在窗口底部，
+  不随列表滚动。`min-height: 0` / `min-width: 0` 不能省——与 `.app` 是同一个坑
+  （grid 子项默认最小尺寸是内容尺寸，长表格会把内容区顶出窗口）。
+*/
+.content {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.content-body {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 详情栏 / 清单区各自滚。桌面软件不会有两个嵌套滚动区抢同一个滚轮。 */
 .list-scroll {
   min-height: 0;
   overflow: auto;

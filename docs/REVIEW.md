@@ -106,7 +106,7 @@
 |---|---|---|
 | 日志（壳 / 服务端）与诊断包 | `git-nest-data/logs/git-nest.log`、`logs/app.log`；设置 → 数据导出诊断包 | 壳日志与转发输出、服务端结构化事件，均有界轮转；诊断包含环境、结构指纹、设置、任务摘要、命令日志、日志尾部、问题说明；不含记录正文/README/请求体，URL 凭据与 token 脱敏；详见 README 与 DESIGN §14。 |
 | git 实际跑了什么（含自动检查） | 设置 → 命令日志；`GET /api/commands` | 内存最近 1000 条、重启清空；自动检查 label=`auto-fetch`。 |
-| 自动检查 / 任务 / 关停进度 | 工具条状态；任务中心 | `GET /api/auto-fetch`、`/api/tasks`、`/api/activity`、`POST /api/shutdown`。 |
+| 自动检查 / 任务 / 关停进度 | 底部状态栏；任务中心 | `GET /api/auto-fetch`、`/api/tasks`、`/api/activity`、`POST /api/shutdown`。 |
 | 数据备份与恢复 | `git-nest-data/backups/`（`GIT_NEST_BACKUPS_DIR` 可覆盖）；设置 → 数据 → 数据库备份 | 手动 + 迁移前/导入前/清空回收站前；按原因保留；**恢复：关闭应用 → 用备份替换 `git-nest.db` 并删 `-wal`/`-shm` → 重开**；不做应用内恢复。 |
 | 记录迁移 / 换机器 | `git-nest-data/exports/`（`GIT_NEST_EXPORTS_DIR` 可覆盖）；设置 → 数据 | 导出 JSON（恢复用）+ Markdown（阅读用）；导入 JSON 只合并不覆盖、目录暂缺也能恢复记录；不含派生状态与回收站。 |
 | 误删 / 恢复项目 | 清单页撤销条；设置 → 数据 → 回收站 | 移出即入回收站；可恢复（记录/标签/分类/暂停归档/检查状态/待确认告警）；彻底删除前自动备份，不可恢复。 |

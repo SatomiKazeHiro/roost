@@ -21,7 +21,18 @@ import { Sider } from './Sider'
  * 将来也可能要拼装业务组件。所以它在布局这一层。
  * 分开放，是为了让那条规矩**一眼看得出来**，而不是靠人记着。
  */
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({
+  children,
+  statusBar,
+}: {
+  children: ReactNode
+  /**
+   * 底部状态栏（`StatusBar`）。由组合根 `App.tsx` 传入而不是在这里直接渲染：
+   * 它要读业务查询（自动检查状态、项目计数），而 `AppShell` 在测试里会被
+   * 单独渲染（没有 QueryClient）；外壳本身保持「不认识数据」。
+   */
+  statusBar?: ReactNode
+}) {
   return (
     <div className="app">
       <TitleBar />
@@ -32,7 +43,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       <CloseGuard />
       <div className="body">
         <Sider />
-        <main className="content">{children}</main>
+        <main className="content">
+          {/*
+            路由内容与底部状态栏是 `.content` 的两行（`minmax(0, 1fr)` + `auto`）：
+            状态栏固定占底部一行，不随列表 / 详情滚动；没有 `statusBar` 时第二行高 0。
+          */}
+          <div className="content-body">{children}</div>
+          {statusBar ?? null}
+        </main>
       </div>
     </div>
   )
