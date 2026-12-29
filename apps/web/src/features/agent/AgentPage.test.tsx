@@ -203,6 +203,56 @@ describe('Agent 页面', () => {
     }
   })
 
+  it('只有每轮最终回复带时间，工具调用前的过程消息不显示时间', async () => {
+    const stamp = new Date().toISOString()
+    server.use(
+      http.get('/api/agent/sessions/:id/messages', () =>
+        HttpResponse.json({
+          session: { ...session, running: false },
+          messages: [
+            message({ id: 1, role: 'user', content: '看下更新', createdAt: stamp, updatedAt: stamp }),
+            message({
+              id: 2,
+              role: 'assistant',
+              content: '我先确认一下仓库状态',
+              toolCalls: [{ id: 'c1', name: 'list_projects', arguments: '{}' }],
+              createdAt: stamp,
+              updatedAt: stamp,
+            }),
+            message({
+              id: 3,
+              role: 'tool',
+              kind: 'tool_step',
+              toolCallId: 'c1',
+              toolName: 'list_projects',
+              content: '[]',
+              status: 'done',
+              meta: { summary: '查看项目列表' },
+              createdAt: stamp,
+              updatedAt: stamp,
+            }),
+            message({
+              id: 4,
+              role: 'assistant',
+              content: '最终更新结果',
+              createdAt: stamp,
+              updatedAt: stamp,
+            }),
+          ],
+          activeRun: null,
+        }),
+      ),
+    )
+    renderAgent('/agent/1')
+    expect(await screen.findByText('最终更新结果')).toBeTruthy()
+    const times = Array.from(document.querySelectorAll('time.agent-msg-time'))
+    expect(times).toHaveLength(2)
+    const intermediate = screen.getByText('我先确认一下仓库状态').closest('.agent-msg')
+    expect(intermediate?.querySelector('time')).toBeNull()
+    const final = screen.getByText('最终更新结果').closest('.agent-msg')
+    expect(final?.querySelector('time')).not.toBeNull()
+  })
+
   it('会话运行中切换会话：侧栏仍显示转圈，运行结束后自动停止', async () => {
     const other = {
       ...session,

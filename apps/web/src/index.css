@@ -1190,7 +1190,7 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
 }
 .agent-msg-time {
   position: absolute;
-  top: calc(100% + 0.42rem);
+  top: calc(100% + 0.18rem);
   font-family: var(--font-mono);
   font-size: 10px;
   line-height: 1;
@@ -1205,6 +1205,7 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
   right: 0.2rem;
 }
 .agent-msg-assistant .agent-msg-time {
+  right: auto;
   left: 0;
 }
 .agent-msg:hover .agent-msg-time,
@@ -1232,6 +1233,9 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
 .agent-msg-assistant .readme {
   font-size: 13.5px;
   line-height: 1.65;
+}
+.agent-msg-assistant .readme > :last-child {
+  margin-bottom: 0;
 }
 .agent-status-note {
   margin-top: 0.35rem;

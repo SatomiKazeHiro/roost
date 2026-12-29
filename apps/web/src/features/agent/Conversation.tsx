@@ -52,6 +52,23 @@ export function Conversation({
   }, [messages])
 
   const turns = useMemo(() => groupTurns(messages), [messages])
+  // 只给每轮最终回复（最后一条可见且无 tool_calls 的 assistant 消息）挂时间，
+  // 工具调用前的过程说明不单独显示时间。
+  const assistantTimeIds = useMemo(() => {
+    const ids = new Set<number>()
+    for (const entries of turns) {
+      let last: AgentMessage | null = null
+      for (const { message } of entries) {
+        if (message.role !== 'assistant') continue
+        if (message.content === '' && message.status !== 'streaming' && message.status !== 'error') {
+          continue
+        }
+        last = message
+      }
+      if (last && (!last.toolCalls || last.toolCalls.length === 0)) ids.add(last.id)
+    }
+    return ids
+  }, [turns])
   const contextUsage = useMemo(
     () => estimateAgentContextUsage(messages, contextBudget ?? AGENT_CONTEXT_CHAR_BUDGET),
     [messages, contextBudget],
@@ -116,7 +133,7 @@ export function Conversation({
     if (message.content === '' && message.status !== 'streaming' && message.status !== 'error') {
       return null
     }
-    const time = formatMessageTime(message.createdAt)
+    const time = assistantTimeIds.has(message.id) ? formatMessageTime(message.createdAt) : ''
     return (
       <div key={message.id} className="agent-msg agent-msg-assistant">
         {message.content !== '' ? (
