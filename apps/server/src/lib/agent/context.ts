@@ -4,6 +4,7 @@ import {
   AGENT_README_MAX_BYTES,
   AGENT_SUMMARY_MAX_ROWS,
   AGENT_TOOL_RESULT_MAX_CHARS,
+  agentContextCompressLimit,
   type AgentMessage,
   type AgentToolCall,
 } from '@roost/core'
@@ -15,7 +16,7 @@ import { pathForModel } from './privacy.ts'
  * 每轮送给模型的上下文（docs/AGENT.md §4.1 / §4.4）：
  * - 仓库总表：未归档项目的紧凑一行，超 200 行截断并注明；
  * - 系统提示：角色、权限边界与工具使用规则；
- * - 历史：按约 12 万字符预算从最新往前装，最旧的丢掉并在系统消息注明；
+ * - 历史：按字符预算从最新往前装，达到预算 90% 时开始丢弃最旧轮次并在系统消息注明；
  * - 工具结果截断：普通 8KB，read_readme 32KB。
  */
 
@@ -155,7 +156,7 @@ function groupToModelMessages(group: AgentMessage[]): ModelMessage[] {
 export interface BuildModelMessagesOptions {
   history: AgentMessage[]
   systemPrompt: string
-  /** 测试注入小预算用；默认约 12 万字符 */
+  /** 测试注入小预算用；默认 20 万字符（达到其 90% 时开始省略最旧轮次） */
   charBudget?: number
 }
 
@@ -170,7 +171,7 @@ export function buildModelMessages(options: BuildModelMessagesOptions): {
   messages: ModelMessage[]
   omitted: number
 } {
-  const budget = options.charBudget ?? AGENT_CONTEXT_CHAR_BUDGET
+  const budget = agentContextCompressLimit(options.charBudget ?? AGENT_CONTEXT_CHAR_BUDGET)
   const groups: AgentMessage[][] = []
   for (const message of options.history) {
     const current = groups[groups.length - 1]
@@ -188,7 +189,7 @@ export function buildModelMessages(options: BuildModelMessagesOptions): {
   let omitted = 0
   for (let i = converted.length - 1; i >= 0; i -= 1) {
     const item = converted[i]!
-    // 最新一组无论多大都保留；更旧的装不下就连同它之前的一起省略
+    // 最新一组无论多大都保留；更旧的装不下（超过 90% 压缩阈值）就连同它之前的一起省略
     if (selected.length > 0 && used + item.size > budget) {
       for (let j = i; j >= 0; j -= 1) omitted += converted[j]!.group.length
       break

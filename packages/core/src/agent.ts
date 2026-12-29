@@ -24,6 +24,16 @@ export const AGENT_CONTEXT_CHAR_BUDGET = 200_000
 export const AGENT_CONTEXT_CHAR_BUDGET_MIN = 20_000
 /** 上下文预算可配置的最大值（字符） */
 export const AGENT_CONTEXT_CHAR_BUDGET_MAX = 2_000_000
+/**
+ * 历史上下文达到配置预算的这个百分比时，开始省略最旧的完整对话轮次。
+ * 留出约 10% 余量，避免贴近模型上下文上限；最新一轮始终保留。
+ */
+export const AGENT_CONTEXT_COMPRESS_PERCENT = 90
+/** 配置的字符预算换算成实际可用于历史的压缩阈值（向下取整） */
+export function agentContextCompressLimit(budgetChars: number): number {
+  const budget = Math.max(1, Math.round(budgetChars))
+  return Math.max(1, Math.floor((budget * AGENT_CONTEXT_COMPRESS_PERCENT) / 100))
+}
 /** 单条工具结果发给模型前的字符上限（超出截断并标注） */
 export const AGENT_TOOL_RESULT_MAX_CHARS = 8 * 1024
 /** read_readme 最多读取的字节数 */

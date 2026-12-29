@@ -408,7 +408,7 @@ describe('Agent 页面', () => {
     expect(summary.closest('details')?.hasAttribute('open')).toBe(false)
   })
 
-  it('发送按钮左侧显示上下文圆环；超出预算时提示下一轮会省略最早对话', async () => {
+  it('发送按钮左侧显示上下文圆环；达到 90% 压缩阈值时提示下一轮会省略最早对话', async () => {
     server.use(
       http.get('/api/settings', () =>
         HttpResponse.json({ settings: { ...baseSettings, agentContextChars: 10_000 } }),
@@ -439,14 +439,55 @@ describe('Agent 页面', () => {
       ),
     )
     renderAgent('/agent/1')
-    const ring = await screen.findByRole('img', { name: '上下文占用 100%，已超出上限' })
+    const trigger = await screen.findByRole('button', { name: '查看上下文占用（100%）' })
     expect(screen.getByText('100%')).toBeTruthy()
-    expect(ring.getAttribute('title')).toContain('超过上限')
-    expect(ring.getAttribute('title')).toContain('下一轮会省略最早的 3 条消息')
+    expect(trigger.getAttribute('title')).toContain('超过 90% 压缩阈值')
+    expect(trigger.getAttribute('title')).toContain('下一轮会省略最早的 3 条消息')
     const sendButton = screen.getByRole('button', { name: '发送' })
     expect(
-      ring.compareDocumentPosition(sendButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+      trigger.compareDocumentPosition(sendButton) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
+
+    expect(screen.queryByRole('dialog', { name: '上下文占用详情' })).toBeNull()
+    fireEvent.click(trigger)
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    const panel = await screen.findByRole('dialog', { name: '上下文占用详情' })
+    expect(panel.textContent).toContain('9,000 字符')
+    expect(panel.textContent).toContain('下一轮会省略最早的 3 条消息')
+    expect(panel.textContent).toContain('不调用模型做摘要')
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '上下文占用详情' })).toBeNull(),
+    )
+    fireEvent.click(trigger)
+    await screen.findByRole('dialog', { name: '上下文占用详情' })
+    fireEvent.mouseDown(document.body)
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: '上下文占用详情' })).toBeNull(),
+    )
+  })
+
+  it('上下文面板：未到压缩阈值时显示距离 90% 还剩多少字符', async () => {
+    server.use(
+      http.get('/api/settings', () =>
+        HttpResponse.json({ settings: { ...baseSettings, agentContextChars: 1000 } }),
+      ),
+      http.get('/api/agent/sessions/:id/messages', () =>
+        HttpResponse.json({
+          session: { ...session, running: false },
+          messages: [message({ id: 1, role: 'user', content: '你好' })],
+          activeRun: null,
+        }),
+      ),
+    )
+    renderAgent('/agent/1')
+    const trigger = await screen.findByRole('button', { name: /查看上下文占用/ })
+    fireEvent.click(trigger)
+    const panel = await screen.findByRole('dialog', { name: '上下文占用详情' })
+    expect(panel.textContent).toContain('距离压缩阈值还有')
+    expect(panel.textContent).toContain('900 字符')
+    expect(panel.textContent).toContain('仅统计历史对话')
   })
 
   it('更新提议结果：本地汇总四类结果，失败保留原因', async () => {

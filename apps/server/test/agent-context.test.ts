@@ -136,6 +136,25 @@ describe('上下文预算与历史转换', () => {
     expect(JSON.stringify(tight.messages)).toContain('新回答')
   })
 
+  it('达到预算的 90% 就开始省略最旧轮次（预留 10% 余量）', () => {
+    const between = [
+      msg({ id: 1, role: 'user', content: '旧'.repeat(850) }),
+      msg({ id: 2, role: 'user', content: '新问题' }),
+    ]
+    const compressed = buildModelMessages({ history: between, systemPrompt: 'SYS', charBudget: 1000 })
+    expect(compressed.omitted).toBe(1)
+    expect(JSON.stringify(compressed.messages)).not.toContain('旧'.repeat(850))
+    expect(JSON.stringify(compressed.messages)).toContain('新问题')
+
+    const under = [
+      msg({ id: 1, role: 'user', content: '旧'.repeat(800) }),
+      msg({ id: 2, role: 'user', content: '新问题' }),
+    ]
+    const kept = buildModelMessages({ history: under, systemPrompt: 'SYS', charBudget: 1000 })
+    expect(kept.omitted).toBe(0)
+    expect(JSON.stringify(kept.messages)).toContain('旧'.repeat(800))
+  })
+
   it('完整的 tool_calls + tool 结果成对发给模型；残缺的只保留正文；孤立 tool 跳过', () => {
     const history: AgentMessage[] = [
       msg({ id: 1, role: 'user', content: '看看' }),

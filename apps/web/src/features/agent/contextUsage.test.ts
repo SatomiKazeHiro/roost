@@ -41,6 +41,23 @@ describe('Agent 上下文占用估算', () => {
     expect(usage.omittedMessages).toBe(0)
   })
 
+  it('达到预算的 90% 就开始压缩，不需要等到 100%', () => {
+    const usage = estimateAgentContextUsage(
+      [
+        msg({ id: 1, role: 'user', content: '旧'.repeat(850) }),
+        msg({ id: 2, role: 'user', content: '新问题' }),
+      ],
+      1000,
+    )
+    expect(usage.compressThresholdChars).toBe(900)
+    expect(usage.totalChars).toBeGreaterThan(900)
+    expect(usage.totalChars).toBeLessThan(1000)
+    expect(usage.percent).toBeLessThan(100)
+    expect(usage.overflow).toBe(true)
+    expect(usage.omittedMessages).toBe(1)
+    expect(usage.usedChars).toBeLessThan(usage.totalChars)
+  })
+
   it('超过预算时标记 overflow，按最新轮次装入并统计省略条数', () => {
     const usage = estimateAgentContextUsage(
       [
@@ -56,7 +73,7 @@ describe('Agent 上下文占用估算', () => {
     expect(usage.omittedMessages).toBe(2)
     expect(usage.usedChars).toBeLessThan(usage.totalChars)
     const tooltip = describeAgentContextUsage(usage)
-    expect(tooltip).toContain('超过上限')
+    expect(tooltip).toContain('超过 90% 压缩阈值')
     expect(tooltip).toContain('省略最早的 2 条消息')
   })
 

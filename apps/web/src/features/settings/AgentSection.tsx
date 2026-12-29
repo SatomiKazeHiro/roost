@@ -223,7 +223,7 @@ export function AgentSection() {
 
       <SettingRow
         name="上下文预算"
-        desc="发给模型的历史消息字符上限；超出时丢弃最旧整轮并在系统提示注明省略"
+        desc="发给模型的历史消息字符预算；达到 90% 时开始丢弃最旧整轮并在系统提示注明省略"
         note={`默认 ${AGENT_CONTEXT_CHAR_BUDGET} 字符；32K 模型建议 ≤80000，128K 模型建议 ≤160000–200000，最大 ${AGENT_CONTEXT_CHAR_BUDGET_MAX}`}
       >
         <Input

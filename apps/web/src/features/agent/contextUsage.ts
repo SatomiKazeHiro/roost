@@ -1,4 +1,8 @@
-import type { AgentMessage } from '@roost/core'
+import {
+  AGENT_CONTEXT_COMPRESS_PERCENT,
+  agentContextCompressLimit,
+  type AgentMessage,
+} from '@roost/core'
 
 /**
  * 当前会话历史上下文的占用估算（与服务端 buildModelMessages 的分组/预算算法保持一致）：
@@ -13,9 +17,11 @@ export interface AgentContextUsage {
   usedChars: number
   /** 当前配置的字符预算 */
   budgetChars: number
+  /** 开始省略最早对话的字符阈值（预算的 90%） */
+  compressThresholdChars: number
   /** 用于圆环的占比（按 totalChars / budget，封顶 100） */
   percent: number
-  /** 是否已超过预算，会在下一轮省略最早对话 */
+  /** 是否已达到/超过压缩阈值（预算的 90%），会在下一轮省略最早对话 */
   overflow: boolean
   /** 超出预算时将被省略的消息条数 */
   omittedMessages: number
@@ -81,6 +87,7 @@ export function estimateAgentContextUsage(
   budgetChars: number,
 ): AgentContextUsage {
   const budget = Math.max(1, Math.round(budgetChars))
+  const compressLimit = agentContextCompressLimit(budget)
   const groups: AgentMessage[][] = []
   for (const message of messages) {
     const current = groups[groups.length - 1]
@@ -95,7 +102,7 @@ export function estimateAgentContextUsage(
   let omittedMessages = 0
   for (let i = sizes.length - 1; i >= 0; i -= 1) {
     const size = sizes[i]!
-    if (selected > 0 && usedChars + size > budget) {
+    if (selected > 0 && usedChars + size > compressLimit) {
       for (let j = i; j >= 0; j -= 1) omittedMessages += groups[j]!.length
       break
     }
@@ -107,8 +114,9 @@ export function estimateAgentContextUsage(
     totalChars,
     usedChars,
     budgetChars: budget,
+    compressThresholdChars: compressLimit,
     percent: Math.min(100, Math.round((totalChars / budget) * 100)),
-    overflow: totalChars > budget,
+    overflow: totalChars > compressLimit,
     omittedMessages,
   }
 }
@@ -127,7 +135,11 @@ export function describeAgentContextUsage(usage: AgentContextUsage): string {
         total +
         ' / ' +
         budget +
-        ' 字符（超过上限）；下一轮会省略最早的 ' +
+        ' 字符（' +
+        usage.percent +
+        '%，超过 ' +
+        AGENT_CONTEXT_COMPRESS_PERCENT +
+        '% 压缩阈值）；下一轮会省略最早的 ' +
         usage.omittedMessages +
         ' 条消息，实际装入约 ' +
         formatChars(usage.usedChars) +
@@ -139,12 +151,26 @@ export function describeAgentContextUsage(usage: AgentContextUsage): string {
       total +
       ' / ' +
       budget +
-      ' 字符（超过上限）；最新一轮已超过预算，实际装入约 ' +
+      ' 字符（' +
+      usage.percent +
+      '%，超过 ' +
+      AGENT_CONTEXT_COMPRESS_PERCENT +
+      '% 压缩阈值）；最新一轮已超过阈值，实际装入约 ' +
       formatChars(usage.usedChars) +
       ' 字符。'
     )
   }
   return (
-    '历史上下文约 ' + total + ' / ' + budget + ' 字符（' + usage.percent + '%）；达到 100% 后会省略最早对话。'
+    '历史上下文约 ' +
+    total +
+    ' / ' +
+    budget +
+    ' 字符（' +
+    usage.percent +
+    '%）；达到 ' +
+    AGENT_CONTEXT_COMPRESS_PERCENT +
+    '%（约 ' +
+    formatChars(usage.compressThresholdChars) +
+    ' 字符）后会在下一轮省略最早对话。'
   )
 }

@@ -1428,6 +1428,8 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
   color: var(--color-ink-3);
 }
 .agent-composer {
+  position: relative;
+  z-index: 2;
   padding: 0.65rem 1.25rem 0.75rem;
   background: var(--color-panel);
 }
@@ -1455,15 +1457,35 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
   border: 0;
   outline: none;
 }
-.agent-context-meta {
+.agent-context-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.agent-context-trigger {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+  height: 1.75rem;
+  padding: 0 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-ink-3);
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--color-ink-3);
   white-space: nowrap;
-  cursor: default;
+  cursor: pointer;
+}
+.agent-context-trigger:hover,
+.agent-context-trigger[aria-expanded='true'] {
+  border-color: var(--color-line);
+  background: var(--color-panel);
+  color: var(--color-ink-2);
+}
+.agent-context-trigger:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
 }
 .agent-context-percent {
   line-height: 1;
@@ -1474,7 +1496,153 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
   align-items: center;
   justify-content: center;
   line-height: 0;
-  cursor: default;
+}
+.agent-context-panel {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.45rem);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: 19rem;
+  max-width: min(19rem, calc(100vw - 2rem));
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--color-line);
+  border-radius: 5px;
+  background: var(--color-panel);
+  box-shadow: 0 8px 24px rgb(15 23 42 / 0.08);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-ink-2);
+  white-space: normal;
+}
+.agent-context-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.agent-context-panel-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.agent-context-panel-percent {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-accent-ink);
+}
+.agent-context-panel-percent-warn {
+  color: var(--color-signal-ahead);
+}
+.agent-context-panel-percent-danger {
+  color: var(--color-signal-bad);
+}
+.agent-context-bar {
+  position: relative;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--color-rail);
+  overflow: visible;
+}
+.agent-context-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--color-line);
+  border-radius: 3px;
+}
+.agent-context-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--color-accent);
+  transition: width 0.2s ease;
+}
+.agent-context-bar-fill-warn {
+  background: var(--color-signal-ahead);
+}
+.agent-context-bar-fill-danger {
+  background: var(--color-signal-bad);
+}
+.agent-context-bar-mark {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 1px;
+  background: var(--color-signal-ahead);
+  opacity: 0.8;
+}
+.agent-context-bar-mark-danger {
+  background: var(--color-signal-bad);
+}
+.agent-context-panel-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 10.5px;
+  color: var(--color-ink-3);
+}
+.agent-context-panel-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.agent-context-legend-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+.agent-context-legend-dot-warn {
+  background: var(--color-signal-ahead);
+}
+.agent-context-legend-dot-danger {
+  background: var(--color-signal-bad);
+}
+.agent-context-panel-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-top: 0.1rem;
+}
+.agent-context-panel-stat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 11.5px;
+}
+.agent-context-panel-stat > span:first-child {
+  flex-shrink: 0;
+  color: var(--color-ink-3);
+}
+.agent-context-panel-stat > span:last-child {
+  font-size: 11px;
+  color: var(--color-ink-2);
+}
+.agent-context-panel-state {
+  margin: 0;
+  padding: 0.4rem 0.5rem;
+  border-left: 2px solid var(--color-line);
+  background: var(--color-rail);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--color-ink-2);
+}
+.agent-context-panel-state-overflow {
+  border-left-color: var(--color-signal-bad);
+  color: var(--color-signal-bad);
+}
+.agent-context-panel-foot {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--color-ink-3);
 }
 .agent-context-ring-track {
   stroke: var(--color-line);
