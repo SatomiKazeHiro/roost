@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Roost 设置 · 左侧栏目静态方案</title>
+<style>
+  :root {
+    --font-sans: 'Inter', 'IBM Plex Sans', ui-sans-serif, system-ui, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+    --bg: #ffffff;
+    --rail: #f8fafd;
+    --sunken: #f2f2f4;
+    --line: #e5e5e8;
+    --line-soft: #f0f0f2;
+    --ink: #0d0d0f;
+    --ink-2: #5c5c66;
+    --ink-3: #6b6b76;
+    --hint: #93939d;
+    --accent: #2563eb;
+    --accent-ink: #1d4ed8;
+    --accent-wash: #eff4ff;
+    --ok: #116b32;
+    --ok-bg: #dcf5e4;
+    --amber: #8a6100;
+    --amber-bg: #fdf3d3;
+    --bad: #c62a2f;
+    --bad-bg: #fdeceb;
+    --flat: #5c5c66;
+    --flat-bg: #f2f2f4;
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: light; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    padding: 24px;
+    background: #eef0f3;
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select { font: inherit; }
+  .i { width: 16px; height: 16px; display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  .mono { font-family: var(--font-mono); }
+
+  .app-frame {
+    position: relative;
+    width: 1200px;
+    height: 780px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-rows: 36px minmax(0, 1fr);
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+  }
+  .titlebar { display: flex; align-items: center; gap: 8px; padding: 0 0 0 12px; border-bottom: 1px solid var(--line); background: #fff; }
+  .brand-mark { width: 16px; height: 16px; display: block; }
+  .titlebar-brand { font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; letter-spacing: -0.02em; }
+  .titlebar-sub { font-size: 11.5px; color: var(--ink-3); }
+  .win-controls { margin-left: auto; display: flex; align-self: stretch; }
+  .win-btn { width: 40px; display: grid; place-items: center; color: var(--ink-2); }
+  .win-btn .i { width: 13px; height: 13px; }
+
+  .app-body { display: grid; grid-template-columns: 48px minmax(0, 1fr); min-height: 0; }
+  .sider { display: flex; flex-direction: column; align-items: center; padding: 8px 0; gap: 4px; border-right: 1px solid var(--line); background: #fff; }
+  .sider-btn { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 4px; background: transparent; color: var(--ink-2); }
+  .sider-btn.is-active { background: var(--accent-wash); color: var(--accent-ink); }
+  .sider-bottom { margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
+  .sider-bottom .sider-btn.is-active { background: var(--accent-wash); color: var(--accent-ink); }
+
+  .workspace { min-width: 0; min-height: 0; overflow: hidden; background: #fff; }
+  .list-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+  .list-head h1 { margin: 0; font-size: 13.5px; font-weight: 600; }
+  .list-sub { font-size: 11px; color: var(--ink-3); }
+  .ghost-btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 3px; background: #fff; color: var(--ink-2); font-size: 11.5px; }
+  .ghost-btn .i { width: 13px; height: 13px; }
+  .list-table { padding: 0 18px; }
+  .list-row { display: grid; grid-template-columns: minmax(0, 1fr) 92px 70px; align-items: center; gap: 12px; height: 48px; border-bottom: 1px solid var(--line-soft); font-size: 12px; color: var(--ink-2); }
+  .list-row .repo { min-width: 0; }
+  .list-row .repo b { display: block; font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--ink); }
+  .list-row .repo span { font-size: 11px; color: var(--ink-3); }
+  .delta { justify-self: start; display: inline-flex; align-items: center; height: 19px; padding: 0 6px; border-radius: 3px; background: var(--ok-bg); color: var(--ok); font-size: 11px; font-weight: 500; white-space: nowrap; }
+  .delta.flat { background: var(--flat-bg); color: var(--flat); font-weight: 400; }
+
+  /* 设置弹窗遮罩：light 档，从标题栏下方开始 */
+  .scrim {
+    position: absolute;
+    inset: 36px 0 0 0;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 40px 20px 0;
+    background: rgba(19, 24, 29, 0.25);
+  }
+  .dialog {
+    width: 920px;
+    max-width: 100%;
+    max-height: 650px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--bg);
+    box-shadow: 0 8px 32px rgba(19, 24, 29, 0.14);
+  }
+  .dialog-head { flex-shrink: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 15px 20px 14px; border-bottom: 1px solid var(--line-soft); }
+  .dialog-head h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); }
+  .dialog-desc { margin: 2px 0 0; font-size: 12px; color: var(--ink-3); }
+  .dialog-close { width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 3px; background: transparent; color: var(--ink-3); font-family: var(--font-mono); font-size: 16px; line-height: 1; cursor: pointer; }
+  .dialog-close:hover { background: var(--accent-wash); color: var(--ink); }
+
+  .dialog-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 176px minmax(0, 1fr); }
+
+  .settings-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 12px 8px;
+    border-right: 1px solid var(--line);
+    background: var(--rail);
+  }
+  .nav-label { padding: 2px 10px 7px; font-size: 11px; color: var(--ink-3); }
+  .nav-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: 32px;
+    padding: 0 10px 0 12px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--ink-2);
+    font-size: 12.5px;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .nav-item:hover { background: rgba(255, 255, 255, 0.72); color: var(--ink); }
+  .nav-item[aria-selected="true"] { background: var(--accent-wash); border-color: #dbe6ff; color: var(--accent-ink); font-weight: 500; }
+  .nav-item[aria-selected="true"]::before { content: ''; position: absolute; left: -1px; top: 6px; bottom: 6px; width: 2px; border-radius: 2px; background: var(--accent); }
+  .nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .nav-foot { margin-top: auto; padding: 10px 10px 2px; border-top: 1px solid var(--line-soft); font-size: 11px; line-height: 1.55; color: var(--ink-3); }
+  .nav-foot .dot { display: inline-block; width: 5px; height: 5px; margin-right: 5px; border-radius: 50%; background: var(--ok); vertical-align: 1px; }
+
+  .settings-pane { min-width: 0; min-height: 0; overflow-y: auto; padding: 18px 22px 24px; background: #fff; scrollbar-width: thin; scrollbar-color: #d4d4dc transparent; }
+  .tab-panel[hidden] { display: none; }
+  .group-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); }
+  .group-note { margin: 4px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--ink-2); }
+  .card { margin-top: 10px; overflow: hidden; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+
+  .row { display: flex; align-items: center; gap: 24px; padding: 10px 16px; border-bottom: 1px solid var(--line-soft); }
+  .row:last-child { border-bottom: 0; }
+  .row-copy { min-width: 0; flex: 1; }
+  .row-name { margin: 0; font-size: 13.5px; font-weight: 500; color: var(--ink); line-height: 1.45; }
+  .row-desc { margin: 2px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--ink-2); }
+  .row-desc .muted { color: var(--ink-3); }
+  .row-zone { flex-shrink: 0; width: 288px; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+  .row-zone.start { justify-content: flex-start; }
+
+  .input {
+    width: 100%;
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    background: #fff;
+    color: var(--ink);
+    font-size: 12.5px;
+    outline: none;
+  }
+  .input::placeholder { color: var(--hint); }
+  .input:focus { border-color: #9bb8f5; box-shadow: 0 0 0 2px var(--accent-wash); }
+  .input.num { width: 132px; font-family: var(--font-mono); font-size: 12px; }
+  .input.model { width: 208px; }
+  .unit { font-size: 12px; color: var(--ink-3); }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 3px; background: #fff; color: var(--ink-2); font-size: 12.5px; white-space: nowrap; cursor: pointer; }
+  .btn:hover { border-color: var(--ink-3); color: var(--ink); }
+  .btn .i { width: 13px; height: 13px; }
+  .btn.primary { border-color: var(--accent); background: var(--accent); color: #fff; font-weight: 500; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--accent-ink); padding: 0 5px; }
+  .btn-sm { height: 24px; padding: 0 8px; font-size: 11.5px; }
+
+  .switch { position: relative; width: 34px; height: 19px; flex-shrink: 0; border: 0; border-radius: 999px; background: #d6d6dd; cursor: pointer; }
+  .switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(19, 24, 29, 0.2); }
+  .switch[aria-checked="true"] { background: var(--accent); }
+  .switch[aria-checked="true"]::after { left: 17px; }
+  .switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .chip { display: inline-flex; align-items: center; gap: 4px; height: 21px; padding: 0 7px; border: 1px solid var(--line); border-radius: 3px; background: var(--rail); color: var(--ink-2); font-size: 11px; white-space: nowrap; }
+  .chip.ok { border-color: #c4e9d0; background: var(--ok-bg); color: var(--ok); }
+  .chip.warn { border-color: #eedda2; background: var(--amber-bg); color: var(--amber); }
+  .chip .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+  .chip.mono { font-family: var(--font-mono); font-size: 10.5px; }
+
+  .block { padding: 11px 16px; border-bottom: 1px solid var(--line-soft); }
+  .block:last-child { border-bottom: 0; }
+  .block-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+  .block-title { margin: 0; font-size: 13px; font-weight: 500; color: var(--ink); }
+  .block-hint { font-size: 11.5px; color: var(--ink-3); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .tag-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 7px; border: 1px solid var(--line); border-radius: 3px; background: #fff; color: var(--ink); font-size: 12px; }
+  .tag-chip .dot { width: 6px; height: 6px; border-radius: 50%; }
+  .tag-chip .x { color: var(--ink-3); font-family: var(--font-mono); font-size: 11px; }
+  .inline-add { display: flex; align-items: center; gap: 6px; margin-top: 9px; }
+  .inline-add .input { width: 190px; height: 27px; font-size: 12px; }
+
+  .backup-list { margin-top: 8px; border: 1px solid var(--line-soft); border-radius: 3px; overflow: hidden; }
+  .backup-item { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-bottom: 1px solid var(--line-soft); font-size: 12px; color: var(--ink-2); }
+  .backup-item:last-child { border-bottom: 0; }
+  .backup-item .name { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 11.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .backup-item .meta { color: var(--ink-3); font-family: var(--font-mono); font-size: 10.5px; }
+  .kbd-hint { margin-top: 14px; display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink-3); }
+  .kbd { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border: 1px solid var(--line); border-radius: 3px; background: var(--rail); font-family: var(--font-mono); font-size: 10px; color: var(--ink-2); }
+</style>
+</head>
+<body>
+<div class="app-frame">
+  <header class="titlebar">
+    <svg class="brand-mark" viewBox="0 0 256 256" aria-hidden="true"><path fill="#2563EB" d="M63 46H143C182 46 204 68 204 105C204 130 189 149 165 157L211 210H161L121 163H104V210H63Z"/><path fill="#ffffff" d="M104 83H143C160 83 172 95 172 111C179 106 186 103 192 104C197 105 198 109 194 112C185 115 178 122 169 129C160 137 149 141 137 141C123 141 112 135 102 127C95 121 88 116 82 114C77 112 78 107 82 105C86 103 92 107 98 111L104 116Z"/><circle cx="136" cy="111" r="13" fill="#2563EB"/></svg>
+    <span class="titlebar-brand">Roost</span>
+    <span class="titlebar-sub">栖栈 · 本地仓库清单</span>
+    <div class="win-controls" aria-hidden="true">
+      <span class="win-btn"><svg class="i" viewBox="0 0 16 16"><path d="M2.5 8h11"/></svg></span>
+      <span class="win-btn"><svg class="i" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="0.8"/></svg></span>
+      <span class="win-btn"><svg class="i" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg></span>
+    </div>
+  </header>
+
+  <div class="app-body">
+    <nav class="sider" aria-label="主导航（背景示意）">
+      <span class="sider-btn is-active" title="清单"><svg class="i" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg></span>
+      <span class="sider-btn" title="更新"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></span>
+      <span class="sider-btn" title="Agent"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4M9 14h.01M15 14h.01"/></svg></span>
+      <span class="sider-btn" title="命令日志"><svg class="i" viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></svg></span>
+      <div class="sider-bottom">
+        <span class="sider-btn is-active" title="设置"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.56 1.7 1.7 0 0 0-1.88.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1 1.7 1.7 0 0 0-.34-1.88l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.15.36.44.65.8.8H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.2z"/></svg></span>
+      </div>
+    </nav>
+
+    <main class="workspace" aria-label="清单页背景示意">
+      <div class="list-head">
+        <div>
+          <h1>清单</h1>
+          <div class="list-sub">12 个仓库 · 3 个可更新</div>
+        </div>
+        <span class="ghost-btn"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>检查更新</span>
+      </div>
+      <div class="list-table">
+        <div class="list-row"><div class="repo"><b>roost</b><span>本地仓库清单 · Tauri</span></div><span class="delta">+12 · −3</span><span class="chip">自用</span></div>
+        <div class="list-row"><div class="repo"><b>agent-skills</b><span>Prompt 与 Skill 集合</span></div><span class="delta flat">已是最新</span><span class="chip">工具</span></div>
+        <div class="list-row"><div class="repo"><b>dotfiles</b><span>个人配置</span></div><span class="delta">+2 · −0</span><span class="chip">自用</span></div>
+        <div class="list-row"><div class="repo"><b>markdown-notes</b><span>笔记与草稿</span></div><span class="delta flat">已是最新</span><span class="chip">学习</span></div>
+        <div class="list-row"><div class="repo"><b>tiny-tools</b><span>零散脚本</span></div><span class="delta">+1 · −1</span><span class="chip">工具</span></div>
+        <div class="list-row"><div class="repo"><b>design-tokens</b><span>配色与字号实验</span></div><span class="delta flat">已是最新</span><span class="chip">前端</span></div>
+      </div>
+    </main>
+  </div>
+
+  <div class="scrim">
+    <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <header class="dialog-head">
+        <div>
+          <h2 id="settings-title">设置</h2>
+          <p class="dialog-desc">存在本机数据库里，不进任何会被提交的文件。改动立刻生效，不用重启服务。</p>
+        </div>
+        <button class="dialog-close" type="button" aria-label="关闭">×</button>
+      </header>
+
+      <div class="dialog-body">
+        <div class="settings-nav" role="tablist" aria-label="设置栏目" aria-orientation="vertical">
+          <div class="nav-label">设置栏目</div>
+          <button class="nav-item" type="button" role="tab" id="tab-list" aria-selected="false" aria-controls="panel-list" data-tab="list">清单</button>
+          <button class="nav-item" type="button" role="tab" id="tab-git" aria-selected="false" aria-controls="panel-git" data-tab="git">联网检查与更新</button>
+          <button class="nav-item" type="button" role="tab" id="tab-agent" aria-selected="true" aria-controls="panel-agent" data-tab="agent">Agent 对话</button>
+          <button class="nav-item" type="button" role="tab" id="tab-data" aria-selected="false" aria-controls="panel-data" data-tab="data">数据</button>
+          <div class="nav-foot"><span class="dot"></span>设置改动实时保存<br />关掉弹窗不会丢</div>
+        </div>
+
+        <div class="settings-pane" id="settings-pane">
+          <!-- 清单 -->
+          <section class="tab-panel" id="panel-list" role="tabpanel" aria-labelledby="tab-list" data-panel="list" hidden>
+            <h3 class="group-title">清单</h3>
+            <p class="group-note">只写本机的清单，不联网、不读仓库内容。「扫描目录」在它自己的弹窗里——工具条上那一枚按钮直接开它。</p>
+            <div class="card">
+              <div class="block">
+                <div class="block-head"><p class="block-title">分类</p><span class="block-hint">4 个分类</span></div>
+                <div class="chips">
+                  <span class="tag-chip">前端 <span class="x">×</span></span>
+                  <span class="tag-chip">工具 <span class="x">×</span></span>
+                  <span class="tag-chip">自用 <span class="x">×</span></span>
+                  <span class="tag-chip">学习 <span class="x">×</span></span>
+                </div>
+                <div class="inline-add"><input class="input" placeholder="新分类名称" /><button class="btn btn-sm" type="button">添加分类</button></div>
+              </div>
+              <div class="block">
+                <div class="block-head"><p class="block-title">标签</p><span class="block-hint">6 个标签</span></div>
+                <div class="chips">
+                  <span class="tag-chip"><span class="dot" style="background:#2563eb"></span>TypeScript <span class="x">×</span></span>
+                  <span class="tag-chip"><span class="dot" style="background:#d97706"></span>Rust <span class="x">×</span></span>
+                  <span class="tag-chip"><span class="dot" style="background:#16a34a"></span>开源 <span class="x">×</span></span>
+                  <span class="tag-chip"><span class="dot" style="background:#9333ea"></span>桌面端 <span class="x">×</span></span>
+                </div>
+                <div class="inline-add"><input class="input" placeholder="新标签的名称" /><input class="input" style="width:120px" placeholder="颜色，可留空" /><button class="btn btn-sm" type="button">添加标签</button></div>
+              </div>
+              <div class="row">
+                <div class="row-copy"><p class="row-name">确认阈值</p><p class="row-desc">一次加入清单超过这么多个，先问一句再动手 <span class="muted">（1–200）</span></p></div>
+                <div class="row-zone"><input class="input num" value="20" aria-label="确认阈值" /></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 联网检查与更新 -->
+          <section class="tab-panel" id="panel-git" role="tabpanel" aria-labelledby="tab-git" data-panel="git" hidden>
+            <h3 class="group-title">联网检查与更新</h3>
+            <p class="group-note">这一组会让仓库联网。只 fetch 远程引用，绝不碰工作区——更新永远由你勾选后触发，并且只做 fast-forward。</p>
+            <div class="card">
+              <div class="row">
+                <div class="row-copy"><p class="row-name">README 图片</p><p class="row-desc">查看 README 时，经本机代理加载里面的图片</p></div>
+                <div class="row-zone"><button class="switch" role="switch" aria-checked="true" aria-label="README 图片"></button></div>
+              </div>
+              <div class="row">
+                <div class="row-copy"><p class="row-name">额外图片主机</p><p class="row-desc">白名单之外还想放行哪些</p></div>
+                <div class="row-zone"><span class="chip">已添加 2 个域名</span><button class="btn" type="button">编辑白名单</button></div>
+              </div>
+              <div class="row">
+                <div class="row-copy"><p class="row-name">git 超时</p><p class="row-desc">一条 git 命令超过这么久就放弃</p></div>
+                <div class="row-zone"><input class="input num" value="30" aria-label="git 超时" /><span class="unit">秒</span></div>
+              </div>
+              <div class="row">
+                <div class="row-copy"><p class="row-name">并发上限</p><p class="row-desc">同时跑几个仓库 <span class="muted">（1–16，越高越容易撞上远程限流）</span></p></div>
+                <div class="row-zone"><input class="input num" value="4" aria-label="并发上限" /></div>
+              </div>
+              <div class="row">
+                <div class="row-copy"><p class="row-name">自动 fetch</p><p class="row-desc">服务启动 30 秒后跑一轮，之后每 30 分钟一轮</p></div>
+                <div class="row-zone"><button class="switch" role="switch" aria-checked="true" aria-label="自动 fetch"></button></div>
+              </div>
+              <div class="row">
+                <div class="row-copy"><p class="row-name">上一轮</p><p class="row-desc">这轮自动 fetch 跑了哪些仓库</p></div>
+                <div class="row-zone"><span class="chip"><span class="dot" style="background:var(--ok)"></span>6 成功</span><span class="chip">0 失败</span><span class="chip">2 跳过</span></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Agent 对话（默认展示） -->
+          <section class="tab-panel" id="panel-agent" role="tabpanel" aria-labelledby="tab-agent" data-panel="agent">
+            <h3 class="group-title">Agent 对话</h3>
+            <p class="group-note">只有你在 Agent 里发送消息时才会调用下面配置的模型 API；不做后台自动巡检。仓库信息只通过工具按需发送，scanDirs 等设置永不发送。</p>
+            <div class="card">
+              <div class="row">
+                <div class="row-copy"><p class="row-name">Base URL</p><p class="row-desc">OpenAI 兼容接口地址（会拼接 /chat/completions）</p></div>
+                <div class="row-zone"><input class="input" value="https://your-provider.example/v1" aria-label="Base URL" /></div>
+              </div>
+              <div class="row">
+                <div class="row-copy"><p class="row-name">API Key</p><p class="row-desc">只保存在本机；GET 不回显明文，留空不修改</p></div>
+                <div class="row-zone"><input class="input" type="password" value="sk-roost-demo" placeholder="已配置，留空不修改" aria-label="API Key" /><button class="btn btn-sm" type="button">清除</button></div>
+              </div>
+              <div class="row">
+                <div class="row-copy"><p class="row-name">模型名</p><p class="row-desc">填写支持 tool calling 的模型 <span class="muted">（如 gpt-4o-mini）</span></p></div>
+                <div class="row-zone"><input class="input model" value="gpt-4o-mini" aria-label="模型名" /></div>
+              </div>
+              <div class="row">
+                <div class="row-copy"><p class="row-name">上下文预算</p><p class="row-desc">发给模型的历史消息字符预算；达到 90% 时开始丢弃最旧整轮并在系统提示注明省略</p></div>
+                <div class="row-zone"><input class="input num" value="200000" aria-label="上下文预算（字符）" /></div>
+              </div>
+              <div class="row">
+                <div class="row-copy"><p class="row-name">发送本机路径</p><p class="row-desc">关闭后工具结果只发 id / 名称 / 分类 / 标签 / 状态 / 记录与 remote 的 host 部分</p></div>
+                <div class="row-zone"><button class="switch" role="switch" aria-checked="true" aria-label="发送本机路径"></button></div>
+              </div>
+              <div class="row">
+                <div class="row-copy"><p class="row-name">测试连接</p><p class="row-desc">发一次最小请求，只回报连通 / 鉴权 / 模型名等结果；不重试</p></div>
+                <div class="row-zone"><span class="chip">尚未测试</span><button class="btn" type="button">测试连接</button></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 数据 -->
+          <section class="tab-panel" id="panel-data" role="tabpanel" aria-labelledby="tab-data" data-panel="data" hidden>
+            <h3 class="group-title">数据</h3>
+            <p class="group-note">只读写本机数据库与数据目录下的 exports/、backups/，不联网、不动任何仓库；导出不含派生状态，导入不覆盖已有项目。</p>
+            <div class="card">
+              <div class="row">
+                <div class="row-copy"><p class="row-name">导出</p><p class="row-desc">把记录、标签与分类写成一份文件</p></div>
+                <div class="row-zone"><button class="btn" type="button">导出 JSON</button></div>
+              </div>
+              <div class="row">
+                <div class="row-copy"><p class="row-name">导入</p><p class="row-desc">从导出 JSON 恢复记录、标签与分类</p></div>
+                <div class="row-zone"><button class="btn" type="button">选择文件…</button></div>
+              </div>
+              <div class="block">
+                <div class="block-head"><p class="block-title">数据库备份</p><div style="display:flex;gap:6px"><button class="btn btn-sm" type="button">打开目录</button><button class="btn btn-sm primary" type="button">立即备份</button></div></div>
+                <div class="block-hint">整库快照，自动保留最近 7 份；恢复会替换当前数据库。</div>
+                <div class="backup-list">
+                  <div class="backup-item"><span class="name">roost-2026-12-29-2058.db</span><span class="meta">1.2 MB · 刚刚</span></div>
+                  <div class="backup-item"><span class="name">roost-2026-12-28-0930.db</span><span class="meta">1.1 MB · 昨天</span></div>
+                  <div class="backup-item"><span class="name">roost-2026-12-27-2214.db</span><span class="meta">1.1 MB · 2 天前</span></div>
+                </div>
+              </div>
+              <div class="row">
+                <div class="row-copy"><p class="row-name">回收站</p><p class="row-desc">移出清单的项目先放在这里，可以恢复或彻底删除</p></div>
+                <div class="row-zone"><span class="chip">3 个项目</span><button class="btn" type="button">打开回收站</button></div>
+              </div>
+              <div class="row">
+                <div class="row-copy"><p class="row-name">数据库结构</p><p class="row-desc">表结构与迁移的指纹；排查版本 / 迁移不一致时看</p></div>
+                <div class="row-zone"><span class="chip mono">9f2a…c41e</span><span class="chip ok"><span class="dot"></span>一致</span></div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+  const tabs = Array.from(document.querySelectorAll('.nav-item'));
+  const panels = Array.from(document.querySelectorAll('.tab-panel'));
+  const pane = document.getElementById('settings-pane');
+  function activate(name) {
+    tabs.forEach((tab) => tab.setAttribute('aria-selected', String(tab.dataset.tab === name)));
+    panels.forEach((panel) => { panel.hidden = panel.dataset.panel !== name; });
+    pane.scrollTop = 0;
+  }
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => activate(tab.dataset.tab));
+    tab.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      const next = tabs[(index + (e.key === 'ArrowDown' ? 1 : tabs.length - 1)) % tabs.length];
+      next.focus();
+      activate(next.dataset.tab);
+    });
+  });
+</script>
+</body>
+</html>

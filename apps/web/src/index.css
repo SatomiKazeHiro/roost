@@ -506,6 +506,127 @@
   margin-inline: auto;
 }
 
+/* 设置弹窗：左侧栏目 + 右侧内容。右侧只显示当前栏目并独立滚动。 */
+.settings-layout {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+}
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 8px;
+  border-right: 1px solid var(--color-line);
+  background: var(--color-rail);
+}
+.settings-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px 0 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-ink-2);
+  font-size: 12.5px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.settings-nav-item:hover {
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--color-ink);
+}
+.settings-nav-item[aria-selected='true'] {
+  background: var(--color-accent-wash);
+  border-color: #dbe6ff;
+  color: var(--color-accent-ink);
+  font-weight: 500;
+}
+.settings-nav-item[aria-selected='true']::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--color-accent);
+}
+.settings-nav-item:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+.settings-nav-foot {
+  margin-top: auto;
+  padding: 10px 10px 2px;
+  border-top: 1px solid var(--color-line-soft);
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--color-ink-3);
+}
+.settings-nav-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--color-ok);
+  vertical-align: 1px;
+}
+.settings-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 22px 24px;
+  background: var(--color-bg);
+  scrollbar-width: thin;
+  scrollbar-color: #d4d4dc transparent;
+}
+.settings-pane [role='tabpanel'][hidden] {
+  display: none;
+}
+.settings-pane [role='tabpanel'] > section:last-child {
+  margin-bottom: 0;
+}
+@media (max-width: 860px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .settings-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--color-line);
+  }
+  .settings-nav-foot {
+    display: none;
+  }
+  .settings-nav-item {
+    width: auto;
+    white-space: nowrap;
+  }
+  .settings-nav-item[aria-selected='true']::before {
+    left: 6px;
+    right: 6px;
+    top: auto;
+    bottom: -1px;
+    width: auto;
+    height: 2px;
+  }
+}
+
 /*
   下面这些**故意不放进 `@layer`**。
 

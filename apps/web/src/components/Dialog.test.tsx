@@ -313,4 +313,22 @@ describe('Dialog · 底部按钮条', () => {
     )
     expect(container.querySelector('footer')).toBeNull()
   })
+
+  it('xwide 加宽弹窗；bodyClassName 可以完全替换内容区的默认布局', () => {
+    const { container } = render(
+      <Dialog
+        title="设置"
+        size="xwide"
+        bodyClassName="flex overflow-hidden p-0"
+        onClose={() => {}}
+      >
+        <p>正文</p>
+      </Dialog>,
+    )
+    expect(screen.getByRole('dialog').className).toContain('max-w-[57.5rem]')
+    const body = container.querySelector('[data-dialog-body]') as HTMLElement
+    expect(body.className).toContain('overflow-hidden')
+    expect(body.className).toContain('p-0')
+    expect(body.className).not.toContain('px-5')
+  })
 })

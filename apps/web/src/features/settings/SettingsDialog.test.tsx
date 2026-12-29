@@ -69,19 +69,23 @@ beforeEach(() => {
   )
 })
 
-function renderDialog(client = makeClient()) {
-  return render(
+type SettingsTabLabel = '清单' | '联网检查与更新' | 'Agent 对话' | '数据'
+
+function renderDialog(client = makeClient(), tab?: SettingsTabLabel) {
+  const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <SettingsDialog />
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  if (tab) fireEvent.click(screen.getByRole('tab', { name: tab }))
+  return view
 }
 
 describe('README 图片开关', () => {
   it('勾一下就 PATCH readmeImages，不勾不发请求', async () => {
-    renderDialog()
+    renderDialog(undefined, '联网检查与更新')
     const toggle = (await screen.findByLabelText('加载图片')) as HTMLInputElement
     expect(toggle.checked).toBe(false)
 
@@ -93,7 +97,7 @@ describe('README 图片开关', () => {
 describe('README 图片白名单（附加主机）', () => {
   /** 清单只在「加载图片」开着时出现——用例先开开关，再点「编辑白名单」进弹窗。 */
   async function openHostsDialog() {
-    renderDialog()
+    renderDialog(undefined, '联网检查与更新')
     fireEvent.click(await screen.findByLabelText('加载图片'))
     await waitFor(() => expect(patches).toEqual([{ readmeImages: true }]))
     patches.length = 0
@@ -102,7 +106,7 @@ describe('README 图片白名单（附加主机）', () => {
   }
 
   it('入口在设置行上：右侧是摘要 + 一枚「编辑白名单」', async () => {
-    renderDialog()
+    renderDialog(undefined, '联网检查与更新')
     fireEvent.click(await screen.findByLabelText('加载图片'))
     // 弹窗关着：没有编辑框，只有入口
     expect(await screen.findByRole('button', { name: '编辑白名单' })).toBeTruthy()
@@ -133,7 +137,7 @@ describe('README 图片白名单（附加主机）', () => {
   })
 
   it('开关关着时不出现编辑入口（清单只在加载图片时有意义）', async () => {
-    renderDialog()
+    renderDialog(undefined, '联网检查与更新')
     await screen.findByLabelText('加载图片')
     expect(screen.queryByRole('button', { name: '编辑白名单' })).toBeNull()
   })
@@ -141,7 +145,7 @@ describe('README 图片白名单（附加主机）', () => {
 
 describe('设置里的数字字段', () => {
   it('输入期间不发请求，敲进去的字符不会被服务端回值弹回去', async () => {
-    renderDialog()
+    renderDialog(undefined, '联网检查与更新')
     const input = (await screen.findByLabelText('git 超时')) as HTMLInputElement
     expect(input.value).toBe('120000')
 
@@ -156,7 +160,7 @@ describe('设置里的数字字段', () => {
   })
 
   it('失焦时提交一次，并回读服务端的值', async () => {
-    renderDialog()
+    renderDialog(undefined, '联网检查与更新')
     const input = (await screen.findByLabelText('git 超时')) as HTMLInputElement
 
     fireEvent.change(input, { target: { value: '60000' } })
@@ -167,7 +171,7 @@ describe('设置里的数字字段', () => {
   })
 
   it('越界在前端就拦下并说明，不发请求', async () => {
-    renderDialog()
+    renderDialog(undefined, '联网检查与更新')
     const input = (await screen.findByLabelText('git 超时')) as HTMLInputElement
 
     fireEvent.change(input, { target: { value: '10' } })
@@ -179,7 +183,7 @@ describe('设置里的数字字段', () => {
   })
 
   it('清空后不改动，只把显示退回原值', async () => {
-    renderDialog()
+    renderDialog(undefined, '联网检查与更新')
     const input = (await screen.findByLabelText('git 超时')) as HTMLInputElement
 
     fireEvent.change(input, { target: { value: '' } })
@@ -221,7 +225,7 @@ describe('上一轮的结果', () => {
       }),
     )
 
-    renderDialog()
+    renderDialog(undefined, '联网检查与更新')
 
     await waitFor(() => expect(asked).toBeGreaterThan(0))
     // 三个计数各自带标签，不再是用斜杠串起来的一句话
@@ -250,7 +254,7 @@ describe('上一轮的结果', () => {
       ),
     )
 
-    renderDialog()
+    renderDialog(undefined, '联网检查与更新')
 
     // 「有失败」这件事必须被说出来（数量在不在、用什么颜色标，是呈现层的事）
     await waitFor(() => expect(screen.getByText('失败')).toBeTruthy())
@@ -292,7 +296,7 @@ describe('现在跑一轮', () => {
       }),
     )
 
-    renderDialog(client)
+    renderDialog(client, '联网检查与更新')
     fireEvent.click(await screen.findByRole('button', { name: /现在跑一轮/ }))
 
     await waitFor(() => expect(posts).toBe(1))
@@ -338,7 +342,7 @@ describe('数据组', () => {
   })
 
   it('设置里多出「数据」组：导出、导入、数据库备份、回收站入口与结构指纹都在', async () => {
-    renderDialog()
+    renderDialog(undefined, '数据')
 
     expect(screen.getByRole('heading', { name: '数据' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '导出 JSON' })).toBeTruthy()
@@ -390,7 +394,7 @@ describe('Agent 设置组', () => {
 
   it('永不回显明文 Key；已配置时可清除（PATCH 空串）', async () => {
     useAgentSettings()
-    renderDialog()
+    renderDialog(undefined, 'Agent 对话')
     const keyInput = (await screen.findByLabelText('API Key')) as HTMLInputElement
     expect(keyInput.value).toBe('')
     expect(keyInput.placeholder).toBe('输入新值以替换')
@@ -403,7 +407,7 @@ describe('Agent 设置组', () => {
 
   it('输入新 Key 失焦才提交一次并清空输入框', async () => {
     useAgentSettings()
-    renderDialog()
+    renderDialog(undefined, 'Agent 对话')
     const keyInput = (await screen.findByLabelText('API Key')) as HTMLInputElement
     fireEvent.change(keyInput, { target: { value: 'sk-new-secret' } })
     expect(patches).toHaveLength(0)
@@ -414,7 +418,7 @@ describe('Agent 设置组', () => {
 
   it('Base URL / 模型名 / 上下文预算 / 发送本机路径的修改都会保存', async () => {
     useAgentSettings()
-    renderDialog()
+    renderDialog(undefined, 'Agent 对话')
     const baseInput = (await screen.findByLabelText('Base URL')) as HTMLInputElement
     fireEvent.change(baseInput, { target: { value: ' https://proxy.example.invalid/v1 ' } })
     fireEvent.blur(baseInput)
@@ -439,7 +443,7 @@ describe('Agent 设置组', () => {
 
   it('上下文预算越界：提示原因且不提交', async () => {
     useAgentSettings()
-    renderDialog()
+    renderDialog(undefined, 'Agent 对话')
     const contextInput = (await screen.findByLabelText('上下文预算（字符）')) as HTMLInputElement
     fireEvent.change(contextInput, { target: { value: '1000' } })
     fireEvent.blur(contextInput)
@@ -456,7 +460,7 @@ describe('Agent 设置组', () => {
         return HttpResponse.json({ ok: true, model: 'draft-model' })
       }),
     )
-    renderDialog()
+    renderDialog(undefined, 'Agent 对话')
     const baseInput = (await screen.findByLabelText('Base URL')) as HTMLInputElement
     fireEvent.change(baseInput, { target: { value: 'https://draft.example.invalid/v1' } })
     const modelInput = screen.getByLabelText('模型名') as HTMLInputElement
@@ -485,5 +489,61 @@ describe('Agent 设置组', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
     expect(await screen.findByText(/模型服务鉴权失败/)).toBeTruthy()
+  })
+})
+
+describe('左侧栏目导航', () => {
+  it('默认展示「清单」，只暴露当前栏目的 tabpanel', () => {
+    renderDialog()
+
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      '清单',
+      '联网检查与更新',
+      'Agent 对话',
+      '数据',
+    ])
+    expect(screen.getByRole('tab', { name: '清单' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tabpanel', { name: '清单' })).toBeTruthy()
+    expect(screen.queryByRole('tabpanel', { name: 'Agent 对话' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Base URL' })).toBeNull()
+  })
+
+  it('点击栏目切换内容并把右侧滚动位置回到顶部', async () => {
+    renderDialog()
+    const pane = document.getElementById('settings-pane') as HTMLDivElement
+    pane.scrollTop = 180
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Agent 对话' }))
+
+    expect(screen.getByRole('tab', { name: 'Agent 对话' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('tabpanel', { name: 'Agent 对话' })).toBeTruthy()
+    expect(await screen.findByLabelText('Base URL')).toBeTruthy()
+    expect(screen.queryByRole('tabpanel', { name: '清单' })).toBeNull()
+    expect(pane.scrollTop).toBe(0)
+  })
+
+  it('方向键、Home、End 在栏目间移动并同步激活', () => {
+    renderDialog()
+    const first = screen.getByRole('tab', { name: '清单' })
+    first.focus()
+
+    fireEvent.keyDown(first, { key: 'ArrowDown' })
+    const git = screen.getByRole('tab', { name: '联网检查与更新' })
+    expect(git.getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(git)
+    expect(screen.getByRole('tabpanel', { name: '联网检查与更新' })).toBeTruthy()
+
+    fireEvent.keyDown(git, { key: 'End' })
+    const data = screen.getByRole('tab', { name: '数据' })
+    expect(data.getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(data)
+    expect(screen.getByRole('tabpanel', { name: '数据' })).toBeTruthy()
+
+    fireEvent.keyDown(data, { key: 'ArrowDown' })
+    expect(screen.getByRole('tab', { name: '清单' }).getAttribute('aria-selected')).toBe('true')
+
+    const list = screen.getByRole('tab', { name: '清单' })
+    fireEvent.keyDown(list, { key: 'ArrowUp' })
+    expect(screen.getByRole('tab', { name: '数据' }).getAttribute('aria-selected')).toBe('true')
   })
 })

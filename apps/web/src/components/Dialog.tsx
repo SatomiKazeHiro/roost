@@ -19,7 +19,7 @@ import { Button } from './ui'
  *   3. 不要底部 —— 两者都不给
  *
  * `size`：`default`(32rem) 给表单；`wide`(48rem) 给需要横向空间的内容
- * （表格、报告、设置）。
+ * （表格、报告）；`xwide`(57.5rem) 给带左侧栏目导航的设置弹窗。
  */
 
 /** 底部右边那枚主按钮。 */
@@ -86,6 +86,7 @@ export function Dialog({
   confirm,
   cancel,
   size = 'default',
+  bodyClassName,
   tier = 'blocking',
   lightDismiss = true,
   onClose,
@@ -105,8 +106,14 @@ export function Dialog({
   confirm?: DialogConfirm
   /** 左边那枚次要按钮：默认「取消」并调 `onClose`；传 `false` 表示不要它。 */
   cancel?: DialogCancel | false
-  /** `wide` 给需要横向空间的内容；表单用默认宽度。 */
-  size?: 'default' | 'wide'
+  /** `default` 表单、`wide` 宽表格/报告、`xwide` 左侧栏目 + 右侧内容的设置弹窗。 */
+  size?: 'default' | 'wide' | 'xwide'
+  /**
+   * 内容区自己的布局类。默认 `overflow-y-auto px-5 py-4`（整块内容自己滚 + 常规内边距）；
+   * 传了就完全替换默认值——给需要自己控制分栏与独立滚动的结构用（如设置弹窗的
+   * 左侧栏目 + 右侧栏目），此时由内容自己负责滚动与内边距。
+   */
+  bodyClassName?: string
   /**
    * 遮罩的层级，两套弹窗逻辑：
    * - `blocking`（默认）：遮住整扇窗口（含顶部标题栏）。关掉之前不能拖动 / 最小化 /
@@ -231,8 +238,8 @@ export function Dialog({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
-        className={`flex max-h-[85vh] w-full flex-col rounded-[4px] border border-line bg-panel shadow-[0_8px_32px_rgba(19,24,29,0.14)] ${
-          size === 'wide' ? 'max-w-3xl' : 'max-w-lg'
+        className={`flex w-full flex-col rounded-[4px] border border-line bg-panel shadow-[0_8px_32px_rgba(19,24,29,0.14)] ${
+          size === 'xwide' ? 'max-h-[78vh] max-w-[57.5rem]' : size === 'wide' ? 'max-h-[85vh] max-w-3xl' : 'max-h-[85vh] max-w-lg'
         }`}
       >
         <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line-soft px-5 py-4">
@@ -263,7 +270,11 @@ export function Dialog({
           内容区自己滚，标题 / 头部动作 / 关闭按钮 / 底部动作留在原地。
           原来是整个遮罩层滚——长表单滚下去之后标题和关闭按钮都不见了。
         */}
-        <div ref={contentRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <div
+          ref={contentRef}
+          data-dialog-body=""
+          className={`min-h-0 flex-1 ${bodyClassName ?? 'overflow-y-auto px-5 py-4'}`}
+        >
           {children}
         </div>
 

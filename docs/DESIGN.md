@@ -18,7 +18,7 @@
 - 标题栏 + 主体（`AppShell.tsx`）：标题栏只放品牌与窗口控件；导航在 `Sider.tsx` 窄条（仓库 + Agent + 命令日志 + 设置），不承载页面内筛选；主内容区底部是固定一行的状态栏（`StatusBar.tsx`，`main.content` 的第二行，高 24px），只放自动检查状态、项目计数与版本号，不放动作按钮。
 - 清单页 = 过滤面板 + 清单区（`.split`，`Workspace.tsx`）；清单区内部 = 表 + 详情（`.list-scroll`，`ProjectsPage.tsx`）。`/` 与 `/projects/:id` 同一工作区，无 id 不渲染详情；深链与前进后退有效。
 - **Agent 视图**（`features/agent/`，`/agent` 与 `/agent/:sessionId`）：全宽两列（`.agent`）——左侧 14rem 会话列表（新建 / 切换 / 重命名 / 删除需确认），右侧消息区与固定底部输入区；Sider 高亮当前入口，深链/前进后退有效。未配置模型时只显示引导页与「去设置」，不能发消息。对话为全局线程，不绑定项目；切换到清单页不中断 SSE 流（由 store 的模块级流管理持有，切回可见完整过程）。
-- 设置/扫描/编辑资料/回收站/任务中心/命令日志都是全局弹窗（`App.tsx`，每份只挂一次）；设置分四组：清单（分类/标签/确认阈值）、联网检查与更新（README 图片与附加主机、git 超时/并发、自动 fetch 上一轮）、Agent 对话（Base URL / API Key / 模型名 / 测试连接 / 发送本机路径）、数据（导出导入、备份、回收站、schema 指纹、排查与日志）。栏宽只在 `index.css` 定义 `--w-filter`、`--w-detail`；**拖拽调宽明确不做**（§6.2）。
+- 设置/扫描/编辑资料/回收站/任务中心/命令日志都是全局弹窗（`App.tsx`，每份只挂一次）；设置用 `xwide` 弹窗（57.5rem）：左侧 11rem 栏目导航切换四组——清单（分类/标签/确认阈值）、联网检查与更新（README 图片与附加主机、git 超时/并发、自动 fetch 上一轮）、Agent 对话（Base URL / API Key / 模型名 / 上下文预算 / 测试连接 / 发送本机路径）、数据（导出导入、备份、回收站、schema 指纹、排查与日志），右侧只展示当前栏目并独立滚动；窄窗（≤860px）栏目收为顶部横向标签。栏宽只在 `index.css` 定义 `--w-filter`、`--w-detail`；**拖拽调宽明确不做**（§6.2）。
 
 ## 3. 视觉语言
 
@@ -89,7 +89,7 @@
 
 ## 11. 交互与可访问性
 
-- 控件有 hover/focus/active/disabled；焦点与选中行区分；图标按钮有 `aria-label` + tooltip；状态带文本。`Dialog.tsx` 统一焦点、Tab 圈定、Escape、归还（嵌套只关最上层）；下拉/图标选择器捕获阶段拦 Escape；表单弹窗 `lightDismiss={false}`；动画轻量、不做宽度过渡。
+- 控件有 hover/focus/active/disabled；焦点与选中行区分；图标按钮有 `aria-label` + tooltip；状态带文本。`Dialog.tsx` 统一焦点、Tab 圈定、Escape、归还（嵌套只关最上层）；设置栏目用 `tablist/tab/tabpanel` 语义，支持上下左右方向键、Home/End 切换并重置右侧滚动；下拉/图标选择器捕获阶段拦 Escape；表单弹窗 `lightDismiss={false}`；动画轻量、不做宽度过渡。
 - **Agent 视图可访问性**：Sider「Agent」入口与仓库入口同样有 `aria-label` 与 `aria-current`；会话列表项用按钮/输入，重命名有「保存重命名 / 取消重命名」，删除走统一 `ConfirmDialog`；工具步骤用原生 `<details>/<summary>`（摘要含工具名 + 关键参数，失败标红并带文字「失败」）；动作卡片是带 `aria-label="更新提议"` 的区域，按钮文案「更新这 N 个」，结果四类均带文字；运行中该会话输入框禁用只留「停止」，停止/中断/失败消息保留正文并给文字状态与「重发」；错误用 `role="alert"`，连接测试成功用 `role="status"`；流式正文复用 `MarkdownBody` 的 URL 策略与 HTML 丢弃。
 - **明确没有**：清单上下键选行、`Ctrl/Cmd+F` 聚焦搜索、全局命令面板、拖拽调宽、窄窗详情 Esc/点击外部关闭。表头全选、任务中心取消/重试已落地。
 
