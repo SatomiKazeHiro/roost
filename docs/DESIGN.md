@@ -15,9 +15,10 @@
 
 ## 2. 窗口与页面结构
 
-- 标题栏 + 主体（`AppShell.tsx`）：标题栏只放品牌与窗口控件；导航在 `Sider.tsx` 窄条（仓库 + 命令日志 + 设置），不承载页面内筛选；主内容区底部是固定一行的状态栏（`StatusBar.tsx`，`main.content` 的第二行，高 24px），只放自动检查状态、项目计数与版本号，不放动作按钮。
+- 标题栏 + 主体（`AppShell.tsx`）：标题栏只放品牌与窗口控件；导航在 `Sider.tsx` 窄条（仓库 + Agent + 命令日志 + 设置），不承载页面内筛选；主内容区底部是固定一行的状态栏（`StatusBar.tsx`，`main.content` 的第二行，高 24px），只放自动检查状态、项目计数与版本号，不放动作按钮。
 - 清单页 = 过滤面板 + 清单区（`.split`，`Workspace.tsx`）；清单区内部 = 表 + 详情（`.list-scroll`，`ProjectsPage.tsx`）。`/` 与 `/projects/:id` 同一工作区，无 id 不渲染详情；深链与前进后退有效。
-- 设置/扫描/编辑资料/回收站/任务中心/命令日志都是全局弹窗（`App.tsx`，每份只挂一次）；设置分三组：清单（分类/标签/确认阈值）、联网检查与更新（README 图片与附加主机、git 超时/并发、自动 fetch 上一轮）、数据（导出导入、备份、回收站、schema 指纹、排查与日志）。栏宽只在 `index.css` 定义 `--w-filter`、`--w-detail`；**拖拽调宽明确不做**（§6.2）。
+- **Agent 视图**（`features/agent/`，`/agent` 与 `/agent/:sessionId`）：全宽两列（`.agent`）——左侧 14rem 会话列表（新建 / 切换 / 重命名 / 删除需确认），右侧消息区与固定底部输入区；Sider 高亮当前入口，深链/前进后退有效。未配置模型时只显示引导页与「去设置」，不能发消息。对话为全局线程，不绑定项目；切换到清单页不中断 SSE 流（由 store 的模块级流管理持有，切回可见完整过程）。
+- 设置/扫描/编辑资料/回收站/任务中心/命令日志都是全局弹窗（`App.tsx`，每份只挂一次）；设置分四组：清单（分类/标签/确认阈值）、联网检查与更新（README 图片与附加主机、git 超时/并发、自动 fetch 上一轮）、Agent 对话（Base URL / API Key / 模型名 / 测试连接 / 发送本机路径）、数据（导出导入、备份、回收站、schema 指纹、排查与日志）。栏宽只在 `index.css` 定义 `--w-filter`、`--w-detail`；**拖拽调宽明确不做**（§6.2）。
 
 ## 3. 视觉语言
 
@@ -72,7 +73,7 @@
 
 - **回环 + 写闸**：API 默认只听 `127.0.0.1`；本机单用户、无鉴权。带 `Origin` 且不在白名单的写请求（POST/PUT/PATCH/DELETE）一律 403；CORS `methods` 显式列全，SSE 手写响应头用同一份白名单（`app.ts`、`origins.ts`）。
 - **CSP**：`script-src 'self'`（启动壳内联脚本由构建算 sha256）；`style-src` 需 `'unsafe-inline'`；`img-src` 只放 self/data/本机 API（不放 `https:`，绕开代理直连图床在 CSP 层失败）；`connect-src` 放行 IPC、本机 API（端口通配）与 dev `ws://localhost:*`。逐条见 `src-tauri/README.md`。
-- 唯一第三方请求是启动时 Google Fonts（非阻塞、失败回退系统字体，可删）；字体切回 `all` 走启动脚本，不用内联 `onload`（CSP 会挡）。
+- 自动/后台第三方请求只有启动时 Google Fonts（非阻塞、失败回退系统字体，可删）；字体切回 `all` 走启动脚本，不用内联 `onload`（CSP 会挡）。README 图片白名单经本机代理按需请求；**Agent 仅在用户主动发送消息时**请求用户配置的模型 API（BYOK，OpenAI 兼容 `/chat/completions`）：设置页永不回显明文 Key，`GET /api/settings` 只给「已配置」标记；工具结果里 `scanDirs` 等设置/Key 永不发送，remote URL 无论开关如何都先剥 userinfo/token，关闭「发送本机路径」后只留 id/名称/分类/标签/状态/记录与 remote host；模型服务错误如实显示、不自动重试扣费；`app.log` 只记会话/模型调用耗时成败/工具名/错误，不记 Key 与完整请求体。
 - 外链先确认再交系统默认程序；「在文件管理器中打开」只接受绝对路径且 `is_dir()`，不放宽 shell open scope。
 - 路径不出本机：`/api/health` 不回 DB 路径；logo 服务端读后按字节返回，前端只拿 `hasLogo`；README/记录不通过 `file://` 或任意路径读。
 - 更新红线：只 fetch `refs/remotes/*`；动工作区只在用户触发后 `--ff-only`；绝不 merge/rebase/reset --hard/clean/push；服务端闸不依赖前端（详见 [`软件定位.md`](./软件定位.md)）。数据根在 exe 旁、写不进大声失败、不悄悄迁 AppData（见 `src-tauri/README.md`）。
@@ -89,13 +90,14 @@
 ## 11. 交互与可访问性
 
 - 控件有 hover/focus/active/disabled；焦点与选中行区分；图标按钮有 `aria-label` + tooltip；状态带文本。`Dialog.tsx` 统一焦点、Tab 圈定、Escape、归还（嵌套只关最上层）；下拉/图标选择器捕获阶段拦 Escape；表单弹窗 `lightDismiss={false}`；动画轻量、不做宽度过渡。
+- **Agent 视图可访问性**：Sider「Agent」入口与仓库入口同样有 `aria-label` 与 `aria-current`；会话列表项用按钮/输入，重命名有「保存重命名 / 取消重命名」，删除走统一 `ConfirmDialog`；工具步骤用原生 `<details>/<summary>`（摘要含工具名 + 关键参数，失败标红并带文字「失败」）；动作卡片是带 `aria-label="更新提议"` 的区域，按钮文案「更新这 N 个」，结果四类均带文字；运行中该会话输入框禁用只留「停止」，停止/中断/失败消息保留正文并给文字状态与「重发」；错误用 `role="alert"`，连接测试成功用 `role="status"`；流式正文复用 `MarkdownBody` 的 URL 策略与 HTML 丢弃。
 - **明确没有**：清单上下键选行、`Ctrl/Cmd+F` 聚焦搜索、全局命令面板、拖拽调宽、窄窗详情 Esc/点击外部关闭。表头全选、任务中心取消/重试已落地。
 
 ## 12. 边界与代码位置
 
 - 四块：`apps/web`（只渲染结论）、`apps/server`（Fastify + better-sqlite3 + git 子进程）、`packages/core`（共用类型/schema/常量）、`src-tauri`（窗口、sidecar、两条壳能力：`app_mounted`、`open_directory`；无业务命令）。
 - 文件系统与 git 全在 Node，前端只走 `/api`；不拼 shell 字符串、用参数数组；受控并发（默认 4）；不开放任意文件/命令。前端不直接依赖 Tauri API：平台差异只在 `lib/platform.ts`；打包形态 API 地址由壳注入 `__ROOST_API_BASE__`，拼接走 `lib/api.ts` 的 `apiUrl()`（有源码闸门）；端口单一来源 `DEFAULT_PORTS`，Rust 由 `build.rs` 生成。
-- **代码位置**：`apps/web/src/index.css`、`features/{projects,status,updates,data,settings,readme}/`、`components/ExternalLink.tsx`、`pages/ProjectDetailPage.tsx`；`apps/server/src/{routes,db,lib}/`（`lifecycle.ts`、`backups.ts`）；`packages/core/src/`；日志见 §14。
+- **代码位置**：`apps/web/src/index.css`、`features/{projects,status,updates,data,settings,readme,agent}/`、`components/ExternalLink.tsx`、`pages/ProjectDetailPage.tsx`；`apps/server/src/{routes,db,lib}/`（`lifecycle.ts`、`backups.ts`、`lib/agent/`）；`packages/core/src/`；日志见 §14。
 
 ## 13. 已拍板的交互约定
 
@@ -124,6 +126,16 @@
 ### 13.5 数据与便携
 
 - 数据永远在 exe 旁 `roost-data/`，不迁 AppData；当前只正式支持 Windows 便携版，安装版（NSIS currentUser）保留入口不启用、MSI 不交付；不做跨平台安装包、签名、自动更新与浏览器产品化。
+
+### 13.6 Agent 对话与动作卡片
+
+- 会话持久化在 SQLite（迁移 `011_agent`）：标题取首条用户消息截断约 24 字、可重命名；列表按最近更新倒序并标运行中；删除永久且需确认；会话/消息不进 JSON 导出、整库备份自动包含。
+- 入口与新建：进入 `/agent` 优先打开本机记住的上次会话（记录已不存在时顶部提示并回退到最近会话或新对话区）；没有会话时直接显示新对话输入区，发出首条消息后才创建会话并出现在左侧列表；「新对话」先进入草稿输入区（`/agent?new=1`），不立即创建空会话。
+- 展示顺序：普通工具步骤按时间折叠内联；更新提议动作卡片排在同一轮最终回复之后，避免「弹卡后又接内容」。
+- 执行回执与继续分析：提议卡片完成后本地汇总四类结果（如「已更新 2 个，已是最新 1 个，更新失败 1 个」）并保留逐项原因；卡片提供「继续分析」按钮，点击后以用户消息形式发一条带执行结果的普通请求，由 Agent 总结结果并检查剩余可更新仓库；不自动调用模型。
+- 运行模型：每会话同一时刻只一轮，不同会话可并行；单轮最多 10 次模型调用/工具往返，超限停下说明；停止立即中止当前模型请求与后续工具，已生成半截回复保留并标「已停止」可重发，工具发起的检查任务不随停止取消；模型/工具错误如实显示，不自动重试；服务重启时未完成回答标「已中断」。
+- 更新提议动作卡片：仓库列表 + 理由 + 「更新这 N 个」；点击后服务端重新校验可执行性（给出原因），可执行项复用现有 `apply` 任务；任务收尾把四类结果（已更新/已是最新/已跳过/更新失败）回写卡片并触发清单/详情/状态失效；不新增判决、不改 `verdict` / `attention`、不落库 Agent 建议。
+- 上下文：每轮注入未归档项目总表（≤200 行，不含记录正文）；单条工具结果约 8KB、`read_readme` ≤32KB；上下文约 12 万字符从最新往前装并注明「更早的 N 条已省略」。
 
 ## 14. 日志与排查
 

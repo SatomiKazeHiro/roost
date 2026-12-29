@@ -947,3 +947,301 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
     z-index: 5;
   }
 }
+
+/*
+  ── Agent 对话视图 ────────────────────────────────────────────────────────
+
+  全宽两列：会话列表（定宽）+ 消息区/输入区。它住在 `.content-body` 里，
+  高度由外壳给满一屏；滚动只发生在会话列表与消息区各自内部，输入框固定底部。
+*/
+.agent-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.agent-page > .agent {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+.agent-notice {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.35rem 0.75rem 0.35rem 1rem;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-panel);
+  font-size: 12.5px;
+  color: var(--color-ink-2);
+}
+.agent {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+.agent-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--color-line);
+  background: var(--color-panel);
+}
+.agent-sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border-bottom: 1px solid var(--color-line-soft);
+}
+.agent-sessions {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-height: 0;
+  overflow: auto;
+  padding: 0.35rem;
+}
+.agent-session {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  border-radius: 4px;
+}
+.agent-session:hover {
+  background: var(--color-flat-bg);
+}
+.agent-session-active,
+.agent-session-active:hover {
+  background: var(--color-accent-wash);
+}
+.agent-session-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.4rem 0.45rem;
+  border-radius: 4px;
+  font-size: 12.5px;
+  color: var(--color-ink-2);
+  text-align: left;
+}
+.agent-session-active .agent-session-open {
+  color: var(--color-accent-ink);
+  font-weight: 500;
+}
+.agent-session-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.05rem;
+  padding-right: 0.15rem;
+}
+.agent-session-edit {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem;
+}
+.agent-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 3px;
+  color: var(--color-ink-3);
+}
+.agent-icon-btn:hover:not(:disabled) {
+  background: var(--color-flat-bg);
+  color: var(--color-ink);
+}
+.agent-icon-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.agent-main {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--color-bg);
+}
+.agent-main-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-panel);
+}
+.agent-messages {
+  min-height: 0;
+  overflow: auto;
+  padding: 1rem 1.25rem;
+}
+.agent-messages-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  max-width: 48rem;
+  margin: 0 auto;
+}
+.agent-turn {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+}
+.agent-msg {
+  min-width: 0;
+}
+.agent-msg-user {
+  display: flex;
+  justify-content: flex-end;
+}
+.agent-bubble-user {
+  max-width: 85%;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  background: var(--color-accent-wash);
+  color: var(--color-ink);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+.agent-msg-assistant .readme {
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+.agent-status-note {
+  margin-top: 0.35rem;
+  font-size: 12px;
+  color: var(--color-signal-ahead);
+}
+.agent-tool {
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  background: var(--color-panel);
+  font-size: 12.5px;
+}
+.agent-tool-error {
+  border-color: var(--color-signal-bad);
+}
+.agent-tool-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.4rem 0.6rem;
+  color: var(--color-ink-2);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.agent-tool-summary::-webkit-details-marker {
+  display: none;
+}
+.agent-tool-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.5rem 0.6rem;
+  border-top: 1px solid var(--color-line-soft);
+}
+.agent-tool-label {
+  font-size: 11px;
+  color: var(--color-ink-3);
+}
+.agent-tool-body pre {
+  max-height: 16rem;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--color-ink-2);
+}
+.agent-card {
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  background: var(--color-panel);
+}
+.agent-composer {
+  padding: 0.75rem 1.25rem;
+  border-top: 1px solid var(--color-line);
+  background: var(--color-panel);
+}
+.agent-composer-inner {
+  max-width: 48rem;
+  margin: 0 auto;
+}
+.agent-composer-box textarea {
+  font-family: inherit;
+}
+.agent-landing {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 2rem 1.5rem;
+  background: var(--color-bg);
+}
+.agent-landing-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+  max-width: 42rem;
+}
+.agent-landing-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  text-align: center;
+}
+.agent-landing-head h1 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.agent-landing-head p {
+  font-size: 13px;
+  color: var(--color-ink-2);
+}
+.agent-landing-composer {
+  padding: 0.75rem;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-panel);
+}
+.agent-guide {
+  display: flex;
+  height: 100%;
+  justify-content: center;
+  align-items: flex-start;
+  overflow: auto;
+  padding: 2rem 1.5rem;
+}
+.agent-guide-card {
+  width: 100%;
+  max-width: 38rem;
+  margin-top: 2rem;
+  padding: 1.5rem;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-panel);
+}

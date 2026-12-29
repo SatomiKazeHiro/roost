@@ -361,3 +361,112 @@ describe('数据组', () => {
     expect(useUiStore.getState().settingsOpen).toBe(true)
   })
 })
+
+describe('Agent 设置组', () => {
+  const agentInitial = {
+    ...settings,
+    agentBaseUrl: 'https://api.example.invalid/v1',
+    agentApiKeyConfigured: true,
+    agentModel: 'test-model',
+    agentSharePaths: true,
+  }
+
+  function useAgentSettings(initial = agentInitial) {
+    let current: Record<string, unknown> = { ...initial }
+    server.use(
+      http.get('/api/settings', () => HttpResponse.json({ settings: current })),
+      http.patch('/api/settings', async ({ request }) => {
+        const patch = (await request.json()) as Record<string, unknown>
+        patches.push(patch)
+        current = { ...current, ...patch }
+        if ('agentApiKey' in patch) current['agentApiKeyConfigured'] = patch['agentApiKey'] !== ''
+        delete current['agentApiKey']
+        return HttpResponse.json({ settings: current })
+      }),
+    )
+    return () => current
+  }
+
+  it('永不回显明文 Key；已配置时可清除（PATCH 空串）', async () => {
+    useAgentSettings()
+    renderDialog()
+    const keyInput = (await screen.findByLabelText('API Key')) as HTMLInputElement
+    expect(keyInput.value).toBe('')
+    expect(keyInput.placeholder).toBe('输入新值以替换')
+    expect(screen.getByText(/已配置/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '清除' }))
+    await waitFor(() => expect(patches).toEqual([{ agentApiKey: '' }]))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '清除' })).toBeNull())
+  })
+
+  it('输入新 Key 失焦才提交一次并清空输入框', async () => {
+    useAgentSettings()
+    renderDialog()
+    const keyInput = (await screen.findByLabelText('API Key')) as HTMLInputElement
+    fireEvent.change(keyInput, { target: { value: 'sk-new-secret' } })
+    expect(patches).toHaveLength(0)
+    fireEvent.blur(keyInput)
+    await waitFor(() => expect(patches).toEqual([{ agentApiKey: 'sk-new-secret' }]))
+    await waitFor(() => expect(keyInput.value).toBe(''))
+  })
+
+  it('Base URL / 模型名 / 发送本机路径的修改都会保存', async () => {
+    useAgentSettings()
+    renderDialog()
+    const baseInput = (await screen.findByLabelText('Base URL')) as HTMLInputElement
+    fireEvent.change(baseInput, { target: { value: ' https://proxy.example.invalid/v1 ' } })
+    fireEvent.blur(baseInput)
+    await waitFor(() =>
+      expect(patches).toEqual([{ agentBaseUrl: 'https://proxy.example.invalid/v1' }]),
+    )
+
+    const modelInput = screen.getByLabelText('模型名') as HTMLInputElement
+    fireEvent.change(modelInput, { target: { value: 'gpt-4o-mini' } })
+    fireEvent.blur(modelInput)
+    await waitFor(() => expect(patches).toContainEqual({ agentModel: 'gpt-4o-mini' }))
+
+    fireEvent.click(screen.getByLabelText('发送本机路径'))
+    await waitFor(() => expect(patches).toContainEqual({ agentSharePaths: false }))
+  })
+
+  it('测试连接：把当前草稿作为覆盖项发给服务端，显示成功或失败结果', async () => {
+    useAgentSettings()
+    const testBodies: Record<string, unknown>[] = []
+    server.use(
+      http.post('/api/agent/test-connection', async ({ request }) => {
+        testBodies.push((await request.json()) as Record<string, unknown>)
+        return HttpResponse.json({ ok: true, model: 'draft-model' })
+      }),
+    )
+    renderDialog()
+    const baseInput = (await screen.findByLabelText('Base URL')) as HTMLInputElement
+    fireEvent.change(baseInput, { target: { value: 'https://draft.example.invalid/v1' } })
+    const modelInput = screen.getByLabelText('模型名') as HTMLInputElement
+    fireEvent.change(modelInput, { target: { value: 'draft-model' } })
+    const keyInput = screen.getByLabelText('API Key') as HTMLInputElement
+    fireEvent.change(keyInput, { target: { value: 'sk-draft' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
+    expect(await screen.findByText(/连接成功：模型 draft-model 可用/)).toBeTruthy()
+    expect(testBodies).toEqual([
+      {
+        agentBaseUrl: 'https://draft.example.invalid/v1',
+        agentModel: 'draft-model',
+        agentApiKey: 'sk-draft',
+      },
+    ])
+
+    server.use(
+      http.post('/api/agent/test-connection', () =>
+        HttpResponse.json({
+          ok: false,
+          code: 'auth',
+          message: '模型服务鉴权失败（API Key 无效或没有权限）',
+        }),
+      ),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
+    expect(await screen.findByText(/模型服务鉴权失败/)).toBeTruthy()
+  })
+})

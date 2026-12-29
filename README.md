@@ -7,7 +7,7 @@
 
 - **本地优先**：扫描、读状态、渲染 README 都在本机做，清单存 SQLite；数据都在 exe 旁的 `roost-data/`，整个目录拷走即迁移。
 - **联网有边界**：git 只做 fetch（只动 `refs/remotes/*`，绝不碰工作区）；更新永远由你勾选触发，且只做 fast-forward——不产生 merge commit。
-  此外只有启动加载的 Google Fonts（失败回退系统字体）与按需的 README 图片代理（默认不加载，白名单）。
+  此外只有启动加载的 Google Fonts（失败回退系统字体）、按需的 README 图片代理（默认不加载，白名单），以及**用户主动使用 Agent 对话时**调用你在设置里配置的 OpenAI 兼容模型 API（BYOK，不做后台自动巡检/调用；工具结果中的 remote 凭据先剥掉，本机路径可关闭发送）。
   私有 HTTPS 用你已配置的 Git 凭据助手（GCM / `gh auth setup-git`），不弹交互输入；没有凭据时快速失败并说明原因。
 - **判决可信**：按 `@{u}` 抓真实上游，基线按 `{remote, upstreamRef, sha}` 作用域保存；`rewritten` / `unrelated` 告警不会自清，
   确认前更新闸关闭；只有点「我已确认，继续」才解除。更新结果如实分四类（已更新 / 已是最新 / 已跳过 / 更新失败）并带原因。

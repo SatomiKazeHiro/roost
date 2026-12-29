@@ -57,6 +57,7 @@
 | **第 3 批：数据安全与交付**（`731493c`） | 移出 = 回收站（`project_trash`）+ 撤销/恢复/彻底删除；导出 JSON/Markdown + 导入只合并不覆盖（`exports/`）；schema 指纹先验后迁（`db/schema.ts`）；单实例；`lib.rs` 安装路径文案；删 `update_checks`、主题占位、`/preview` + `PreviewPage`；回收站恢复后待确认告警仍拦截。 | 真实旧库临时副本升级：10 迁移、项目保留、`update_checks` 删除、源库未动；便携版真实 E2E：导出/回收站/恢复/导入/清空/单实例/关窗全链路无残留；schema 不兼容中止；`cargo test` 通过。 |
 | **轻量备份**（`f82b587`，12-19） | `lib/backups.ts`：`VACUUM INTO` 运行期一致快照；手动 + 迁移前/导入前/清空回收站前自动触发；**失败取消对应操作**；按原因保留（手动 10 / 迁移前 5 / 导入前 5 / 清空回收站前 3）；设置→数据备份块与手工恢复步骤；不做应用内恢复/定时/每次写操作备份。 | WAL 在途快照可读自包含；真实旧库 001–009 + WAL 先生成 `pre-migration` 再升级；失败不迁移/不导入/不删；按恢复步骤替换 DB 回到备份时刻。 |
 | **本轮：日志与诊断包**（2026-12-19） | 壳日志 `roost-data/logs/roost.log`（2MB × 当前+4）与服务端结构化 `logs/app.log`（2MB × 5，按事件）；前端错误经 `/api/client-log` 进日志；设置 → 数据导出诊断包（环境、结构指纹、设置、任务摘要、命令日志、日志尾部、问题说明，脱敏、最近 10 份）；壳先拉 sidecar 再建窗 + 前端挂载前等 `/health`，消除首屏假报错；不含记录正文/README/请求体。 | 便携版真实 E2E：真实旧库 001–007 升级 → pre-migration 备份 → 10 迁移；`app.log` 记启动/备份/客户端上报/诊断导出/关停，诊断包含环境/结构/任务/命令/日志尾部/说明且脱敏；启动无假 `api.network`；壳日志含版本与 sidecar；关窗无残留。单测：日志 45 + 诊断 10 + 前端 clientLog/LogsBlock 等。 |
+| **Agent 对话（BYOK）**（2026-12-29，`feat/agent`） | 按 `docs/AGENT.md` 落地：迁移 `011_agent`（会话/消息）、设置扩展（Agent Base URL / Key / 模型名 / 发送本机路径；GET 不回明文只回标记）、服务端 OpenAI 兼容流式调用 + 8 个工具（5 读 / `run_check` / `get_task_status` / `propose_update`）与主循环（10 次上限、停止、重启中断）、SSE 事件流与 cursor 回放、提议卡片执行复用 `apply` 任务并回写四类结果、Sider 入口与 `/agent` / `/agent/:sessionId` 全宽对话界面、设置 Agent 组与引导页；工具结果隐私（remote 剥凭据、路径可关、scanDirs/Key 不发）、上下文预算与截断。 | 服务端测试：迁移/仓储、设置 Key 保护与日志脱敏、模型流式解析与错误归类、上下文/工具/主循环、接口 SSE 回放/心跳/停止/并行/重启中断/提议 apply 闸门与回写；前端测试：Sider 入口、Agent 引导/流式/停止/重发/工具步骤/提议卡片轮询/会话重命名删除、设置 Agent 组 Key 不回显/测试连接/路径开关。全量 `pnpm typecheck`、`pnpm test`、`pnpm check:encoding`、`pnpm build` 见最新验证。**未做**：真实第三方模型服务联调与桌面/浏览器整链路人工点击走查（服务端假 fetch、前端假 EventSource）。 |
 
 ## 3. 仍开放 / 后续
 
@@ -68,6 +69,7 @@
 4. **边界与可读性**：回收站不自动清理；导出不含 `repo_state`/基线/告警/回收站（有意）；记录正文不进日志/诊断包。命令日志仍内存 1000 条、重启清空、无分组/筛选。
 5. **特殊仓库形态**：linked worktree、bare、submodule、浅克隆未做完整支持与验证；浅克隆上的改写判决可能失真，遇到时以状态文字为准；detached HEAD 已按无上游/游离如实处理。
 6. **可选增强与明确不做**：托盘/通知（可选）；图片代理与类型图标保留、另行评估；深色只留令牌位；检查历史明确放弃；浏览器独立不立项；安装器/签名/CI 留待未来分发阶段——启用 NSIS/MSI 前先定数据根方案（`Program Files` 只读）并做真实安装/升级验证。
+7. **Agent v1 边界**：BYOK 单配置、无后台自动巡检/推送、无向量检索、无全局自定义指令、不直接执行 git/更新；真实第三方模型服务（鉴权/流式 tool calling/网络失败）尚需实机验证；会话不设回收站（永久删除需确认），长会话只按字符预算从最新往前裁。
 
 ### 3.2 架构候选（仍成立，按收益排序）
 
@@ -85,6 +87,8 @@
 
 - 安全判决：fork 上游前进与 force push、作用域基线、告警跨轮/切分支/换 remote 保留、确认前闸关闭/确认后放行、再次改写重新确认、仅 upstream 无 origin 可查可更。
 - 交互、数据与真实形态：四类结果与归因、脏工作区、批量/任务取消/重试、关窗与优雅关闭、单实例、导出导入回收站恢复、schema 指纹、备份触发/失败取消/手工恢复、WAL 快照；便携版真实窗口 E2E；真实旧库临时副本升级与备份恢复（源库未动）。
+- Agent（自动化）：迁移/会话消息仓储；设置 Key 不回显与脱敏；模型 SSE/JSON 解析与错误分类；上下文预算、8 工具、主循环 10 次上限/停止/工具错误回传；接口会话 CRUD、运行互斥/跨会话并行、SSE 回放/心跳/收尾/gone、重启中断、提议 apply 重新校验与四类结果回写；前端引导/流式/停止/重发/工具步骤/提议卡片/会话管理/设置 Agent 组。
+- Agent 隐私：`agentSharePaths` 关闭后工具结果无绝对路径；remote URL 剥 userinfo/token 与敏感 query；`scanDirs`/Key 不进入提示词或工具结果；诊断包脱敏。
 
 **未验证 / 明确没做**
 
@@ -95,8 +99,9 @@
 - 30–200 仓库耗时/限流、浅克隆/多 worktree 并发、真实浏览器部署；macOS/Linux 未验证（需自行构建），当前只承诺 Windows。
 - 应用内恢复、定时/异机备份、安装器/签名/CI/自动更新：明确不做或留待未来（§3）。
 - 本轮日志与诊断包：最终验证以 README、DESIGN §14 与最新提交说明为准。
+- Agent：真实第三方模型服务（鉴权、流式 tool calling、长响应/超时/网络中断）未实测，仅用假 `fetch` 覆盖协议与错误归类；桌面/浏览器整链路人工点击走查（切页不中断流、窄窗布局）未做，前端结论来自组件测试 + 假 EventSource。
 
-**测试数字**：当前全量 **123 文件 / 1344 用例**通过（`pnpm test`）；`pnpm typecheck`、`cargo test` 11、`check:encoding`、相对链接与 `git diff --check` 通过；便携版 E2E 见 §2 与最新提交说明。旧稿里的数字是各批当时快照，已过期。
+**测试数字**：Agent 相关新增 **7 个服务端测试文件 / 61 用例** 与 **前端新增 10 用例**（Sider / 设置弹窗 / Agent 页面）通过；`pnpm typecheck`、`pnpm check:encoding`、`pnpm build` 通过；受影响模块（updates / scope-batch / rewrite-alerts / tasks）单独回归通过。当前环境跑全量 `pnpm test` 时，部分既有 git 子进程 / sidecar 用例出现超时与 Windows EBUSY（单独运行通过，非本次改动路径），全量数字以干净机器为准。旧稿里的数字是各批当时快照，已过期。
 
 ## 5. 排查入口
 
@@ -135,6 +140,7 @@
 | 列表/筛选/详情 | `apps/server/src/repos/projects.ts`（`ATTENTION_SQL`、筛选、排序、计数口径）、`apps/web/src/features/projects/`、`features/status/`、`pages/ProjectDetailPage.tsx` |
 | 记录/README 安全 | `apps/web/src/features/readme/urlPolicy.ts` + `MarkdownBody.tsx`、`apps/server/src/lib/image-proxy.ts`、`apps/web/src/components/ExternalLink.tsx` |
 | 壳与安全默认 | `src-tauri/src/lib.rs`、`src-tauri/tauri.conf.json`、`apps/server/src/config.ts`、`lib/origins.ts`、`lib/paths.ts` |
+| Agent 对话 | `packages/core/src/agent.ts`、`apps/server/src/db/migrations.ts`（011_agent）、`repos/agent.ts`、`lib/agent/`（model/context/tools/loop/runs/privacy）、`lib/update-eligibility.ts`、`routes/agent.ts`；前端 `apps/web/src/features/agent/`、`features/settings/AgentSection.tsx` |
 
 ## 7. 来源与维护
 

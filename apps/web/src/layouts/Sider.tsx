@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from 'react-router'
-import { FolderGit2, Settings, Terminal } from 'lucide-react'
+import { Bot, FolderGit2, Settings, Terminal } from 'lucide-react'
 import { useUiStore } from '@/store/ui'
 
 /**
@@ -17,7 +17,24 @@ import { useUiStore } from '@/store/ui'
  * 原来这里还有一枚禁用的「主题切换」占位按钮；没做完的东西不放一个点了没反应的
  * 按钮，已经删掉——等真做主题时再把它加回来。
  */
-const pages = [{ key: 'repos', label: '仓库', Icon: FolderGit2, match: /^\/(projects(\/|$)|$)/ }]
+const pages = [
+  {
+    key: 'repos',
+    label: '仓库',
+    Icon: FolderGit2,
+    match: /^\/(projects(\/|$)|$)/,
+    to: '/',
+    title: '仓库：本地仓库清单',
+  },
+  {
+    key: 'agent',
+    label: 'Agent',
+    Icon: Bot,
+    match: /^\/agent(\/|$)/,
+    to: '/agent',
+    title: 'Agent：对话式仓库助手',
+  },
+]
 
 export function Sider() {
   const location = useLocation()
@@ -28,7 +45,7 @@ export function Sider() {
   return (
     <nav aria-label="主导航" className="sider">
       <div className="sider-top">
-        {pages.map(({ key, label, Icon, match }) => {
+        {pages.map(({ key, label, Icon, match, to, title }) => {
           const active = match.test(location.pathname)
           return (
             <button
@@ -36,8 +53,8 @@ export function Sider() {
               type="button"
               aria-label={label}
               aria-current={active ? 'page' : undefined}
-              title={`${label}：本地仓库清单`}
-              onClick={() => navigate('/')}
+              title={title}
+              onClick={() => navigate(to)}
               className={`sider-item ${active ? 'sider-item-active' : ''}`}
             >
               <Icon size={18} aria-hidden />

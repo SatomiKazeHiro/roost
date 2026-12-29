@@ -97,51 +97,16 @@ export const updateRoutes = (
       - 候选最终由 git 实际 remote 决定（有 remote 才有得查），不靠库里的
         `remote_url` 猜——`analyze` 读的是仓库自己的 config。
     */
-    const { targets, skipped } = pickTargets(db, body.ids)
-    if (targets.length === 0) {
-      throw badRequest(
-        skipped.length > 0
-          ? `没有可检查的项目：${skipped.length} 个被跳过（${skipped[0]}…）`
-          : '没有可检查的项目',
-      )
-    }
-
-    const task = createTask(
-      'check',
-      targets.map((t) => ({ id: t.id, name: t.name })),
-      { skipped: skipped.length },
-    )
-
-    // 后台跑；请求立刻返回，前端拿 id 去订阅 SSE
-    void runCheck(db, task, targets).catch((err: unknown) => {
-      failTask(task, err instanceof Error ? err.message : '检查失败')
-    })
-
+    // 与 Agent 的 run_check 工具共用同一个入口（范围规则只写一份）
+    const { task, skipped } = startCheckTask(db, body.ids)
     return reply.code(202).send({ ...taskSnapshot(task), skipped })
   })
 
   /** 勾选后 ff-only 更新，逐仓库串行 */
   fastify.post('/updates/apply', async (req, reply) => {
     const { ids } = applySchema.parse(req.body ?? {})
-    const all = loadTargets(db, ids)
-    // 归档不参与批量更新；暂停仍可手动更新（这里就是用户显式点名）
-    const found = all.filter((t) => t.archived !== 1)
-    if (found.length === 0) {
-      throw badRequest(
-        all.length > 0 ? '这些项目都已归档，不参与批量更新；恢复后再更新' : '这些项目都不在清单里',
-      )
-    }
-
-    const task = createTask(
-      'apply',
-      found.map((t) => ({ id: t.id, name: t.name })),
-      // 归档的项目不参与批量更新：把被排除的数量一并记进 task.created，避免「怎么少了几个」
-      { skipped: all.length - found.length },
-    )
-    void runApply(db, task, found).catch((err: unknown) => {
-      failTask(task, err instanceof Error ? err.message : '更新失败')
-    })
-
+    // Agent 更新卡片点击后走的是同一个入口（starts 带可选收尾回调，用于回写卡片结果）
+    const { task } = startApplyTask(db, ids)
     return reply.code(202).send(taskSnapshot(task))
   })
 
@@ -356,6 +321,70 @@ function pickTargets(
 
 function loadAll(db: DB): Target[] {
   return db.prepare(`${TARGET_SELECT} ORDER BY p.id`).all() as Target[]
+}
+
+/**
+ * 启动一条批量检查任务（POST /api/updates/check 与 Agent 的 run_check 共用）。
+ * 后台跑，立刻返回任务；范围规则见 pickTargets。
+ */
+export function startCheckTask(
+  db: DB,
+  ids?: number[],
+): { task: Task; skipped: string[] } {
+  const { targets, skipped } = pickTargets(db, ids)
+  if (targets.length === 0) {
+    throw badRequest(
+      skipped.length > 0
+        ? `没有可检查的项目：${skipped.length} 个被跳过（${skipped[0]}…）`
+        : '没有可检查的项目',
+    )
+  }
+  const task = createTask(
+    'check',
+    targets.map((t) => ({ id: t.id, name: t.name })),
+    { skipped: skipped.length },
+  )
+  void runCheck(db, task, targets).catch((err: unknown) => {
+    failTask(task, err instanceof Error ? err.message : '检查失败')
+  })
+  return { task, skipped }
+}
+
+export interface StartApplyOptions {
+  /** 任务收尾（无论成功、失败还是取消）后回调一次：Agent 卡片用它把四类结果回写消息 */
+  onFinished?: (task: Task) => void
+}
+
+/**
+ * 启动一条 ff-only 更新任务（POST /api/updates/apply 与 Agent 更新卡片共用）。
+ * 归档不参与批量更新；暂停仍可手动更新（用户显式点名）。
+ */
+export function startApplyTask(
+  db: DB,
+  ids: number[],
+  options: StartApplyOptions = {},
+): { task: Task; excluded: number } {
+  const all = loadTargets(db, ids)
+  const found = all.filter((t) => t.archived !== 1)
+  if (found.length === 0) {
+    throw badRequest(
+      all.length > 0 ? '这些项目都已归档，不参与批量更新；恢复后再更新' : '这些项目都不在清单里',
+    )
+  }
+  const task = createTask(
+    'apply',
+    found.map((t) => ({ id: t.id, name: t.name })),
+    // 归档的项目不参与批量更新：把被排除的数量一并记进 task.created，避免「怎么少了几个」
+    { skipped: all.length - found.length },
+  )
+  void runApply(db, task, found)
+    .catch((err: unknown) => {
+      failTask(task, err instanceof Error ? err.message : '更新失败')
+    })
+    .finally(() => {
+      options.onFinished?.(task)
+    })
+  return { task, excluded: all.length - found.length }
 }
 
 /**

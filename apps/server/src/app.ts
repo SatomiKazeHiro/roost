@@ -27,6 +27,9 @@ import { scanRoutes } from './routes/scan.ts'
 import { diagnosticsRoutes } from './routes/diagnostics.ts'
 import { dataRoutes } from './routes/data.ts'
 import { imageRoutes } from './routes/image.ts'
+import { agentRoutes } from './routes/agent.ts'
+import { markInterruptedStreaming } from './repos/agent.ts'
+import { abortAllAgentRuns } from './lib/agent/runs.ts'
 
  interface AppOptions {
   db?: DB
@@ -72,6 +75,8 @@ import { imageRoutes } from './routes/image.ts'
   slowRequestMs?: number
   /** 进度流的心跳间隔（测试注入用：默认 25 秒没法在用例里等） */
   sseHeartbeatMs?: number
+  /** Agent 模型请求的网络层（测试注入用：不让用例真去联网；也用于测试连接接口） */
+  agentFetch?: typeof fetch
   /**
    * 关停钩子：`POST /api/shutdown` 收到后**异步**调用（不能在请求处理里 await，
    * 否则会等自己去关掉正在处理的这个请求）。index.ts 用它接上真正的关停流程；
@@ -123,6 +128,12 @@ export function buildApp(options: AppOptions = {}) {
     backupsDir: backupsDir === null ? null : path.resolve(backupsDir),
     exportsDir: path.resolve(exportsDir),
   }
+  /*
+    服务重启后残留的 `streaming` 回答标成 `interrupted`（可重发）：
+    上一进程没来得及收尾的半截回复不能一直显示「生成中」。
+  */
+  markInterruptedStreaming(db)
+
   /*
     命令观察者：每条 git 命令记完后写 `git.command` 事件。
     - 成功命令用 **debug**（默认级别不落盘，只进内存环形缓冲/诊断包 activity）；
@@ -356,6 +367,13 @@ export function buildApp(options: AppOptions = {}) {
   app.register(gitRoutes(db), { prefix: '/api' })
   app.register(logoRoutes(db), { prefix: '/api' })
   app.register(updateRoutes(db, { heartbeatMs: options.sseHeartbeatMs }), { prefix: '/api' })
+  app.register(
+    agentRoutes(db, {
+      heartbeatMs: options.sseHeartbeatMs,
+      ...(options.agentFetch === undefined ? {} : { fetchImpl: options.agentFetch }),
+    }),
+    { prefix: '/api' },
+  )
   app.register(settingsRoutes(db), { prefix: '/api' })
   app.register(scanRoutes(db), { prefix: '/api' })
   app.register(diagnosticsRoutes(db), { prefix: '/api' })
@@ -370,6 +388,11 @@ export function buildApp(options: AppOptions = {}) {
   )
   app.register(imageRoutes(db, { fetchImpl: options.imageFetch, cacheDir: options.imageCacheDir }), {
     prefix: '/api',
+  })
+
+  // 关停时中止进行中的 Agent 模型请求，避免关闭过程被挂起的 fetch 拖住
+  app.addHook('onClose', async () => {
+    abortAllAgentRuns()
   })
 
   app.setNotFoundHandler((req, reply) => {

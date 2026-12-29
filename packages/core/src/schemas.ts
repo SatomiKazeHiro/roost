@@ -151,6 +151,26 @@ const categoryIconSchema = trimmed
   .transform((v) => v || null)
   .refine((v) => v === null || isCategoryIconKey(v), { message: '没有这个图标' })
 
+/* ---- Agent 对话（docs/AGENT.md） ---- */
+
+export const createAgentSessionSchema = z.object({
+  title: trimmed.min(1, '标题不能为空').max(100, '标题过长').optional(),
+})
+
+export const renameAgentSessionSchema = z.object({
+  title: trimmed.min(1, '标题不能为空').max(100, '标题过长'),
+})
+
+export const sendAgentMessageSchema = z.object({
+  content: trimmed.min(1, '消息不能为空').max(10_000, '消息过长（最多 10000 字）'),
+})
+
+export const testAgentConnectionSchema = z.object({
+  agentBaseUrl: z.string().trim().max(500).optional(),
+  agentApiKey: z.string().trim().max(1000).optional(),
+  agentModel: z.string().trim().max(200).optional(),
+})
+
 export const createCategorySchema = z.object({
   label: trimmed.min(1, '分类名不能为空').max(30, '分类名过长'),
   icon: categoryIconSchema,

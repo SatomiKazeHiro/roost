@@ -1,5 +1,6 @@
 import { Dialog } from '@/components/Dialog'
 import { useUiStore } from '@/store/ui'
+import { AgentSection } from './AgentSection'
 import { CategorySection } from './CategorySection'
 import { CommandsSection } from './CommandsSection'
 import { DataSection } from './DataSection'
@@ -12,12 +13,14 @@ import { useSaveSettings, useSettings } from './queries'
  * 设置。**只有这一个界面**——原来它是一整页（`/settings`），现在是一个弹窗：
  * 在清单页改个数字不该离开你正在看的东西。旧路由已经删掉。
  *
- * 分区**按「这个设置能对你机器做什么」分**，只有三组，各说各话：
+ * 分区**按「这个设置能对你机器做什么」分**，共四组，各说各话：
  *
  * 1. 清单：怎么整理这张表（分类、标签、导入前确认）。只写本机 SQLite。
  * 2. 联网检查与更新：什么时候联网、动什么文件。自动做的事必须留痕——
  *    跑过的命令在左侧导航条的「命令日志」里查，那是排查工具，不住在这里。
- * 3. 数据：记录 / 标签 / 分类的导出与导入、数据库备份（整库快照 + 自动留份）、
+ * 3. Agent 对话：用户主动发消息时才调用的模型 API（BYOK，Base URL / Key / 模型名）
+ *    与发送本机路径的隐私开关；不做后台自动调用。
+ * 4. 数据：记录 / 标签 / 分类的导出与导入、数据库备份（整库快照 + 自动留份）、
  *    回收站入口、数据库结构指纹。只读写本机数据库与数据目录下的 `exports/`、
  *    `backups/`，不联网、不动任何仓库；导出**不含派生状态**（检查结论 / 回收站），
  *    导入不覆盖已有项目。
@@ -77,6 +80,13 @@ export function SettingsDialog() {
         >
           <GitSection />
           <CommandsSection />
+        </SettingGroup>
+
+        <SettingGroup
+          title="Agent 对话"
+          note="只有你在 Agent 里发送消息时才会调用下面配置的模型 API；不做后台自动巡检。仓库信息只通过工具按需发送，scanDirs 等设置永不发送。"
+        >
+          <AgentSection />
         </SettingGroup>
 
         {/*

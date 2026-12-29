@@ -41,6 +41,11 @@ export interface AgentSession {
   updatedAt: string
 }
 
+/** 会话列表里的一行：多一个「是否正在运行」的指示（不同会话可并行） */
+export interface AgentSessionListItem extends AgentSession {
+  running: boolean
+}
+
 export type AgentRunStatus = 'done' | 'stopped' | 'error'
 
 /** 一轮 Agent 运行推给前端的事件（服务端落库后按顺序发出；SSE 层只负责搬运） */

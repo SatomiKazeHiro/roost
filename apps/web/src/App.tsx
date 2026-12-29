@@ -3,6 +3,7 @@ import { AppShell } from '@/layouts/AppShell'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { Workspace } from '@/features/projects/Workspace'
 import { ProjectDetailPage } from '@/pages/ProjectDetailPage'
+import { AgentPage } from '@/features/agent/AgentPage'
 import { EmptyState } from '@/components/ui'
 import { ProjectFormDialog } from '@/features/projects/ProjectFormDialog'
 import { ScanDialog } from '@/features/scan/ScanDialog'
@@ -43,6 +44,12 @@ export function App() {
               <Route path="/" element={null} />
               <Route path="/projects/:id" element={<ProjectDetailPage />} />
             </Route>
+            {/*
+              Agent 是全宽对话视图：不挤占清单工作区，也不参与清单的布局路由。
+              流由 store 的模块级管理持有，切到清单页时继续在后台收事件。
+            */}
+            <Route path="/agent" element={<AgentPage />} />
+            <Route path="/agent/:sessionId" element={<AgentPage />} />
             {/*
               `/preview`（开发用图标预览页）已经删掉：它无条件挂在路由上，打包产物里
               也走得到，却不是产品功能。图标规格改由 `assets/types/README.md` 与

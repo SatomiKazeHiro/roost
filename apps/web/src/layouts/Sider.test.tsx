@@ -37,6 +37,13 @@ describe('Sider', () => {
   it('非仓库路由没有激活项', () => {
     renderSider('/nope')
     expect(screen.getByRole('button', { name: '仓库' }).getAttribute('aria-current')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Agent' }).getAttribute('aria-current')).toBeNull()
+  })
+
+  it('页面菜单里有「Agent」，在 Agent 路由上处于激活态', () => {
+    renderSider('/agent/3')
+    expect(screen.getByRole('button', { name: 'Agent' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('button', { name: '仓库' }).getAttribute('aria-current')).toBeNull()
   })
 
   it('设置按钮打开设置弹窗', () => {

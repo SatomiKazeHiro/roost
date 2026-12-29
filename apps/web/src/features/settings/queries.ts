@@ -17,6 +17,26 @@ export interface Settings {
   scanDirs: string[]
   /** README 图片白名单的用户附加清单（只加不减；内置清单始终在） */
   imageHosts: string[]
+  /** Agent：OpenAI 兼容 Base URL（空串 = 未配置） */
+  agentBaseUrl: string
+  /** Agent API Key 是否已保存在服务端；GET 永不返回明文 Key */
+  agentApiKeyConfigured: boolean
+  /** Agent 模型名（空串 = 未配置） */
+  agentModel: string
+  /** 工具结果是否把本机绝对路径发给模型（默认开） */
+  agentSharePaths: boolean
+}
+
+/** PATCH 允许的字段：Key 只在写入时出现（空串清除、非空替换、不传保留） */
+export type SettingsPatch = Partial<Omit<Settings, 'agentApiKeyConfigured'>> & {
+  agentApiKey?: string
+}
+
+export interface AgentConnectionTestResult {
+  ok: boolean
+  model?: string
+  code?: string
+  message?: string
 }
 
 export function useSettings() {
@@ -30,10 +50,19 @@ export function useSettings() {
 export function useSaveSettings() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (patch: Partial<Settings>) =>
+    mutationFn: (patch: SettingsPatch) =>
       api.patch<{ settings: Settings }>('/settings', patch).then((r) => r.settings),
     onSuccess: (settings) => {
       qc.setQueryData(queryKeys.settings, settings)
     },
   })
+}
+
+/** 测试连接：把当前草稿（或已保存配置）发给服务端做一次最小请求，不重试 */
+export function testAgentConnection(input: {
+  agentBaseUrl?: string
+  agentApiKey?: string
+  agentModel?: string
+}): Promise<AgentConnectionTestResult> {
+  return api.post<AgentConnectionTestResult>('/agent/test-connection', input)
 }
