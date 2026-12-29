@@ -173,6 +173,36 @@ describe('Agent 页面', () => {
     )
   })
 
+  it('用户与 Agent 消息都带悬浮时间（time 元素，今天显示 HH:mm）', async () => {
+    const stamp = new Date().toISOString()
+    server.use(
+      http.get('/api/agent/sessions/:id/messages', () =>
+        HttpResponse.json({
+          session: { ...session, running: false },
+          messages: [
+            message({ id: 1, role: 'user', content: '问个问题', createdAt: stamp, updatedAt: stamp }),
+            message({
+              id: 2,
+              role: 'assistant',
+              content: '这是回答',
+              createdAt: stamp,
+              updatedAt: stamp,
+            }),
+          ],
+          activeRun: null,
+        }),
+      ),
+    )
+    renderAgent('/agent/1')
+    expect(await screen.findByText('这是回答')).toBeTruthy()
+    const times = Array.from(document.querySelectorAll('time.agent-msg-time'))
+    expect(times).toHaveLength(2)
+    for (const el of times) {
+      expect(el.getAttribute('datetime')).toBe(stamp)
+      expect(el.textContent).toMatch(/^\d{2}:\d{2}$/)
+    }
+  })
+
   it('会话运行中切换会话：侧栏仍显示转圈，运行结束后自动停止', async () => {
     const other = {
       ...session,

@@ -1174,18 +1174,47 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
 .agent-messages-inner {
   display: flex;
   flex-direction: column;
-  gap: 1.1rem;
+  gap: 1.9rem;
   max-width: 42.5rem;
   margin: 0 auto;
 }
 .agent-turn {
   display: flex;
   flex-direction: column;
-  gap: 0.8rem;
+  gap: 1.6rem;
   min-width: 0;
 }
 .agent-msg {
+  position: relative;
   min-width: 0;
+}
+.agent-msg-time {
+  position: absolute;
+  top: calc(100% + 0.42rem);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
+  color: var(--color-ink-3);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  pointer-events: none;
+  user-select: none;
+}
+.agent-msg-user .agent-msg-time {
+  right: 0.2rem;
+}
+.agent-msg-assistant .agent-msg-time {
+  left: 0;
+}
+.agent-msg:hover .agent-msg-time,
+.agent-msg:focus-within .agent-msg-time {
+  opacity: 1;
+}
+@media (hover: none) {
+  .agent-msg-time {
+    opacity: 1;
+  }
 }
 .agent-msg-user {
   display: flex;

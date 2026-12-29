@@ -20,6 +20,23 @@ export function formatRelative(iso: string | null): string {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
+/** 聊天气泡悬浮显示的时间：今天 HH:mm，同年 MM-DD HH:mm，跨年 YYYY-MM-DD HH:mm。 */
+export function formatMessageTime(iso: string, now: Date = new Date()): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  if (sameDay) return time
+  if (d.getFullYear() === now.getFullYear()) {
+    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${time}`
+  }
+  return `${formatDate(iso)} ${time}`
+}
+
 /** 字节 → 人读的体积。**不四舍五入成整数 MB**：按钮上写着「1 MB」而实际是 1.2 MB，
  *  用户点下去才发现被截断，就晚了。 */
 export function formatBytes(n: number): string {

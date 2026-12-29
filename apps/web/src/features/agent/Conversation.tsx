@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Check, Loader2 } from 'lucide-react'
 import { AGENT_CONTEXT_CHAR_BUDGET, type AgentMessage } from '@roost/core'
 import { Button, ErrorNote, Textarea } from '@/components/ui'
-import { formatRelative } from '@/lib/format'
+import { formatMessageTime, formatRelative } from '@/lib/format'
 import { MarkdownBody } from '@/features/readme/MarkdownBody'
 import { ContextRing } from './ContextRing'
 import { ProposalCard } from './ProposalCard'
@@ -82,9 +82,15 @@ export function Conversation({
 
   const renderEntry = ({ message, index }: TurnEntry) => {
     if (message.role === 'user') {
+      const time = formatMessageTime(message.createdAt)
       return (
         <div key={message.id} className="agent-msg agent-msg-user">
           <div className="agent-bubble-user whitespace-pre-wrap">{message.content}</div>
+          {time ? (
+            <time className="agent-msg-time" dateTime={message.createdAt}>
+              {time}
+            </time>
+          ) : null}
         </div>
       )
     }
@@ -110,6 +116,7 @@ export function Conversation({
     if (message.content === '' && message.status !== 'streaming' && message.status !== 'error') {
       return null
     }
+    const time = formatMessageTime(message.createdAt)
     return (
       <div key={message.id} className="agent-msg agent-msg-assistant">
         {message.content !== '' ? (
@@ -144,6 +151,11 @@ export function Conversation({
               {resending ? '重发中…' : '重发'}
             </Button>
           </div>
+        ) : null}
+        {time ? (
+          <time className="agent-msg-time" dateTime={message.createdAt}>
+            {time}
+          </time>
         ) : null}
       </div>
     )
