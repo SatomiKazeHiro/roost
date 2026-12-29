@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { ArrowDown } from 'lucide-react'
 import type {
   AgentApplyOutcome,
   AgentMessage,
@@ -95,44 +96,48 @@ export function ProposalCard({ message }: { message: AgentMessage }) {
 
   return (
     <section className="agent-card" aria-label="更新提议">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-[13px] font-semibold text-ink">更新提议（{proposal.items.length} 个仓库）</p>
-        {proposal.status === 'done' ? (
-          <span className="text-[12px] text-ink-3">已处理</span>
-        ) : proposal.status === 'running' ? (
-          <span className="text-[12px] text-ink-2">正在更新…</span>
-        ) : null}
+      <div className="agent-card-head">
+        <div className="agent-card-title">
+          <ArrowDown size={15} aria-hidden />
+          更新提议 <span className="agent-card-count">{proposal.items.length} 个仓库</span>
+        </div>
+        {status === 'done' ? (
+          <span className="agent-card-status">已处理</span>
+        ) : status === 'running' ? (
+          <span className="agent-card-status">正在更新…</span>
+        ) : (
+          <span className="agent-card-status">待确认</span>
+        )}
       </div>
 
-      <ul className="mt-2 flex flex-col gap-1.5">
+      <ul className="agent-card-items">
         {proposal.items.map((item) => (
-          <li key={item.projectId} className="text-[13px] leading-[1.55]">
-            <span className="font-medium text-ink">{item.name}</span>
-            <span className="ml-2 text-ink-2">{item.reason}</span>
+          <li key={item.projectId} className="agent-card-item">
+            <span className="agent-card-item-name">{item.name}</span>
+            <span className="agent-card-item-reason">{item.reason}</span>
+            <span className="agent-card-tag">可更新</span>
           </li>
         ))}
       </ul>
 
       {proposal.skipped.length > 0 ? (
-        <p className="mt-2 text-[12px] leading-[1.55] text-ink-3">
+        <p className="agent-card-skipped">
           未包含 {proposal.skipped.length} 个：
           {proposal.skipped.map((s) => `${s.name ?? '某个仓库'}（${s.reason}）`).join('；')}
         </p>
       ) : null}
 
       {proposal.results && proposal.results.length > 0 ? (
-        <div className="mt-3 border-t border-line-soft pt-2">
-          <p className="text-[12.5px] font-medium leading-[1.55] text-ink">
-            {summarizeProposalResults(proposal.results)}
-          </p>
-          <ul className="mt-1.5 flex flex-col gap-1">
+        <div className="agent-card-results">
+          <p className="agent-card-results-summary">{summarizeProposalResults(proposal.results)}</p>
+          <ul className="agent-card-results-list">
             {proposal.results.map((result) => (
-              <li key={result.projectId} className="text-[12.5px] leading-[1.55]">
-                <span className="text-ink">{result.name}</span>
-                <span className={`ml-2 font-medium ${OUTCOME_CLASS[result.outcome]}`}>
+              <li key={result.projectId} className="agent-card-result">
+                <span className="agent-card-result-name">{result.name}</span>
+                <span className={`agent-card-result-outcome ${OUTCOME_CLASS[result.outcome]}`}>
                   {OUTCOME_LABEL[result.outcome]}
                 </span>
-                {result.reason ? <span className="ml-2 text-ink-3">{result.reason}</span> : null}
+                {result.reason ? <span className="agent-card-result-reason">{result.reason}</span> : null}
               </li>
             ))}
           </ul>
@@ -140,30 +145,30 @@ export function ProposalCard({ message }: { message: AgentMessage }) {
       ) : null}
 
       {error ? (
-        <div className="mt-2">
+        <div className="agent-card-error">
           <ErrorNote message={error} />
         </div>
       ) : null}
 
       {proposal.status === 'pending' ? (
-        <div className="mt-3">
+        <div className="agent-card-foot">
           <Button variant="primary" disabled={applying} onClick={() => void apply()}>
             {applying ? '正在启动…' : `更新这 ${proposal.items.length} 个`}
           </Button>
-          <p className="mt-1.5 text-[11.5px] text-ink-3">
+          <p className="agent-card-hint">
             点击后会重新校验每个仓库，并走现有更新闸门（改写告警 / 脏工作区 / 归档等）。
           </p>
         </div>
       ) : null}
 
       {proposal.status === 'done' ? (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="agent-card-foot">
           <Button size="sm" disabled={following || sessionBusy} onClick={() => void followUp()}>
             {following ? '发送中…' : '继续分析'}
           </Button>
-          <span className="text-[11.5px] text-ink-3">
+          <p className="agent-card-hint">
             {sessionBusy ? 'Agent 正在运行…' : '让 Agent 总结这次结果，并看看还有哪些仓库可以更新'}
-          </span>
+          </p>
         </div>
       ) : null}
     </section>

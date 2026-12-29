@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { http, HttpResponse } from 'msw'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -76,6 +76,7 @@ beforeEach(() => {
   useUiStore.setState({ settingsOpen: false })
   server.use(
     http.get('/api/settings', () => HttpResponse.json({ settings: baseSettings })),
+    http.get('/api/projects', () => HttpResponse.json({ projects: [] })),
     http.get('/api/agent/sessions', () =>
       HttpResponse.json({ sessions: [{ ...session, running: false }] }),
     ),
@@ -170,6 +171,50 @@ describe('Agent 页面', () => {
     await waitFor(() =>
       expect((screen.getByLabelText('给 Agent 发消息') as HTMLTextAreaElement).disabled).toBe(false),
     )
+  })
+
+  it('会话运行中切换会话：侧栏仍显示转圈，运行结束后自动停止', async () => {
+    const other = {
+      ...session,
+      id: 2,
+      title: '另一个会话',
+      updatedAt: '2026-12-28T10:00:00.000Z',
+      running: false,
+    }
+    const list = [{ ...session, id: 1, title: '运行中的会话', running: false }, other]
+    server.use(
+      http.get('/api/agent/sessions', () => HttpResponse.json({ sessions: list })),
+      http.get('/api/agent/sessions/:id/messages', ({ params }) => {
+        const id = Number(params.id)
+        const found = list.find((item) => item.id === id)!
+        return HttpResponse.json({
+          session: found,
+          messages:
+            id === 2
+              ? [message({ id: 30, sessionId: 2, role: 'user', content: '在另一个会话里' })]
+              : [],
+          activeRun: null,
+        })
+      }),
+      http.post('/api/agent/sessions/:id/messages', () =>
+        HttpResponse.json({ runId: 'run-a', sessionId: 1 }, { status: 202 }),
+      ),
+    )
+    renderAgent('/agent/1')
+    await screen.findByRole('heading', { name: '运行中的会话' })
+    const sidebar = screen.getByRole('complementary', { name: '会话列表' })
+    fireEvent.change(screen.getByLabelText('给 Agent 发消息'), { target: { value: '开始处理' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+    expect(within(sidebar).getByLabelText('运行中')).toBeTruthy()
+
+    fireEvent.click(within(sidebar).getByRole('button', { name: '另一个会话' }))
+    expect(await screen.findByRole('heading', { name: '另一个会话' })).toBeTruthy()
+    expect(await screen.findByText('在另一个会话里')).toBeTruthy()
+    expect(within(sidebar).getByLabelText('运行中')).toBeTruthy()
+
+    FakeEventSource.instances[0]!.emit({ type: 'closed' })
+    await waitFor(() => expect(within(sidebar).queryByLabelText('运行中')).toBeNull())
   })
 
   it('工具步骤折叠展示摘要，失败标红', async () => {
@@ -273,7 +318,10 @@ describe('Agent 页面', () => {
     )
 
     renderAgent('/agent/1')
-    const cardTitle = await screen.findByText('更新提议（1 个仓库）')
+    const cardTitle = await screen.findByText('更新提议')
+    expect(screen.getByText('1 个仓库')).toBeTruthy()
+    expect(screen.getByText('待确认')).toBeTruthy()
+    expect(screen.getByText('可更新')).toBeTruthy()
     expect(screen.getAllByText('demo').length).toBeGreaterThan(0)
     // 提议卡片排在同一轮最终回复之后，避免「弹卡后又接内容」
     const finalReply = screen.getByText('确认后点击卡片更新。')
@@ -355,7 +403,7 @@ describe('Agent 页面', () => {
       ),
     )
     renderAgent('/agent/1')
-    const summary = await screen.findByText('工具调用（3 次）')
+    const summary = await screen.findByText('3 次工具调用')
     expect(screen.getByText('失败 1 个')).toBeTruthy()
     expect(summary.closest('details')?.hasAttribute('open')).toBe(false)
   })
@@ -392,6 +440,7 @@ describe('Agent 页面', () => {
     )
     renderAgent('/agent/1')
     const ring = await screen.findByRole('img', { name: '上下文占用 100%，已超出上限' })
+    expect(screen.getByText('100%')).toBeTruthy()
     expect(ring.getAttribute('title')).toContain('超过上限')
     expect(ring.getAttribute('title')).toContain('下一轮会省略最早的 3 条消息')
     const sendButton = screen.getByRole('button', { name: '发送' })
@@ -559,6 +608,53 @@ describe('Agent 页面', () => {
     expect(await screen.findByRole('heading', { name: '有什么可以帮你？' })).toBeTruthy()
     expect(created).toBe(false)
     expect(screen.getByRole('complementary', { name: '会话列表' })).toBeTruthy()
+  })
+
+  it('会话侧栏：按今天/更早分组，可搜索过滤，并显示本地仓库统计', async () => {
+    const now = new Date()
+    const today = { ...session, updatedAt: now.toISOString(), running: false }
+    const earlier = {
+      ...session,
+      id: 2,
+      title: '部署项目梳理',
+      updatedAt: new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString(),
+      running: false,
+    }
+    server.use(
+      http.get('/api/agent/sessions', () => HttpResponse.json({ sessions: [today, earlier] })),
+      http.get('/api/projects', () =>
+        HttpResponse.json({
+          projects: [
+            { id: 1, name: 'a', attention: 'ready' },
+            { id: 2, name: 'b', attention: 'synced' },
+            { id: 3, name: 'c', attention: 'ready' },
+          ],
+        }),
+      ),
+    )
+    renderAgent('/agent/1')
+    const sidebar = await screen.findByRole('complementary', { name: '会话列表' })
+    expect(await within(sidebar).findByText('今天')).toBeTruthy()
+    expect(within(sidebar).getByText('更早')).toBeTruthy()
+    expect(within(sidebar).getByText('更新建议')).toBeTruthy()
+    expect(within(sidebar).getByText('部署项目梳理')).toBeTruthy()
+
+    const foot = await within(sidebar).findByText(/本地仓库/)
+    expect(foot.textContent?.replace(/\s+/g, ' ')).toContain('本地仓库 3')
+    expect(within(sidebar).getByText(/可更新/).textContent?.replace(/\s+/g, ' ')).toContain(
+      '可更新 2',
+    )
+
+    const search = screen.getByLabelText('搜索会话')
+    fireEvent.change(search, { target: { value: '部署' } })
+    expect(within(sidebar).queryByText('更新建议')).toBeNull()
+    expect(within(sidebar).getByText('部署项目梳理')).toBeTruthy()
+
+    fireEvent.change(search, { target: { value: '不存在' } })
+    expect(within(sidebar).getByText('没有匹配的会话')).toBeTruthy()
+
+    fireEvent.change(search, { target: { value: '' } })
+    expect(within(sidebar).getByText('更新建议')).toBeTruthy()
   })
 
   it('会话列表：可重命名；删除需确认且永久删除', async () => {

@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Roost Agent · 页面优化静态方案</title>
+<style>
+  :root {
+    --font-sans: 'Inter', 'IBM Plex Sans', ui-sans-serif, system-ui, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+    --bg: #ffffff;
+    --rail: #f8fafd;
+    --sunken: #f2f2f4;
+    --line: #e5e5e8;
+    --line-soft: #f0f0f2;
+    --ink: #0d0d0f;
+    --ink-2: #5c5c66;
+    --ink-3: #6b6b76;
+    --hint: #93939d;
+    --accent: #2563eb;
+    --accent-ink: #1d4ed8;
+    --accent-wash: #eff4ff;
+    --ok: #116b32;
+    --ok-bg: #dcf5e4;
+    --amber: #8a6100;
+    --amber-bg: #fdf3d3;
+    --bad: #c62a2f;
+    --bad-bg: #fdeceb;
+    --flat: #5c5c66;
+    --flat-bg: #f2f2f4;
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: light; height: 100%; }
+  body {
+    margin: 0;
+    background: #f4f5f7;
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input { font: inherit; }
+  .i { width: 16px; height: 16px; display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  .mono { font-family: var(--font-mono); }
+
+  /* 预览页外壳：只做展示，不进入产品界面 */
+  .masthead { background: #fff; border-bottom: 1px solid var(--line); }
+  .masthead-inner { max-width: 1400px; margin: 0 auto; padding: 18px 28px 16px; display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
+  .brand-line { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .brand-mark { width: 22px; height: 22px; display: block; }
+  .brand-name { font-family: var(--font-mono); font-size: 14px; font-weight: 600; letter-spacing: -0.02em; }
+  .brand-sep { width: 1px; height: 14px; background: var(--line); margin: 0 2px; }
+  .brand-sub { font-size: 12.5px; color: var(--ink-3); }
+  .masthead h1 { margin: 0; font-size: 22px; line-height: 1.25; letter-spacing: -0.02em; font-weight: 600; }
+  .masthead p { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); max-width: 720px; }
+  .masthead-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex-shrink: 0; }
+  .status-pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--rail); font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .masthead-note { font-size: 11.5px; color: var(--ink-3); }
+
+  .scheme-nav-wrap { position: sticky; top: 0; z-index: 20; background: rgba(244,245,247,.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  .scheme-nav { max-width: 1400px; margin: 0 auto; padding: 10px 28px; display: flex; align-items: center; gap: 6px; overflow-x: auto; }
+  .scheme-tab { display: inline-flex; align-items: center; gap: 9px; height: 34px; padding: 0 12px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--ink-2); font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .scheme-tab:hover { background: #fff; border-color: var(--line); color: var(--ink); }
+  .scheme-tab[aria-selected="true"] { background: #fff; border-color: var(--line); color: var(--accent-ink); font-weight: 500; }
+  .tab-letter { width: 18px; height: 18px; display: grid; place-items: center; border: 1px solid currentColor; border-radius: 3px; font-family: var(--font-mono); font-size: 11px; line-height: 1; }
+  .scheme-tab[aria-selected="true"] .tab-letter { background: var(--accent-wash); border-color: var(--accent); }
+  .scheme-nav-note { margin-left: auto; font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
+
+  .stage { max-width: 1400px; margin: 0 auto; padding: 24px 28px 44px; }
+  .scheme-panel { display: none; }
+  .scheme-panel.is-active { display: block; }
+  .scheme-meta { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 14px; flex-wrap: wrap; }
+  .scheme-kicker { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-3); }
+  .scheme-kicker b { color: var(--accent-ink); font-weight: 600; }
+  .scheme-meta h2 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+  .scheme-meta p { margin: 4px 0 0; font-size: 12.5px; color: var(--ink-2); max-width: 760px; }
+  .scheme-tags { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 3px; background: #fff; color: var(--ink-2); font-size: 11.5px; white-space: nowrap; }
+
+  .app-frame { width: 100%; height: 780px; min-height: 640px; display: grid; grid-template-rows: 36px minmax(0, 1fr); overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  .titlebar { display: flex; align-items: center; gap: 8px; padding: 0 0 0 12px; border-bottom: 1px solid var(--line); background: #fff; }
+  .titlebar .brand-mark { width: 16px; height: 16px; }
+  .titlebar-brand { font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; letter-spacing: -0.02em; }
+  .titlebar-sub { font-size: 11.5px; color: var(--ink-3); }
+  .win-controls { margin-left: auto; display: flex; align-self: stretch; }
+  .win-btn { width: 40px; display: grid; place-items: center; color: var(--ink-2); }
+  .win-btn .i { width: 13px; height: 13px; }
+  .app-body { display: grid; grid-template-columns: 48px minmax(0, 1fr); min-height: 0; }
+  .sider { display: flex; flex-direction: column; align-items: center; padding: 8px 0; gap: 4px; border-right: 1px solid var(--line); background: #fff; }
+  .sider-btn { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 4px; background: transparent; color: var(--ink-2); }
+  .sider-btn:hover { background: var(--flat-bg); color: var(--ink); }
+  .sider-btn.is-active { background: var(--accent-wash); color: var(--accent-ink); }
+  .sider-bottom { margin-top: auto; display: flex; flex-direction: column; gap: 4px; }
+  .agent-page { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
+  .agent-notice { display: none; }
+
+  /* 三个方案共享的对话内容组件 */
+  .agent { display: grid; flex: 1; min-width: 0; min-height: 0; }
+  .agent-a { grid-template-columns: 224px minmax(0, 1fr); }
+  .agent-b { grid-template-columns: 244px minmax(0, 1fr); }
+  .agent-c { grid-template-columns: 204px minmax(0, 1fr) 276px; }
+
+  .sidebar { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: #fff; }
+  .sidebar-rail { background: var(--rail); }
+  .side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 12px 9px; }
+  .side-title { font-size: 12px; font-weight: 600; color: var(--ink); }
+  .side-count { margin-left: 6px; font-family: var(--font-mono); font-size: 11px; font-weight: 400; color: var(--ink-3); }
+  .btn-ghost-sm { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 7px; border: 1px solid var(--line); border-radius: 3px; background: #fff; color: var(--ink-2); font-size: 11.5px; cursor: pointer; }
+  .btn-ghost-sm .i { width: 13px; height: 13px; }
+  .btn-ghost-sm:hover { border-color: var(--ink-3); color: var(--ink); }
+  .side-search { margin: 0 10px 8px; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: var(--ink-3); font-size: 12px; }
+  .side-search .i { width: 13px; height: 13px; }
+  .side-section { padding: 8px 10px 3px; font-size: 11px; color: var(--ink-3); }
+  .sessions { flex: 1; overflow: hidden; padding: 0 7px 8px; display: flex; flex-direction: column; gap: 2px; }
+  .session { display: flex; align-items: center; gap: 7px; min-height: 34px; padding: 6px 8px; border: 1px solid transparent; border-radius: 4px; color: var(--ink-2); font-size: 12.5px; position: relative; }
+  .session-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .session-time { flex-shrink: 0; font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3); }
+  .session.is-active { background: var(--accent-wash); color: var(--accent-ink); font-weight: 500; }
+  .agent-a .session.is-active { box-shadow: inset 2px 0 0 var(--accent); border-radius: 0 4px 4px 0; }
+  .agent-b .session.is-active { background: #fff; border-color: var(--line); box-shadow: none; }
+  .agent-b .session.is-active::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+  .agent-c .session.is-active { background: var(--accent-wash); }
+  .session-dot { width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid var(--accent); flex-shrink: 0; }
+  .side-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--line-soft); font-size: 11px; color: var(--ink-3); }
+  .side-foot .mono { color: var(--ink-2); }
+  .side-stat-ok { display: inline-flex; align-items: center; gap: 5px; color: var(--ok); }
+  .side-stat-ok::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--ok); }
+
+  .main { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; background: var(--bg); }
+  .main-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 18px; border-bottom: 1px solid var(--line); background: #fff; min-width: 0; }
+  .main-title-wrap { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .main-title { font-size: 13.5px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .main-sub { font-size: 11px; color: var(--ink-3); display: flex; align-items: center; gap: 5px; }
+  .main-sub .sep { color: var(--line); }
+  .head-actions { display: flex; align-items: center; gap: 4px; }
+  .icon-btn { width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 3px; background: transparent; color: var(--ink-3); }
+  .icon-btn .i { width: 15px; height: 15px; }
+  .head-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border: 1px solid var(--line); border-radius: 3px; color: var(--ink-2); font-size: 11px; background: var(--rail); }
+
+  .messages { min-height: 0; overflow: auto; padding: 20px 24px 14px; scrollbar-width: thin; scrollbar-color: #d4d4dc transparent; }
+  .messages-inner { display: flex; flex-direction: column; gap: 15px; margin: 0 auto; max-width: 724px; }
+  .agent-b .messages-inner { max-width: 680px; gap: 18px; }
+  .agent-c .messages-inner { max-width: 660px; }
+  .turn { display: flex; flex-direction: column; gap: 13px; min-width: 0; }
+  .msg-user { display: flex; justify-content: flex-end; }
+  .bubble-user { max-width: 78%; padding: 8px 12px; border-radius: 8px; background: var(--accent-wash); color: var(--ink); font-size: 13px; line-height: 1.6; }
+  .msg-assistant { font-size: 13.5px; line-height: 1.68; color: var(--ink); min-width: 0; }
+  .msg-assistant p { margin: 0 0 8px; }
+  .msg-assistant p:last-child { margin-bottom: 0; }
+  .msg-assistant ul { margin: 5px 0 8px; padding-left: 18px; }
+  .msg-assistant li { margin: 3px 0; }
+  .msg-assistant code { padding: 1px 4px; border-radius: 3px; background: var(--sunken); font-family: var(--font-mono); font-size: 12px; }
+  .repo-name { font-family: var(--font-mono); font-weight: 600; font-size: 12.5px; letter-spacing: -0.01em; }
+  .delta { display: inline-flex; align-items: center; height: 19px; padding: 0 6px; border-radius: 3px; background: var(--ok-bg); color: var(--ok); font-size: 11px; font-weight: 500; white-space: nowrap; }
+  .delta.flat { background: var(--flat-bg); color: var(--flat); font-weight: 400; }
+  .assistant-note { color: var(--ink-2); font-size: 12.5px; }
+  .tool-group { border: 1px solid var(--line); border-radius: 4px; background: #fff; font-size: 12px; }
+  .tool-group summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 32px; padding: 0 10px; cursor: pointer; list-style: none; color: var(--ink-2); }
+  .tool-group summary::-webkit-details-marker { display: none; }
+  .tool-group summary .t-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .tool-group summary .i { width: 14px; height: 14px; color: var(--ink-3); }
+  .tool-group summary .t-right { color: var(--ink-3); font-size: 11.5px; display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .tool-group summary .chev { width: 13px; height: 13px; }
+  .tool-group[open] summary .chev { transform: rotate(90deg); }
+  .tool-group-body { display: flex; flex-direction: column; gap: 0; padding: 4px 10px 7px; border-top: 1px solid var(--line-soft); }
+  .tool-row { display: flex; align-items: center; gap: 8px; min-height: 28px; color: var(--ink-2); font-size: 12px; }
+  .tool-row .i { width: 13px; height: 13px; color: var(--ink-3); }
+  .tool-row .t-name { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink); }
+  .tool-row .t-detail { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tool-row .t-status { margin-left: auto; color: var(--ink-3); font-size: 11px; flex-shrink: 0; }
+  .agent-b .tool-group { border: 0; border-left: 2px solid var(--line); border-radius: 0; background: transparent; }
+  .agent-b .tool-group summary { padding: 0 0 0 11px; height: 26px; }
+  .agent-b .tool-group-body { border-top: 0; padding: 2px 0 2px 11px; }
+
+  .proposal { border: 1px solid var(--line); border-radius: 4px; background: #fff; padding: 13px 14px 12px; }
+  .proposal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .proposal-title { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--ink); }
+  .proposal-title .i { width: 15px; height: 15px; color: var(--accent-ink); }
+  .proposal-title .count { font-family: var(--font-mono); font-weight: 500; color: var(--ink-2); font-size: 12px; }
+  .proposal-badge { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border: 1px solid var(--line); border-radius: 3px; color: var(--ink-2); font-size: 11px; background: var(--rail); white-space: nowrap; }
+  .proposal-items { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .proposal-item { display: flex; align-items: baseline; gap: 10px; font-size: 12.5px; line-height: 1.55; }
+  .proposal-item .item-name { flex-shrink: 0; width: 108px; }
+  .proposal-item .item-reason { color: var(--ink-2); flex: 1; }
+  .proposal-skipped { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line-soft); font-size: 11.5px; color: var(--ink-3); }
+  .proposal-foot { margin-top: 11px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .btn-primary { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border: 1px solid var(--accent); border-radius: 3px; background: var(--accent); color: #fff; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+  .btn-primary .i { width: 14px; height: 14px; }
+  .proposal-hint { font-size: 11px; color: var(--ink-3); }
+
+  .agent-b .proposal { padding: 0; border-radius: 4px; overflow: hidden; }
+  .agent-b .proposal-head { padding: 12px 14px 10px; }
+  .agent-b .proposal-items { margin-top: 0; gap: 0; border-top: 1px solid var(--line); }
+  .agent-b .proposal-item { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line-soft); }
+  .agent-b .proposal-item .item-name { width: auto; }
+  .agent-b .proposal-skipped { margin: 0; padding: 8px 14px; }
+  .agent-b .proposal-foot { margin: 0; padding: 11px 14px 12px; border-top: 1px solid var(--line); }
+  .agent-b .proposal-hint { max-width: 330px; }
+
+  .composer { padding: 10px 24px 12px; border-top: 1px solid var(--line); background: #fff; }
+  .composer-inner { max-width: 724px; margin: 0 auto; }
+  .agent-b .composer-inner { max-width: 680px; }
+  .agent-c .composer-inner { max-width: 660px; }
+  .composer-box { padding: 9px 10px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+  .agent-b .composer-box { background: var(--rail); border-color: var(--line); }
+  .agent-a .composer-box { box-shadow: 0 0 0 3px var(--rail); border-color: #dcdce2; }
+  .composer-text { min-height: 38px; padding: 2px 2px 4px; color: var(--ink-3); font-size: 13px; line-height: 1.5; }
+  .composer-bottom { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 2px; }
+  .composer-hint { font-size: 11px; color: var(--ink-3); }
+  .composer-actions { display: flex; align-items: center; gap: 8px; }
+  .context-meta { display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+  .context-ring { width: 18px; height: 18px; border-radius: 50%; display: inline-grid; place-items: center; background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--line) 0); flex-shrink: 0; }
+  .context-ring::after { content: ''; width: 11px; height: 11px; border-radius: 50%; background: #fff; }
+
+  /* 方案 C：右侧检查栏 */
+  .inspector { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border-left: 1px solid var(--line); background: var(--rail); }
+  .inspector-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 10px; border-bottom: 1px solid var(--line-soft); font-size: 12px; font-weight: 600; color: var(--ink); }
+  .inspector-head .icon-btn { width: 22px; height: 22px; }
+  .inspector-section { padding: 13px 14px; border-bottom: 1px solid var(--line-soft); }
+  .inspector-label { font-size: 11px; color: var(--ink-3); margin-bottom: 9px; }
+  .context-summary { display: flex; align-items: center; gap: 12px; }
+  .context-ring-lg { width: 54px; height: 54px; background: conic-gradient(var(--accent) calc(var(--p) * 1%), var(--line) 0); }
+  .context-ring-lg::after { width: 41px; height: 41px; background: var(--rail); }
+  .context-lg-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .context-lg-num { font-family: var(--font-mono); font-size: 18px; font-weight: 600; letter-spacing: -0.03em; color: var(--ink); line-height: 1; }
+  .context-lg-chars { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-2); }
+  .context-bar { height: 3px; margin-top: 11px; background: var(--line); border-radius: 2px; overflow: hidden; }
+  .context-bar span { display: block; width: 38%; height: 100%; background: var(--accent); }
+  .context-note { margin-top: 8px; font-size: 11px; line-height: 1.5; color: var(--ink-3); }
+  .repo-counts { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-radius: 4px; background: #fff; overflow: hidden; }
+  .repo-count { padding: 9px 8px 8px; border-right: 1px solid var(--line-soft); }
+  .repo-count:last-child { border-right: 0; }
+  .repo-count b { display: block; font-family: var(--font-mono); font-size: 17px; line-height: 1.1; font-weight: 600; letter-spacing: -0.03em; }
+  .repo-count span { display: block; margin-top: 4px; font-size: 10.5px; color: var(--ink-3); white-space: nowrap; }
+  .repo-count.ok b { color: var(--ok); }
+  .repo-count.flat b { color: var(--ink-2); }
+  .inspector-list { display: flex; flex-direction: column; gap: 7px; }
+  .inspector-row { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--ink-2); min-width: 0; }
+  .inspector-row .name { font-family: var(--font-mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .inspector-row .tag-ok { margin-left: auto; flex-shrink: 0; color: var(--ok); background: var(--ok-bg); border-radius: 3px; padding: 1px 5px; font-size: 10.5px; }
+  .inspector-tools { display: flex; flex-direction: column; gap: 8px; }
+  .inspector-tool { display: flex; align-items: flex-start; gap: 7px; font-size: 11.5px; line-height: 1.45; color: var(--ink-2); }
+  .inspector-tool .i { width: 13px; height: 13px; margin-top: 1px; color: var(--ink-3); }
+  .inspector-tool b { display: block; font-family: var(--font-mono); font-size: 11px; font-weight: 500; color: var(--ink); }
+  .inspector-foot { margin-top: auto; padding: 10px 14px; border-top: 1px solid var(--line-soft); font-size: 11px; color: var(--ink-3); }
+
+  .notes { margin-top: 18px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--line); }
+  .note { padding: 15px 18px 4px 0; }
+  .note + .note { padding-left: 18px; border-left: 1px solid var(--line); }
+  .note h3 { margin: 0 0 6px; font-size: 11.5px; font-weight: 600; color: var(--ink); }
+  .note p { margin: 0; font-size: 12px; line-height: 1.65; color: var(--ink-2); }
+  .note p + p { margin-top: 5px; }
+  .note code { font-family: var(--font-mono); font-size: 11px; background: #fff; border: 1px solid var(--line-soft); border-radius: 3px; padding: 1px 4px; }
+  .footer-note { max-width: 1400px; margin: 0 auto; padding: 0 28px 36px; font-size: 11.5px; color: var(--ink-3); }
+
+  @media (max-width: 1080px) {
+    .app-frame { height: 720px; }
+    .agent-c { grid-template-columns: 190px minmax(0, 1fr) 240px; }
+    .proposal-item .item-name { width: 94px; }
+    .agent-b .proposal-item { grid-template-columns: 96px minmax(0, 1fr) auto; }
+  }
+  @media (max-width: 900px) {
+    .masthead-inner { align-items: flex-start; flex-direction: column; gap: 12px; }
+    .masthead-side { align-items: flex-start; }
+    .scheme-nav-note { display: none; }
+    .inspector { display: none; }
+    .agent-c { grid-template-columns: 190px minmax(0, 1fr); }
+    .notes { grid-template-columns: 1fr; }
+    .note { padding-right: 0; }
+    .note + .note { padding-left: 0; border-left: 0; border-top: 1px solid var(--line-soft); }
+  }
+  @media (max-width: 680px) {
+    .stage, .masthead-inner, .scheme-nav { padding-left: 16px; padding-right: 16px; }
+    .agent-a, .agent-b, .agent-c { grid-template-columns: 1fr; }
+    .sidebar { display: none; }
+    .app-frame { height: 680px; }
+    .bubble-user { max-width: 90%; }
+    .proposal-item { display: block; }
+    .proposal-item .item-name { display: inline; width: auto; margin-right: 6px; }
+    .agent-b .proposal-item { display: block; padding: 8px 14px; }
+    .composer-hint { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { scroll-behavior: auto !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><circle cx="12" cy="13" r="2"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M9 5h6M9 13h.01M15 13h.01M8 16h8"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="M4 17l6-5-6-5M12 19h8"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M4 12h6M14 12h6"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/></symbol>
+  <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2 2.3-2.3z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l4 4L19 6"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h5"/></symbol>
+  <symbol id="i-min" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-max" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+</svg>
+
+<header class="masthead">
+  <div class="masthead-inner">
+    <div>
+      <div class="brand-line">
+        <svg class="brand-mark" viewBox="0 0 256 256" aria-hidden="true">
+          <path fill="#2563EB" d="M63 46H143C182 46 204 68 204 105C204 130 189 149 165 157L211 210H161L121 163H104V210H63Z"/>
+          <path fill="#ffffff" d="M104 83H143C160 83 172 95 172 111C179 106 186 103 192 104C197 105 198 109 194 112C185 115 178 122 169 129C160 137 149 141 137 141C123 141 112 135 102 127C95 121 88 116 82 114C77 112 78 107 82 105C86 103 92 107 98 111L104 116Z"/>
+          <circle cx="136" cy="111" r="13" fill="#2563EB"/>
+        </svg>
+        <span class="brand-name">Roost</span>
+        <span class="brand-sep"></span>
+        <span class="brand-sub">Agent 页面优化</span>
+      </div>
+      <h1>Agent 页面 · 静态方案预览</h1>
+      <p>延续现有的白底、蓝色交互、发丝线与等宽数据语言，只调整信息层级、留白和操作密度。三个方案都基于同一段真实业务对话，方便横向比较。</p>
+    </div>
+    <div class="masthead-side">
+      <span class="status-pill"><span class="status-dot"></span> 不引入新配色与新框架</span>
+      <span class="masthead-note">静态效果图 · 不是最终实现</span>
+    </div>
+  </div>
+</header>
+
+<div class="scheme-nav-wrap">
+  <div class="scheme-nav" role="tablist" aria-label="设计方案">
+    <button class="scheme-tab" role="tab" aria-selected="true" data-target="a">
+      <span class="tab-letter">A</span> 清单工作台
+    </button>
+    <button class="scheme-tab" role="tab" aria-selected="false" data-target="b">
+      <span class="tab-letter">B</span> 静默文档流
+    </button>
+    <button class="scheme-tab" role="tab" aria-selected="false" data-target="c">
+      <span class="tab-letter">C</span> 分栏检查台
+    </button>
+    <span class="scheme-nav-note">建议先看 A，再看 C</span>
+  </div>
+</div>
+
+<main class="stage">
+  <!-- 方案 A -->
+  <section class="scheme-panel is-active" id="scheme-a" role="tabpanel" aria-label="方案 A 清单工作台">
+    <div class="scheme-meta">
+      <div>
+        <div class="scheme-kicker"><b>方案 A</b> / 最接近现状</div>
+        <h2>清单工作台：把现结构整理得更清楚</h2>
+        <p>保留现有「会话列表 + 对话区」骨架，重点修掉层级偏平、密度不均的问题：会话有时间分组与清晰选中态，工具过程收成一条过程条，提议卡片成为本轮末尾唯一的重动作。</p>
+      </div>
+      <div class="scheme-tags"><span class="tag">改造风险最低</span><span class="tag">结构不变</span><span class="tag">推荐先看</span></div>
+    </div>
+    <div class="app-frame">
+      <div class="titlebar">
+        <svg class="brand-mark" viewBox="0 0 256 256" aria-hidden="true"><path fill="#2563EB" d="M63 46H143C182 46 204 68 204 105C204 130 189 149 165 157L211 210H161L121 163H104V210H63Z"/><path fill="#ffffff" d="M104 83H143C160 83 172 95 172 111C179 106 186 103 192 104C197 105 198 109 194 112C185 115 178 122 169 129C160 137 149 141 137 141C123 141 112 135 102 127C95 121 88 116 82 114C77 112 78 107 82 105C86 103 92 107 98 111L104 116Z"/><circle cx="136" cy="111" r="13" fill="#2563EB"/></svg>
+        <span class="titlebar-brand">Roost</span>
+        <span class="titlebar-sub">栖栈 · 本地仓库清单</span>
+        <div class="win-controls"><span class="win-btn"><svg class="i"><use href="#i-min"/></svg></span><span class="win-btn"><svg class="i"><use href="#i-max"/></svg></span><span class="win-btn"><svg class="i"><use href="#i-close"/></svg></span></div>
+      </div>
+      <div class="app-body">
+        <nav class="sider" aria-label="主导航">
+          <button class="sider-btn" title="仓库"><svg class="i"><use href="#i-folder"/></svg></button>
+          <button class="sider-btn is-active" title="Agent"><svg class="i"><use href="#i-bot"/></svg></button>
+          <div class="sider-bottom">
+            <button class="sider-btn" title="命令日志"><svg class="i"><use href="#i-terminal"/></svg></button>
+            <button class="sider-btn" title="设置"><svg class="i"><use href="#i-settings"/></svg></button>
+          </div>
+        </nav>
+        <div class="agent-page">
+          <div class="agent agent-a">
+            <aside class="sidebar">
+              <div class="side-head">
+                <span class="side-title">对话<span class="side-count">4</span></span>
+                <button class="btn-ghost-sm"><svg class="i"><use href="#i-plus"/></svg>新对话</button>
+              </div>
+              <div class="side-section">今天</div>
+              <div class="sessions">
+                <div class="session is-active"><span class="session-title">哪些仓库推荐更新？</span><span class="session-time">2 分钟</span></div>
+                <div class="session"><span class="session-title">找一下和部署有关的项目</span><span class="session-time">1 小时</span></div>
+                <div class="session"><span class="session-title">检查 roost 的最近提交</span><span class="session-time">3 小时</span></div>
+              </div>
+              <div class="side-section">更早</div>
+              <div class="sessions">
+                <div class="session"><span class="session-title">infra-ops 为什么分叉了</span><span class="session-time">昨天</span></div>
+              </div>
+              <div class="side-foot"><span>本地仓库 <span class="mono">12</span></span><span class="side-stat-ok">可更新 <span class="mono">4</span></span></div>
+            </aside>
+            <section class="main" aria-label="对话">
+              <header class="main-head">
+                <div class="main-title-wrap">
+                  <span class="main-title">哪些仓库推荐更新？</span>
+                  <span class="main-sub"><span>全局会话</span><span class="sep">/</span><span>刚刚更新</span></span>
+                </div>
+                <div class="head-actions">
+                  <span class="head-chip">本机数据</span>
+                  <button class="icon-btn" title="会话操作"><svg class="i"><use href="#i-more"/></svg></button>
+                </div>
+              </header>
+              <div class="messages">
+                <div class="messages-inner">
+                  <div class="turn">
+                    <div class="msg-user"><div class="bubble-user">看看现在哪些仓库推荐更新，优先处理落后比较多的。</div></div>
+                    <div class="msg-assistant"><p>我先看一下当前清单和最近检查结果。</p></div>
+                    <details class="tool-group">
+                      <summary>
+                        <span class="t-left"><svg class="i"><use href="#i-wrench"/></svg>工具调用（4 次）</span>
+                        <span class="t-right">详情 <svg class="i chev"><use href="#i-chevron"/></svg></span>
+                      </summary>
+                    </details>
+                    <div class="msg-assistant">
+                      <p>有 2 个仓库建议现在更新：</p>
+                      <ul>
+                        <li><span class="repo-name">docsite</span> <span class="delta">落后 3 个提交</span> 可快进，最近一次检查在 10 分钟前。</li>
+                        <li><span class="repo-name">infra-ops</span> <span class="delta">落后 1 个提交</span> 可快进，可以直接更新。</li>
+                      </ul>
+                      <p class="assistant-note"><span class="repo-name">dotfiles</span> 有本地未提交改动，这次先不推荐动它。</p>
+                    </div>
+                    <section class="proposal" aria-label="更新提议">
+                      <div class="proposal-head">
+                        <div class="proposal-title"><svg class="i"><use href="#i-arrow-down"/></svg>更新提议 <span class="count">2 个仓库</span></div>
+                        <span class="proposal-badge">待确认</span>
+                      </div>
+                      <div class="proposal-items">
+                        <div class="proposal-item"><span class="item-name repo-name">docsite</span><span class="item-reason">落后 3 个提交，可直接快进</span></div>
+                        <div class="proposal-item"><span class="item-name repo-name">infra-ops</span><span class="item-reason">落后 1 个提交，可直接快进</span></div>
+                      </div>
+                      <div class="proposal-skipped">未包含 1 个：dotfiles（工作区有未提交改动）</div>
+                      <div class="proposal-foot">
+                        <button class="btn-primary"><svg class="i"><use href="#i-arrow-down"/></svg>更新这 2 个</button>
+                        <span class="proposal-hint">点击后会重新校验，并走现有更新闸门</span>
+                      </div>
+                    </section>
+                  </div>
+                </div>
+              </div>
+              <div class="composer">
+                <div class="composer-inner">
+                  <div class="composer-box">
+                    <div class="composer-text">继续问，比如：为什么 infra-ops 落后了？</div>
+                    <div class="composer-bottom">
+                      <span class="composer-hint">Enter 发送，Shift+Enter 换行</span>
+                      <div class="composer-actions">
+                        <span class="context-meta" title="历史上下文约 76,000 / 200,000 字符（38%）"><span class="context-ring" style="--p:38"></span>38%</span>
+                        <button class="btn-primary">发送</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="notes">
+      <div class="note"><h3>结构</h3><p>保留两栏与当前菜单宽度，不改变任何入口位置。会话区新增「今天 / 更早」分段，活跃会话左侧多一条 2px 蓝线，减少靠浅底色硬找的问题。</p></div>
+      <div class="note"><h3>关键调整</h3><p>工具过程收成 <code>工具调用（4 次）</code> 一条横条；提议卡片固定在最终回答之后，标题、仓库、未包含项、动作按钮有了明确的四层节奏。</p><p>输入区下沿左侧保留快捷键提示，右侧集中圆环、百分比和发送按钮，视线只扫一个操作簇。</p></div>
+      <div class="note"><h3>适合</h3><p>希望改动小、风险低，不想让现有用户重新学习布局。现有前端结构基本可以一比一落地，属于「整理」而不是「重做」。</p></div>
+    </div>
+  </section>
+
+  <!-- 方案 B -->
+  <section class="scheme-panel" id="scheme-b" role="tabpanel" aria-label="方案 B 静默文档流">
+    <div class="scheme-meta">
+      <div>
+        <div class="scheme-kicker"><b>方案 B</b> / 更安静</div>
+        <h2>静默文档流：让对话像一份检查报告</h2>
+        <p>弱化聊天气泡感，助手正文落在更窄的阅读栏里；工具过程像脚注、提议卡片像清单里的结构化条目。更贴近 Roost「先看事实，再动手」的气质。</p>
+      </div>
+      <div class="scheme-tags"><span class="tag">阅读感更强</span><span class="tag">工具过程去卡片化</span><span class="tag">适合长对话</span></div>
+    </div>
+    <div class="app-frame">
+      <div class="titlebar">
+        <svg class="brand-mark" viewBox="0 0 256 256" aria-hidden="true"><path fill="#2563EB" d="M63 46H143C182 46 204 68 204 105C204 130 189 149 165 157L211 210H161L121 163H104V210H63Z"/><path fill="#ffffff" d="M104 83H143C160 83 172 95 172 111C179 106 186 103 192 104C197 105 198 109 194 112C185 115 178 122 169 129C160 137 149 141 137 141C123 141 112 135 102 127C95 121 88 116 82 114C77 112 78 107 82 105C86 103 92 107 98 111L104 116Z"/><circle cx="136" cy="111" r="13" fill="#2563EB"/></svg>
+        <span class="titlebar-brand">Roost</span>
+        <span class="titlebar-sub">栖栈 · 本地仓库清单</span>
+        <div class="win-controls"><span class="win-btn"><svg class="i"><use href="#i-min"/></svg></span><span class="win-btn"><svg class="i"><use href="#i-max"/></svg></span><span class="win-btn"><svg class="i"><use href="#i-close"/></svg></span></div>
+      </div>
+      <div class="app-body">
+        <nav class="sider" aria-label="主导航">
+          <button class="sider-btn" title="仓库"><svg class="i"><use href="#i-folder"/></svg></button>
+          <button class="sider-btn is-active" title="Agent"><svg class="i"><use href="#i-bot"/></svg></button>
+          <div class="sider-bottom">
+            <button class="sider-btn" title="命令日志"><svg class="i"><use href="#i-terminal"/></svg></button>
+            <button class="sider-btn" title="设置"><svg class="i"><use href="#i-settings"/></svg></button>
+          </div>
+        </nav>
+        <div class="agent-page">
+          <div class="agent agent-b">
+            <aside class="sidebar sidebar-rail">
+              <div class="side-head">
+                <span class="side-title">对话<span class="side-count">4</span></span>
+                <button class="icon-btn" title="新对话"><svg class="i"><use href="#i-plus"/></svg></button>
+              </div>
+              <div class="side-search"><svg class="i"><use href="#i-search"/></svg>搜索会话</div>
+              <div class="side-section">今天</div>
+              <div class="sessions">
+                <div class="session is-active"><span class="session-title">哪些仓库推荐更新？</span><span class="session-time">2 分钟</span></div>
+                <div class="session"><span class="session-title">找一下和部署有关的项目</span><span class="session-time">1 小时</span></div>
+                <div class="session"><span class="session-title">检查 roost 的最近提交</span><span class="session-time">3 小时</span></div>
+              </div>
+              <div class="side-section">更早</div>
+              <div class="sessions">
+                <div class="session"><span class="session-title">infra-ops 为什么分叉了</span><span class="session-time">昨天</span></div>
+              </div>
+              <div class="side-foot"><span>本地仓库 <span class="mono">12</span></span><span class="side-stat-ok">可更新 <span class="mono">4</span></span></div>
+            </aside>
+            <section class="main" aria-label="对话">
+              <header class="main-head">
+                <div class="main-title-wrap">
+                  <span class="main-title">哪些仓库推荐更新？</span>
+                  <span class="main-sub"><span>全局会话</span><span class="sep">/</span><span>刚刚更新</span></span>
+                </div>
+                <div class="head-actions">
+                  <span class="head-chip">本机数据</span>
+                  <button class="icon-btn" title="会话操作"><svg class="i"><use href="#i-more"/></svg></button>
+                </div>
+              </header>
+              <div class="messages">
+                <div class="messages-inner">
+                  <div class="turn">
+                    <div class="msg-user"><div class="bubble-user">看看现在哪些仓库推荐更新，优先处理落后比较多的。</div></div>
+                    <div class="msg-assistant"><p>我先看一下当前清单和最近检查结果。</p></div>
+                    <details class="tool-group" open>
+                      <summary>
+                        <span class="t-left"><svg class="i"><use href="#i-wrench"/></svg>4 次工具调用</span>
+                        <span class="t-right">收起 <svg class="i chev"><use href="#i-chevron"/></svg></span>
+                      </summary>
+                      <div class="tool-group-body">
+                        <div class="tool-row"><svg class="i"><use href="#i-check"/></svg><span class="t-name">list_projects</span><span class="t-detail">全部未归档仓库</span><span class="t-status">完成</span></div>
+                        <div class="tool-row"><svg class="i"><use href="#i-check"/></svg><span class="t-name">get_project</span><span class="t-detail">docsite</span><span class="t-status">完成</span></div>
+                        <div class="tool-row"><svg class="i"><use href="#i-check"/></svg><span class="t-name">get_project</span><span class="t-detail">infra-ops</span><span class="t-status">完成</span></div>
+                        <div class="tool-row"><svg class="i"><use href="#i-check"/></svg><span class="t-name">get_commits</span><span class="t-detail">docsite · 最近 3 条</span><span class="t-status">完成</span></div>
+                      </div>
+                    </details>
+                    <div class="msg-assistant">
+                      <p>有 2 个仓库建议现在更新：</p>
+                      <ul>
+                        <li><span class="repo-name">docsite</span> <span class="delta">落后 3 个提交</span> 可快进，最近一次检查在 10 分钟前。</li>
+                        <li><span class="repo-name">infra-ops</span> <span class="delta">落后 1 个提交</span> 可快进，可以直接更新。</li>
+                      </ul>
+                      <p class="assistant-note"><span class="repo-name">dotfiles</span> 有本地未提交改动，这次先不推荐动它。</p>
+                    </div>
+                    <section class="proposal" aria-label="更新提议">
+                      <div class="proposal-head">
+                        <div class="proposal-title"><svg class="i"><use href="#i-arrow-down"/></svg>更新提议 <span class="count">2 个仓库</span></div>
+                        <span class="proposal-badge">待确认</span>
+                      </div>
+                      <div class="proposal-items">
+                        <div class="proposal-item"><span class="item-name repo-name">docsite</span><span class="item-reason">落后 3 个提交，可直接快进</span><span class="delta">可更新</span></div>
+                        <div class="proposal-item"><span class="item-name repo-name">infra-ops</span><span class="item-reason">落后 1 个提交，可直接快进</span><span class="delta">可更新</span></div>
+                      </div>
+                      <div class="proposal-skipped">未包含 1 个：dotfiles（工作区有未提交改动）</div>
+                      <div class="proposal-foot">
+                        <button class="btn-primary"><svg class="i"><use href="#i-arrow-down"/></svg>更新这 2 个</button>
+                        <span class="proposal-hint">点击后会重新校验每个仓库，并走现有更新闸门</span>
+                      </div>
+                    </section>
+                  </div>
+                </div>
+              </div>
+              <div class="composer">
+                <div class="composer-inner">
+                  <div class="composer-box">
+                    <div class="composer-text">继续问，比如：为什么 infra-ops 落后了？</div>
+                    <div class="composer-bottom">
+                      <span class="composer-hint">Enter 发送，Shift+Enter 换行</span>
+                      <div class="composer-actions">
+                        <span class="context-meta" title="历史上下文约 76,000 / 200,000 字符（38%）"><span class="context-ring" style="--p:38"></span>38%</span>
+                        <button class="btn-primary">发送</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="notes">
+      <div class="note"><h3>结构</h3><p>左侧栏转到浅灰蓝底，会话列表里放搜索框与图标式新对话；右侧保持单列阅读，但把阅读宽度收窄到 680px，长回答更耐读。</p></div>
+      <div class="note"><h3>关键调整</h3><p>工具过程不再是一张独立卡片，而是一条带左侧竖线的过程记录，默认收起、展开后是等宽工具名列表。</p><p>提议卡片更像仓库清单：一行一个仓库，用发丝线分隔，右侧带「可更新」事实标签，主按钮仍在底部左侧。</p></div>
+      <div class="note"><h3>适合</h3><p>希望 Agent 更像一个安静的本地分析工具，而不是聊天 SaaS。适合会话较长、经常回看历史结论的使用方式。</p></div>
+    </div>
+  </section>
+
+  <!-- 方案 C -->
+  <section class="scheme-panel" id="scheme-c" role="tabpanel" aria-label="方案 C 分栏检查台">
+    <div class="scheme-meta">
+      <div>
+        <div class="scheme-kicker"><b>方案 C</b> / 信息最完整</div>
+        <h2>分栏检查台：对话旁挂一条上下文检查栏</h2>
+        <p>沿用 Roost 清单页「列表 + 详情」的分栏思路，在对话右侧加一条只读检查栏，把上下文占用、仓库概况和本轮工具进度集中呈现，主对话仍保持干净。</p>
+      </div>
+      <div class="scheme-tags"><span class="tag">更贴近工作台</span><span class="tag">改动最大</span><span class="tag">适合多轮复杂任务</span></div>
+    </div>
+    <div class="app-frame">
+      <div class="titlebar">
+        <svg class="brand-mark" viewBox="0 0 256 256" aria-hidden="true"><path fill="#2563EB" d="M63 46H143C182 46 204 68 204 105C204 130 189 149 165 157L211 210H161L121 163H104V210H63Z"/><path fill="#ffffff" d="M104 83H143C160 83 172 95 172 111C179 106 186 103 192 104C197 105 198 109 194 112C185 115 178 122 169 129C160 137 149 141 137 141C123 141 112 135 102 127C95 121 88 116 82 114C77 112 78 107 82 105C86 103 92 107 98 111L104 116Z"/><circle cx="136" cy="111" r="13" fill="#2563EB"/></svg>
+        <span class="titlebar-brand">Roost</span>
+        <span class="titlebar-sub">栖栈 · 本地仓库清单</span>
+        <div class="win-controls"><span class="win-btn"><svg class="i"><use href="#i-min"/></svg></span><span class="win-btn"><svg class="i"><use href="#i-max"/></svg></span><span class="win-btn"><svg class="i"><use href="#i-close"/></svg></span></div>
+      </div>
+      <div class="app-body">
+        <nav class="sider" aria-label="主导航">
+          <button class="sider-btn" title="仓库"><svg class="i"><use href="#i-folder"/></svg></button>
+          <button class="sider-btn is-active" title="Agent"><svg class="i"><use href="#i-bot"/></svg></button>
+          <div class="sider-bottom">
+            <button class="sider-btn" title="命令日志"><svg class="i"><use href="#i-terminal"/></svg></button>
+            <button class="sider-btn" title="设置"><svg class="i"><use href="#i-settings"/></svg></button>
+          </div>
+        </nav>
+        <div class="agent-page">
+          <div class="agent agent-c">
+            <aside class="sidebar">
+              <div class="side-head">
+                <span class="side-title">对话<span class="side-count">4</span></span>
+                <button class="icon-btn" title="新对话"><svg class="i"><use href="#i-plus"/></svg></button>
+              </div>
+              <div class="side-section">今天</div>
+              <div class="sessions">
+                <div class="session is-active"><span class="session-dot"></span><span class="session-title">哪些仓库推荐更新？</span></div>
+                <div class="session"><span class="session-title">找一下和部署有关的项目</span><span class="session-time">1h</span></div>
+                <div class="session"><span class="session-title">检查 roost 的最近提交</span><span class="session-time">3h</span></div>
+              </div>
+              <div class="side-section">更早</div>
+              <div class="sessions">
+                <div class="session"><span class="session-title">infra-ops 为什么分叉了</span><span class="session-time">昨天</span></div>
+              </div>
+              <div class="side-foot"><span>本地仓库 <span class="mono">12</span></span></div>
+            </aside>
+            <section class="main" aria-label="对话">
+              <header class="main-head">
+                <div class="main-title-wrap">
+                  <span class="main-title">哪些仓库推荐更新？</span>
+                  <span class="main-sub"><span>全局会话</span><span class="sep">/</span><span>刚刚更新</span></span>
+                </div>
+                <div class="head-actions">
+                  <button class="icon-btn" title="检查栏"><svg class="i"><use href="#i-panel"/></svg></button>
+                  <button class="icon-btn" title="会话操作"><svg class="i"><use href="#i-more"/></svg></button>
+                </div>
+              </header>
+              <div class="messages">
+                <div class="messages-inner">
+                  <div class="turn">
+                    <div class="msg-user"><div class="bubble-user">看看现在哪些仓库推荐更新，优先处理落后比较多的。</div></div>
+                    <div class="msg-assistant"><p>我先看一下当前清单和最近检查结果。</p></div>
+                    <details class="tool-group">
+                      <summary>
+                        <span class="t-left"><svg class="i"><use href="#i-wrench"/></svg>工具调用（4 次）</span>
+                        <span class="t-right">详情 <svg class="i chev"><use href="#i-chevron"/></svg></span>
+                      </summary>
+                    </details>
+                    <div class="msg-assistant">
+                      <p>有 2 个仓库建议现在更新：</p>
+                      <ul>
+                        <li><span class="repo-name">docsite</span> <span class="delta">落后 3 个提交</span> 可快进，最近一次检查在 10 分钟前。</li>
+                        <li><span class="repo-name">infra-ops</span> <span class="delta">落后 1 个提交</span> 可快进，可以直接更新。</li>
+                      </ul>
+                      <p class="assistant-note"><span class="repo-name">dotfiles</span> 有本地未提交改动，这次先不推荐动它。</p>
+                    </div>
+                    <section class="proposal" aria-label="更新提议">
+                      <div class="proposal-head">
+                        <div class="proposal-title"><svg class="i"><use href="#i-arrow-down"/></svg>更新提议 <span class="count">2 个仓库</span></div>
+                        <span class="proposal-badge">待确认</span>
+                      </div>
+                      <div class="proposal-items">
+                        <div class="proposal-item"><span class="item-name repo-name">docsite</span><span class="item-reason">落后 3 个提交，可直接快进</span></div>
+                        <div class="proposal-item"><span class="item-name repo-name">infra-ops</span><span class="item-reason">落后 1 个提交，可直接快进</span></div>
+                      </div>
+                      <div class="proposal-skipped">未包含 1 个：dotfiles（工作区有未提交改动）</div>
+                      <div class="proposal-foot">
+                        <button class="btn-primary"><svg class="i"><use href="#i-arrow-down"/></svg>更新这 2 个</button>
+                        <span class="proposal-hint">会重新校验，并走现有更新闸门</span>
+                      </div>
+                    </section>
+                  </div>
+                </div>
+              </div>
+              <div class="composer">
+                <div class="composer-inner">
+                  <div class="composer-box">
+                    <div class="composer-text">继续问，比如：为什么 infra-ops 落后了？</div>
+                    <div class="composer-bottom">
+                      <div class="composer-hint">Enter 发送，Shift+Enter 换行</div>
+                      <div class="composer-actions">
+                        <span class="context-meta" title="历史上下文约 76,000 / 200,000 字符（38%）"><span class="context-ring" style="--p:38"></span>38%</span>
+                        <button class="btn-primary">发送</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <aside class="inspector" aria-label="上下文检查栏">
+              <div class="inspector-head"><span>上下文检查栏</span><button class="icon-btn" title="收起"><svg class="i"><use href="#i-panel"/></svg></button></div>
+              <div class="inspector-section">
+                <div class="inspector-label">历史上下文</div>
+                <div class="context-summary">
+                  <span class="context-ring context-ring-lg" style="--p:38" title="历史上下文约 76,000 / 200,000 字符（38%）"></span>
+                  <div class="context-lg-copy">
+                    <span class="context-lg-num">38%</span>
+                    <span class="context-lg-chars">76,000 / 200,000 字符</span>
+                  </div>
+                </div>
+                <div class="context-bar"><span></span></div>
+                <div class="context-note">达到 100% 后，下一轮会从最旧的完整对话轮次开始省略；不会额外调用模型。</div>
+              </div>
+              <div class="inspector-section">
+                <div class="inspector-label">仓库概况</div>
+                <div class="repo-counts">
+                  <div class="repo-count"><b>12</b><span>未归档</span></div>
+                  <div class="repo-count ok"><b>4</b><span>可更新</span></div>
+                  <div class="repo-count flat"><b>1</b><span>本地改动</span></div>
+                </div>
+                <div class="inspector-list" style="margin-top:10px">
+                  <div class="inspector-row"><span class="name">docsite</span><span class="tag-ok">落后 3</span></div>
+                  <div class="inspector-row"><span class="name">infra-ops</span><span class="tag-ok">落后 1</span></div>
+                  <div class="inspector-row"><span class="name">dotfiles</span><span style="margin-left:auto;font-size:10.5px;color:var(--ink-3)">有本地改动</span></div>
+                </div>
+              </div>
+              <div class="inspector-section">
+                <div class="inspector-label">本轮工具进度</div>
+                <div class="inspector-tools">
+                  <div class="inspector-tool"><svg class="i"><use href="#i-check"/></svg><div><b>list_projects</b>查询未归档仓库</div></div>
+                  <div class="inspector-tool"><svg class="i"><use href="#i-check"/></svg><div><b>get_project · docsite</b>读取状态与同步信息</div></div>
+                  <div class="inspector-tool"><svg class="i"><use href="#i-check"/></svg><div><b>get_project · infra-ops</b>读取状态与同步信息</div></div>
+                  <div class="inspector-tool"><svg class="i"><use href="#i-check"/></svg><div><b>get_commits · docsite</b>最近 3 条提交</div></div>
+                </div>
+              </div>
+              <div class="inspector-foot">检查栏只读展示，不会额外联网或调用模型。</div>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="notes">
+      <div class="note"><h3>结构</h3><p>三栏：会话列表 / 对话 / 只读检查栏。检查栏放在最右侧，对话列仍居中阅读；窗口窄于 900px 时自动收起检查栏，退回方案 A 的两栏结构。</p></div>
+      <div class="note"><h3>关键调整</h3><p>把原先藏在悬浮提示里的上下文占用升级为可见的圆环 + 字符数 + 阈值说明，同时展示仓库概况和本轮工具进度。</p><p>主对话不堆信息，提议卡片仍在本轮末尾；检查栏只引用已有数据与消息，不新增模型请求。</p></div>
+      <div class="note"><h3>适合</h3><p>希望 Agent 明显更像 Roost 工作台，并且常做多轮检查、比较多个仓库的任务。需要前端多维护一条窄栏与响应式收起逻辑。</p></div>
+    </div>
+  </section>
+</main>
+
+<p class="footer-note">说明：以上均为静态效果图，按钮与输入框不连接到真实数据；方案 C 的仓库概况与工具进度在实现时可直接复用现有仓库查询与消息中的工具步骤。下一步可选定一个方向后再落地到 React 页面。</p>
+
+<script>
+  const tabs = Array.from(document.querySelectorAll('.scheme-tab'))
+  const panels = Array.from(document.querySelectorAll('.scheme-panel'))
+  function activate(target) {
+    tabs.forEach((tab) => {
+      const selected = tab.dataset.target === target
+      tab.setAttribute('aria-selected', selected ? 'true' : 'false')
+    })
+    panels.forEach((panel) => {
+      panel.classList.toggle('is-active', panel.id === 'scheme-' + target)
+    })
+  }
+  tabs.forEach((tab) => {
+    tab.addEventListener('click', () => {
+      activate(tab.dataset.target)
+      history.replaceState(null, '', '#' + tab.dataset.target)
+    })
+  })
+  const hash = location.hash.replace('#', '')
+  if (hash === 'a' || hash === 'b' || hash === 'c') activate(hash)
+</script>
+</body>
+</html>

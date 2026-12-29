@@ -988,15 +988,52 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
   flex-direction: column;
   min-height: 0;
   border-right: 1px solid var(--color-line);
-  background: var(--color-panel);
+  background: var(--color-rail);
 }
 .agent-sidebar-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.6rem 0.75rem;
-  border-bottom: 1px solid var(--color-line-soft);
+  padding: 0.65rem 0.75rem 0.45rem;
+}
+.agent-sidebar-title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.agent-sidebar-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--color-ink-3);
+}
+.agent-session-search {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 1.75rem;
+  margin: 0 0.65rem 0.35rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  background: var(--color-panel);
+  color: var(--color-ink-3);
+}
+.agent-session-search input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font-size: 12px;
+}
+.agent-session-search input::placeholder {
+  color: var(--color-ink-3);
 }
 .agent-sessions {
   display: flex;
@@ -1005,12 +1042,23 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
   gap: 0.15rem;
   min-height: 0;
   overflow: auto;
-  padding: 0.35rem;
+  padding: 0.1rem 0.45rem 0.4rem;
+}
+.agent-session-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+.agent-session-group-label {
+  padding: 0.45rem 0.35rem 0.15rem;
+  font-size: 11px;
+  color: var(--color-ink-3);
 }
 .agent-session {
   display: flex;
   align-items: center;
   gap: 0.15rem;
+  border: 1px solid transparent;
   border-radius: 4px;
 }
 .agent-session:hover {
@@ -1018,7 +1066,17 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
 }
 .agent-session-active,
 .agent-session-active:hover {
-  background: var(--color-accent-wash);
+  background: var(--color-panel);
+  border-color: var(--color-line);
+}
+.agent-session-active::before {
+  content: '';
+  flex-shrink: 0;
+  width: 5px;
+  height: 5px;
+  margin-left: 0.35rem;
+  border-radius: 50%;
+  background: var(--color-accent);
 }
 .agent-session-open {
   display: flex;
@@ -1035,6 +1093,19 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
 .agent-session-active .agent-session-open {
   color: var(--color-accent-ink);
   font-weight: 500;
+}
+.agent-sidebar-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.75rem;
+  border-top: 1px solid var(--color-line-soft);
+  font-size: 11px;
+  color: var(--color-ink-3);
+}
+.agent-sidebar-foot-ok {
+  color: var(--color-ok);
 }
 .agent-session-actions {
   display: flex;
@@ -1078,26 +1149,39 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
   justify-content: space-between;
   gap: 0.75rem;
   min-width: 0;
-  padding: 0.6rem 1rem;
+  padding: 0.55rem 1.125rem;
   border-bottom: 1px solid var(--color-line);
   background: var(--color-panel);
+}
+.agent-main-title {
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  min-width: 0;
+}
+.agent-main-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--color-ink-3);
 }
 .agent-messages {
   min-height: 0;
   overflow: auto;
-  padding: 1rem 1.25rem;
+  padding: 1.25rem 1.25rem 0.9rem;
 }
 .agent-messages-inner {
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
-  max-width: 48rem;
+  gap: 1.1rem;
+  max-width: 42.5rem;
   margin: 0 auto;
 }
 .agent-turn {
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: 0.8rem;
   min-width: 0;
 }
 .agent-msg {
@@ -1125,30 +1209,26 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
   font-size: 12px;
   color: var(--color-signal-ahead);
 }
-.agent-tool {
-  border: 1px solid var(--color-line);
-  border-radius: 4px;
-  background: var(--color-panel);
+.agent-tool,
+.agent-tool-group {
+  border: 0;
+  border-left: 2px solid var(--color-line);
+  border-radius: 0;
+  background: transparent;
   font-size: 12.5px;
 }
 .agent-tool-error {
-  border-color: var(--color-signal-bad);
-}
-.agent-tool-group {
-  border: 1px solid var(--color-line);
-  border-radius: 4px;
-  background: var(--color-panel);
-  font-size: 12.5px;
+  border-left-color: var(--color-signal-bad);
 }
 .agent-tool-group-body {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  padding: 0.45rem;
-  border-top: 1px solid var(--color-line-soft);
+  gap: 0.1rem;
+  padding: 0.15rem 0 0.15rem 0.7rem;
+  border-top: 0;
 }
 .agent-tool-group-body .agent-tool {
-  border-color: var(--color-line-soft);
+  border-left: 0;
   background: transparent;
 }
 .agent-tool-summary {
@@ -1156,11 +1236,25 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 0.4rem 0.6rem;
+  min-height: 1.7rem;
+  padding: 0.1rem 0 0.1rem 0.7rem;
   color: var(--color-ink-2);
   cursor: pointer;
   list-style: none;
   user-select: none;
+}
+.agent-tool-summary-left {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.agent-tool-icon {
+  flex-shrink: 0;
+  color: var(--color-ink-3);
+}
+.agent-tool-icon-error {
+  color: var(--color-signal-bad);
 }
 .agent-tool-summary::-webkit-details-marker {
   display: none;
@@ -1169,8 +1263,8 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  padding: 0.5rem 0.6rem;
-  border-top: 1px solid var(--color-line-soft);
+  padding: 0.25rem 0 0.3rem 0.7rem;
+  border-top: 0;
 }
 .agent-tool-label {
   font-size: 11px;
@@ -1182,28 +1276,197 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--color-line-soft);
+  border-radius: 3px;
+  background: var(--color-rail);
   font-family: var(--font-mono);
   font-size: 11.5px;
   line-height: 1.55;
   color: var(--color-ink-2);
 }
 .agent-card {
-  padding: 0.75rem 0.85rem;
+  padding: 0;
+  overflow: hidden;
   border: 1px solid var(--color-line);
   border-radius: 4px;
   background: var(--color-panel);
 }
-.agent-composer {
-  padding: 0.75rem 1.25rem;
+.agent-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.85rem 0.6rem;
+}
+.agent-card-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.agent-card-title svg {
+  color: var(--color-accent-ink);
+}
+.agent-card-count {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-ink-2);
+}
+.agent-card-status {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 0.35rem;
+  border: 1px solid var(--color-line);
+  border-radius: 3px;
+  background: var(--color-rail);
+  color: var(--color-ink-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.agent-card-items {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
   border-top: 1px solid var(--color-line);
+  list-style: none;
+}
+.agent-card-item {
+  display: grid;
+  grid-template-columns: 6.75rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.5rem 0.85rem;
+  border-bottom: 1px solid var(--color-line-soft);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.agent-card-item-name {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.agent-card-item-reason {
+  color: var(--color-ink-2);
+}
+.agent-card-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 0.35rem;
+  border-radius: 3px;
+  background: var(--color-ok-bg);
+  color: var(--color-ok);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.agent-card-skipped {
+  margin: 0;
+  padding: 0.45rem 0.85rem 0.5rem;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--color-ink-3);
+}
+.agent-card-results {
+  padding: 0.55rem 0.85rem 0.6rem;
+  border-top: 1px solid var(--color-line);
+}
+.agent-card-results-summary {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.55;
+  color: var(--color-ink);
+}
+.agent-card-results-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-card-result {
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.agent-card-result-name {
+  color: var(--color-ink);
+}
+.agent-card-result-outcome {
+  margin-left: 0.5rem;
+  font-weight: 500;
+}
+.agent-card-result-reason {
+  margin-left: 0.5rem;
+  color: var(--color-ink-3);
+}
+.agent-card-error {
+  padding: 0 0.85rem 0.55rem;
+}
+.agent-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.65rem 0.85rem 0.72rem;
+  border-top: 1px solid var(--color-line);
+}
+.agent-card-hint {
+  max-width: 22rem;
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--color-ink-3);
+}
+.agent-composer {
+  padding: 0.65rem 1.25rem 0.75rem;
   background: var(--color-panel);
 }
 .agent-composer-inner {
-  max-width: 48rem;
+  max-width: 42.5rem;
   margin: 0 auto;
 }
+.agent-composer-box {
+  padding: 0.55rem 0.65rem 0.5rem;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-rail);
+}
 .agent-composer-box textarea {
+  min-height: 2.45rem;
+  padding: 0.1rem 0.15rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  resize: none;
   font-family: inherit;
+  color: var(--color-ink);
+}
+.agent-composer-box textarea:focus {
+  border: 0;
+  outline: none;
+}
+.agent-context-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--color-ink-3);
+  white-space: nowrap;
+  cursor: default;
+}
+.agent-context-percent {
+  line-height: 1;
 }
 .agent-context-ring {
   display: inline-flex;
@@ -1261,10 +1524,9 @@ owrap / overflow:hidden 钉成单行高密度，展开的那一行
   color: var(--color-ink-2);
 }
 .agent-landing-composer {
-  padding: 0.75rem;
-  border: 1px solid var(--color-line);
-  border-radius: 6px;
-  background: var(--color-panel);
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 .agent-guide {
   display: flex;

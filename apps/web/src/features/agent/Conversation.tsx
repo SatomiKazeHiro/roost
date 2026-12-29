@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { AlertTriangle, Check, Loader2 } from 'lucide-react'
 import { AGENT_CONTEXT_CHAR_BUDGET, type AgentMessage } from '@roost/core'
 import { Button, ErrorNote, Textarea } from '@/components/ui'
+import { formatRelative } from '@/lib/format'
 import { MarkdownBody } from '@/features/readme/MarkdownBody'
 import { ContextRing } from './ContextRing'
 import { ProposalCard } from './ProposalCard'
@@ -151,7 +152,12 @@ export function Conversation({
   return (
     <section className="agent-main" aria-label="对话">
       <header className="agent-main-head">
-        <h1 className="truncate text-[14px] font-semibold text-ink">{session?.title ?? '新对话'}</h1>
+        <div className="agent-main-title">
+          <h1 className="truncate text-[14px] font-semibold text-ink">{session?.title ?? '新对话'}</h1>
+          <p className="agent-main-sub">
+            全局会话{session ? ` / ${formatRelative(session.updatedAt)}` : ''}
+          </p>
+        </div>
         {running ? (
           <span className="inline-flex items-center gap-1 text-[12px] text-ink-2">
             <Loader2 size={12} className="animate-spin" aria-hidden />
@@ -326,7 +332,7 @@ function ToolGroup({
   return (
     <details className="agent-tool-group">
       <summary className="agent-tool-summary">
-        <span className="min-w-0 truncate font-medium">工具调用（{entries.length} 次）</span>
+        <span className="min-w-0 truncate font-medium">{entries.length} 次工具调用</span>
         {failedCount > 0 ? (
           <span className="shrink-0 text-signal-bad">失败 {failedCount} 个</span>
         ) : runningCount > 0 ? (
@@ -356,10 +362,18 @@ function ToolStep({ message, args }: { message: AgentMessage; args?: string }) {
       : (message.toolName ?? '工具调用')
   const failed = message.status === 'error' || message.error !== null
   const running = message.status === 'streaming'
+  const StatusIcon = failed ? AlertTriangle : running ? Loader2 : Check
   return (
     <details className={`agent-tool ${failed ? 'agent-tool-error' : ''}`}>
       <summary className="agent-tool-summary">
-        <span className="min-w-0 truncate font-medium">{summary}</span>
+        <span className="agent-tool-summary-left">
+          <StatusIcon
+            size={13}
+            className={`agent-tool-icon ${running ? 'animate-spin' : ''} ${failed ? 'agent-tool-icon-error' : ''}`}
+            aria-hidden
+          />
+          <span className="min-w-0 truncate font-medium">{summary}</span>
+        </span>
         {failed ? (
           <span className="shrink-0 text-signal-bad">失败</span>
         ) : running ? (
