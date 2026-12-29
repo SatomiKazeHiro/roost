@@ -336,4 +336,51 @@ export const migrations = [
       DROP TABLE IF EXISTS update_checks;
     `,
   },
+  {
+    id: '011_agent',
+    /*
+      Agent 对话（docs/AGENT.md）：会话与消息。
+
+      - `agent_sessions`：全局线程，不绑定项目。标题取首条用户消息截断（可手动重命名），
+        列表按最近更新倒序；删除是永久删除，消息靠外键级联清掉。
+      - `agent_messages`：一行 = 对话里的一个条目。
+        - role='user'：用户消息；
+        - role='assistant'：模型回复（`content` 流式写入；`tool_calls_json` 保存本轮
+          工具调用；`status` 记录 streaming/done/stopped/interrupted/error）；
+        - role='tool'：工具结果（`tool_call_id` 对应 assistant 的 tool_calls；`tool_name`
+          给界面显示折叠行与关键参数）。
+        `kind` 区分普通文本、工具步骤与更新提议卡片；提议的仓库清单与执行结果放在
+        `meta_json`（不改 verdict，也不落库新的「Agent 建议」字段）。
+      - 会话与消息**不进 JSON 导出**；整库备份自动包含。
+      - 服务重启时残留的 `streaming` 消息在启动时标为 `interrupted`（可重发）。
+
+      只追加新表，不动 001–010 的已有表结构。
+    */
+    sql: `
+      CREATE TABLE agent_sessions (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        title      TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE agent_messages (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id      INTEGER NOT NULL REFERENCES agent_sessions(id) ON DELETE CASCADE,
+        role            TEXT NOT NULL,                 -- 'user' | 'assistant' | 'tool'
+        kind            TEXT NOT NULL DEFAULT 'text',  -- 'text' | 'tool_step' | 'proposal'
+        content         TEXT NOT NULL DEFAULT '',
+        tool_call_id    TEXT,
+        tool_name       TEXT,
+        tool_calls_json TEXT,                          -- [{id,name,arguments}]（assistant 的工具调用）
+        status          TEXT NOT NULL DEFAULT 'done',  -- 'streaming' | 'done' | 'stopped' | 'interrupted' | 'error'
+        error           TEXT,
+        meta_json       TEXT,                          -- 展示附加信息（提议卡片清单与结果等）
+        created_at      TEXT NOT NULL,
+        updated_at      TEXT NOT NULL
+      );
+
+      CREATE INDEX idx_agent_messages_session ON agent_messages(session_id, id);
+    `,
+  },
 ] as const

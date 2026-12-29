@@ -496,7 +496,8 @@ describe('POST /api/data/diagnostics：整包内容与脱敏', () => {
       storedFingerprint: fingerprint,
     })
 
-    expect(pack.settings).toEqual(readSettings(db))
+    // Agent 的 API Key 按字段名统一打码（即使为空也显示 ***，不暴露任何值）
+    expect(pack.settings).toEqual({ ...readSettings(db), agentApiKey: '***' })
     expect(pack.settings.concurrency).toBe(2)
 
     // 项目 3（p1/p2/p4；p3 已在回收站）、归档 1、暂停 1、标签 1、分类 4+1、回收站 1、备份 1

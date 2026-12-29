@@ -37,6 +37,23 @@ export interface Settings {
    * 只加不减——内置那份是安全骨架，这里扩它不拆它。
    */
   imageHosts: string[]
+  /**
+   * Agent 对话的 OpenAI 兼容 API 基础地址（不含 `/chat/completions`）。
+   * 空串 = 未配置；配好前不能发消息。
+   */
+  agentBaseUrl: string
+  /**
+   * Agent 对话的 API Key。**只存本机 SQLite**：`GET /api/settings` 永不返回明文
+   * （只给「已配置」标记），日志/诊断包按字段名打码；JSON 导出不含设置。
+   */
+  agentApiKey: string
+  /** Agent 对话的模型名（用户自己填，不设预设名单） */
+  agentModel: string
+  /**
+   * 发给模型的内容里是否带本机绝对路径（默认**开**：能区分同名项目、告知位置）。
+   * 关闭后只留 id、名称、分类、标签、状态、记录、remote 的 host。
+   */
+  agentSharePaths: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -46,6 +63,10 @@ export const DEFAULT_SETTINGS: Settings = {
   readmeImages: false,
   scanDirs: [],
   imageHosts: [],
+  agentBaseUrl: '',
+  agentApiKey: '',
+  agentModel: '',
+  agentSharePaths: true,
 }
 
 /** 主机条目的最低要求：不含协议 / 路径 / 空白——用户填的必须是「域名」这一格。 */
@@ -56,6 +77,16 @@ const HOST_ENTRY = z
   .max(200)
   .refine((h) => !/[\/:\s]/.test(h), { message: '只填域名本身：不带协议（https://）、路径或空格' })
 
+/** Agent Base URL：空串 = 未配置；非空必须是 http(s) 完整地址。 */
+function isValidBaseUrl(value: string): boolean {
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 export const settingsSchema = z
   .object({
     gitTimeoutMs: z.number().int().min(1_000).max(600_000).optional(),
@@ -64,6 +95,18 @@ export const settingsSchema = z
     readmeImages: z.boolean().optional(),
     scanDirs: z.array(trimmed.min(1).max(400)).max(50).optional(),
     imageHosts: z.array(HOST_ENTRY).max(50).optional(),
+    agentBaseUrl: z
+      .string()
+      .trim()
+      .max(500)
+      .refine((v) => v === '' || isValidBaseUrl(v), {
+        message: '只填 http:// 或 https:// 开头的完整地址',
+      })
+      .optional(),
+    /** 不传 = 保留原 Key；空串 = 清除；非空 = 替换。 */
+    agentApiKey: z.string().trim().max(1000).optional(),
+    agentModel: z.string().trim().max(200).optional(),
+    agentSharePaths: z.boolean().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, { message: '没有要改的设置' })
 
@@ -106,6 +149,10 @@ export function readSettings(db: DB): Settings {
       } catch {
         // 存坏了就当没配过
       }
+    } else if (typeof fallback === 'string') {
+      const value = raw.trim()
+      // 读侧也兜底：直连改库塞进非法地址时按未配置处理，绝不把请求发出去
+      bag[key] = key === 'agentBaseUrl' && value !== '' && !isValidBaseUrl(value) ? '' : value
     } else {
       // 读取侧也夹一道：校验只在路由层，任何绕过路由的写入（直连 sqlite 改库、
       // 将来的迁移脚本）都能塞进 0 或负数，而 `gitTimeoutMs = 0` 会让**所有**
@@ -114,6 +161,14 @@ export function readSettings(db: DB): Settings {
     }
   }
   return out
+}
+
+/** 对外的设置视图：不含 `agentApiKey` 明文，只给「是否已配置」标记。 */
+export type PublicSettings = Omit<Settings, 'agentApiKey'> & { agentApiKeyConfigured: boolean }
+
+export function toPublicSettings(settings: Settings): PublicSettings {
+  const { agentApiKey, ...rest } = settings
+  return { ...rest, agentApiKeyConfigured: agentApiKey !== '' }
 }
 
 export function writeSettings(db: DB, patch: Partial<Settings>): Settings {

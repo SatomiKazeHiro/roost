@@ -1,10 +1,11 @@
 import type { FastifyPluginAsync } from 'fastify'
 import type { DB } from '../db/index.ts'
 import { logEvent } from '../lib/app-log.ts'
-import { readSettings, settingsSchema, writeSettings } from '../lib/settings.ts'
+import { readSettings, settingsSchema, toPublicSettings, writeSettings } from '../lib/settings.ts'
 
 export const settingsRoutes = (db: DB): FastifyPluginAsync => async (fastify) => {
-  fastify.get('/settings', async () => ({ settings: readSettings(db) }))
+  // 对外永不返回 `agentApiKey` 明文，只给 `agentApiKeyConfigured` 标记
+  fastify.get('/settings', async () => ({ settings: toPublicSettings(readSettings(db)) }))
 
   fastify.patch('/settings', async (req) => {
     const patch = settingsSchema.parse(req.body ?? {})
@@ -21,7 +22,14 @@ export const settingsRoutes = (db: DB): FastifyPluginAsync => async (fastify) =>
       ...(patch.readmeImages === undefined ? {} : { readmeImages: patch.readmeImages }),
       ...(patch.scanDirs === undefined ? {} : { scanDirsCount: patch.scanDirs.length }),
       ...(patch.imageHosts === undefined ? {} : { imageHostsCount: patch.imageHosts.length }),
+      // Agent 设置只记「哪些项改了 / 是否已配置」，绝不把 Key 或完整 Base URL 写进日志
+      ...(patch.agentBaseUrl === undefined ? {} : { agentBaseUrlSet: patch.agentBaseUrl !== '' }),
+      // 字段名避开 SENSITIVE_FIELD_RE（含 apiKey / token 等会被整块打码成 ***），
+      // 这里只记「是否配置」这个布尔，本身不含任何凭据
+      ...(patch.agentApiKey === undefined ? {} : { agentKeyConfigured: patch.agentApiKey !== '' }),
+      ...(patch.agentModel === undefined ? {} : { agentModel: patch.agentModel }),
+      ...(patch.agentSharePaths === undefined ? {} : { agentSharePaths: patch.agentSharePaths }),
     })
-    return { settings }
+    return { settings: toPublicSettings(settings) }
   })
 }
