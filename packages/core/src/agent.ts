@@ -14,8 +14,16 @@ export const AGENT_TITLE_LIMIT = 100
 
 /** 单轮用户消息最多触发几次模型调用 / 工具往返，超限停下并说明 */
 export const AGENT_MAX_MODEL_CALLS = 10
-/** 发给模型的会话历史字符预算（从最新消息往前装） */
-export const AGENT_CONTEXT_CHAR_BUDGET = 120_000
+/**
+ * 发给模型的会话历史字符预算默认值（从最新消息往前装）。
+ * 约 20 万字符：常见 128K 上下文模型留出系统提示、仓库总表与输出余量；
+ * 32K/64K 模型建议在设置里调低，200K+ 模型可调高。
+ */
+export const AGENT_CONTEXT_CHAR_BUDGET = 200_000
+/** 上下文预算可配置的最小值（字符） */
+export const AGENT_CONTEXT_CHAR_BUDGET_MIN = 20_000
+/** 上下文预算可配置的最大值（字符） */
+export const AGENT_CONTEXT_CHAR_BUDGET_MAX = 2_000_000
 /** 单条工具结果发给模型前的字符上限（超出截断并标注） */
 export const AGENT_TOOL_RESULT_MAX_CHARS = 8 * 1024
 /** read_readme 最多读取的字节数 */

@@ -28,6 +28,7 @@ export const settingsRoutes = (db: DB): FastifyPluginAsync => async (fastify) =>
       // 这里只记「是否配置」这个布尔，本身不含任何凭据
       ...(patch.agentApiKey === undefined ? {} : { agentKeyConfigured: patch.agentApiKey !== '' }),
       ...(patch.agentModel === undefined ? {} : { agentModel: patch.agentModel }),
+      ...(patch.agentContextChars === undefined ? {} : { agentContextChars: patch.agentContextChars }),
       ...(patch.agentSharePaths === undefined ? {} : { agentSharePaths: patch.agentSharePaths }),
     })
     return { settings: toPublicSettings(settings) }

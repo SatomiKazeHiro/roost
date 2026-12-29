@@ -110,7 +110,11 @@ export async function runAgentTurn(options: RunAgentTurnOptions): Promise<RunAge
       const summary = buildRepoSummary(db, { sharePaths: sharePathsEnabled(settings) })
       const systemPrompt = buildSystemPrompt(summary)
       const history = listMessages(db, sessionId)
-      const { messages } = buildModelMessages({ history, systemPrompt })
+      const { messages } = buildModelMessages({
+        history,
+        systemPrompt,
+        charBudget: settings.agentContextChars,
+      })
 
       let assistant = addMessage(db, {
         sessionId,

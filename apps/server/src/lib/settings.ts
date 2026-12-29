@@ -1,4 +1,9 @@
 import { z } from 'zod'
+import {
+  AGENT_CONTEXT_CHAR_BUDGET,
+  AGENT_CONTEXT_CHAR_BUDGET_MAX,
+  AGENT_CONTEXT_CHAR_BUDGET_MIN,
+} from '@roost/core'
 import type { DB } from '../db/index.ts'
 import { clearStatusCache } from './git.ts'
 
@@ -50,6 +55,11 @@ export interface Settings {
   /** Agent 对话的模型名（用户自己填，不设预设名单） */
   agentModel: string
   /**
+   * 发给模型的历史上下文预算（字符，默认 20 万）：从最新消息往前装，
+   * 超出时丢弃最旧整轮并在系统提示注明省略了多少条；按模型上下文窗口调整。
+   */
+  agentContextChars: number
+  /**
    * 发给模型的内容里是否带本机绝对路径（默认**开**：能区分同名项目、告知位置）。
    * 关闭后只留 id、名称、分类、标签、状态、记录、remote 的 host。
    */
@@ -66,6 +76,7 @@ export const DEFAULT_SETTINGS: Settings = {
   agentBaseUrl: '',
   agentApiKey: '',
   agentModel: '',
+  agentContextChars: AGENT_CONTEXT_CHAR_BUDGET,
   agentSharePaths: true,
 }
 
@@ -106,6 +117,12 @@ export const settingsSchema = z
     /** 不传 = 保留原 Key；空串 = 清除；非空 = 替换。 */
     agentApiKey: z.string().trim().max(1000).optional(),
     agentModel: z.string().trim().max(200).optional(),
+    agentContextChars: z
+      .number()
+      .int()
+      .min(AGENT_CONTEXT_CHAR_BUDGET_MIN)
+      .max(AGENT_CONTEXT_CHAR_BUDGET_MAX)
+      .optional(),
     agentSharePaths: z.boolean().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, { message: '没有要改的设置' })
@@ -118,6 +135,10 @@ const RANGES = {
   gitTimeoutMs: { min: 1_000, max: 600_000 },
   concurrency: { min: 1, max: 16 },
   confirmThreshold: { min: 1, max: 200 },
+  agentContextChars: {
+    min: AGENT_CONTEXT_CHAR_BUDGET_MIN,
+    max: AGENT_CONTEXT_CHAR_BUDGET_MAX,
+  },
 } as const
 
 /** 把库里的数字夹到合法区间；非有限值退回默认值。 */

@@ -87,6 +87,7 @@ export function buildSystemPrompt(summaryTable: string): string {
     '- 不要新增或改写 verdict / attention 判决，只解释和排序现有结论。',
     '- 用户的偏好（例如“这个别动”“这个重要”）记录在项目记录里，请先用 get_project 或 search_records 查询，不要自己改动数据。',
     '- 用中文简洁回答。需要仓库详情、记录全文、提交或 README 时调用对应工具按需获取。',
+    '- 项目 id 只用于调用工具和查询，不要在回答中向用户展示“#3”“（#3）”这类编号；提到仓库时直接写名称。',
     '',
     '下方是当前未归档项目的仓库总表（“有记录=是”表示有项目记录正文，需要全文请调用 get_project 或 search_records）：',
     summaryTable,

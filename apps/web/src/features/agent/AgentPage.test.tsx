@@ -39,6 +39,7 @@ const baseSettings = {
   agentBaseUrl: 'https://api.example.invalid/v1',
   agentApiKeyConfigured: true,
   agentModel: 'test-model',
+  agentContextChars: 200_000,
   agentSharePaths: true,
 }
 
@@ -295,6 +296,108 @@ describe('Agent 页面', () => {
     expect(content).toContain('还有哪些仓库可以更新')
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
     expect(FakeEventSource.instances[0]!.url).toContain('/api/agent/runs/run-follow/events?cursor=0')
+  })
+
+  it('同一轮工具调用达到 3 个时折叠成一组，失败数量在摘要上可见', async () => {
+    server.use(
+      http.get('/api/agent/sessions/:id/messages', () =>
+        HttpResponse.json({
+          session: { ...session, running: false },
+          messages: [
+            message({ id: 1, role: 'user', content: '查三个项目' }),
+            message({
+              id: 2,
+              role: 'assistant',
+              status: 'done',
+              toolCalls: [
+                { id: 'c1', name: 'get_project', arguments: '{"id":1}' },
+                { id: 'c2', name: 'get_project', arguments: '{"id":2}' },
+              ],
+            }),
+            message({
+              id: 3,
+              role: 'tool',
+              kind: 'tool_step',
+              toolCallId: 'c1',
+              toolName: 'get_project',
+              content: '{}',
+              meta: { summary: '查看项目详情' },
+            }),
+            message({
+              id: 4,
+              role: 'tool',
+              kind: 'tool_step',
+              toolCallId: 'c2',
+              toolName: 'get_project',
+              content: '工具错误',
+              status: 'error',
+              error: '读失败',
+              meta: { summary: '查看项目详情' },
+            }),
+            message({
+              id: 5,
+              role: 'assistant',
+              status: 'done',
+              toolCalls: [{ id: 'c3', name: 'get_project', arguments: '{"id":3}' }],
+            }),
+            message({
+              id: 6,
+              role: 'tool',
+              kind: 'tool_step',
+              toolCallId: 'c3',
+              toolName: 'get_project',
+              content: '{}',
+              meta: { summary: '查看项目详情' },
+            }),
+          ],
+          activeRun: null,
+        }),
+      ),
+    )
+    renderAgent('/agent/1')
+    const summary = await screen.findByText('工具调用（3 次）')
+    expect(screen.getByText('失败 1 个')).toBeTruthy()
+    expect(summary.closest('details')?.hasAttribute('open')).toBe(false)
+  })
+
+  it('发送按钮左侧显示上下文圆环；超出预算时提示下一轮会省略最早对话', async () => {
+    server.use(
+      http.get('/api/settings', () =>
+        HttpResponse.json({ settings: { ...baseSettings, agentContextChars: 10_000 } }),
+      ),
+      http.get('/api/agent/sessions/:id/messages', () =>
+        HttpResponse.json({
+          session: { ...session, running: false },
+          messages: [
+            message({ id: 1, role: 'user', content: '旧问题' }),
+            message({
+              id: 2,
+              role: 'assistant',
+              status: 'done',
+              toolCalls: [{ id: 'call_old', name: 'get_project', arguments: '{"id":1}' }],
+            }),
+            message({
+              id: 3,
+              role: 'tool',
+              kind: 'tool_step',
+              toolCallId: 'call_old',
+              toolName: 'get_project',
+              content: 'x'.repeat(12_000),
+            }),
+            message({ id: 4, role: 'user', content: '新问题' }),
+          ],
+          activeRun: null,
+        }),
+      ),
+    )
+    renderAgent('/agent/1')
+    const ring = await screen.findByRole('img', { name: '上下文占用 100%，已超出上限' })
+    expect(ring.getAttribute('title')).toContain('超过上限')
+    expect(ring.getAttribute('title')).toContain('下一轮会省略最早的 3 条消息')
+    const sendButton = screen.getByRole('button', { name: '发送' })
+    expect(
+      ring.compareDocumentPosition(sendButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
   })
 
   it('更新提议结果：本地汇总四类结果，失败保留原因', async () => {

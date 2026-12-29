@@ -241,6 +241,7 @@ describe('动作与提议工具', () => {
       ctx(),
     )
     expect(res.ok).toBe(true)
+    expect(res.content).not.toContain('#')
     const proposal = (res.meta as { proposal: AgentProposalMeta }).proposal
     expect(proposal.status).toBe('pending')
     expect(proposal.results).toBeNull()
@@ -278,7 +279,9 @@ describe('动作与提议工具', () => {
 
   it('toolCallSummary 拼出可读的一行摘要', () => {
     expect(toolCallSummary('search_records', '{"query":"部署"}')).toBe('搜索记录：部署')
-    expect(toolCallSummary('get_project', '{"id":3}')).toBe('查看项目 #3')
+    expect(toolCallSummary('get_project', '{"id":3}')).toBe('查看项目详情')
+    expect(toolCallSummary('get_commits', '{"id":3}')).toBe('读取提交记录')
+    expect(toolCallSummary('read_readme', '{"id":3}')).toBe('读取 README')
     expect(toolCallSummary('run_check', '{"ids":[1,2]}')).toBe('检查 2 个仓库')
     expect(toolCallSummary('run_check', '{}')).toBe('检查全部可检查仓库')
     expect(toolCallSummary('propose_update', '{"items":[{}]}')).toBe('提议更新 1 个仓库')

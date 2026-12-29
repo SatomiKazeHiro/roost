@@ -259,6 +259,30 @@ describe('runAgentTurn 主循环', () => {
     expect(assistant.error).toContain('鉴权失败')
   })
 
+  it('使用设置里的上下文预算：超出时丢弃最旧轮次并注明', async () => {
+    const session = createSession(db)
+    const first = scriptedFetch([sse([textChunk('旧回答'), DONE])])
+    await runAgentTurn({
+      db,
+      settings,
+      sessionId: session.id,
+      userContent: '旧问题'.repeat(1000),
+      fetchImpl: first.fetchImpl,
+    })
+    const second = scriptedFetch([sse([textChunk('新回答'), DONE])])
+    await runAgentTurn({
+      db,
+      settings: { ...settings, agentContextChars: 1500 },
+      sessionId: session.id,
+      userContent: '新问题',
+      fetchImpl: second.fetchImpl,
+    })
+    const body = second.requests[0]!.body as { messages: { content: string }[] }
+    expect(body.messages[0]!.content).toContain('更早的 2 条对话已省略')
+    expect(JSON.stringify(body.messages)).not.toContain('旧问题')
+    expect(JSON.stringify(body.messages)).toContain('新问题')
+  })
+
   it('未配置时不接受发送：抛 not_configured，且不落用户消息', async () => {
     const session = createSession(db)
     await expect(

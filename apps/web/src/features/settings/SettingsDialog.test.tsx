@@ -368,6 +368,7 @@ describe('Agent 设置组', () => {
     agentBaseUrl: 'https://api.example.invalid/v1',
     agentApiKeyConfigured: true,
     agentModel: 'test-model',
+    agentContextChars: 200_000,
     agentSharePaths: true,
   }
 
@@ -411,7 +412,7 @@ describe('Agent 设置组', () => {
     await waitFor(() => expect(keyInput.value).toBe(''))
   })
 
-  it('Base URL / 模型名 / 发送本机路径的修改都会保存', async () => {
+  it('Base URL / 模型名 / 上下文预算 / 发送本机路径的修改都会保存', async () => {
     useAgentSettings()
     renderDialog()
     const baseInput = (await screen.findByLabelText('Base URL')) as HTMLInputElement
@@ -426,8 +427,24 @@ describe('Agent 设置组', () => {
     fireEvent.blur(modelInput)
     await waitFor(() => expect(patches).toContainEqual({ agentModel: 'gpt-4o-mini' }))
 
+    const contextInput = screen.getByLabelText('上下文预算（字符）') as HTMLInputElement
+    expect(contextInput.value).toBe('200000')
+    fireEvent.change(contextInput, { target: { value: '320000' } })
+    fireEvent.blur(contextInput)
+    await waitFor(() => expect(patches).toContainEqual({ agentContextChars: 320_000 }))
+
     fireEvent.click(screen.getByLabelText('发送本机路径'))
     await waitFor(() => expect(patches).toContainEqual({ agentSharePaths: false }))
+  })
+
+  it('上下文预算越界：提示原因且不提交', async () => {
+    useAgentSettings()
+    renderDialog()
+    const contextInput = (await screen.findByLabelText('上下文预算（字符）')) as HTMLInputElement
+    fireEvent.change(contextInput, { target: { value: '1000' } })
+    fireEvent.blur(contextInput)
+    expect(await screen.findByText(/上下文预算需在 20000–2000000 字符之间/)).toBeTruthy()
+    expect(patches).toHaveLength(0)
   })
 
   it('测试连接：把当前草稿作为覆盖项发给服务端，显示成功或失败结果', async () => {

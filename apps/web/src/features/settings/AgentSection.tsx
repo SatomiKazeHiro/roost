@@ -1,4 +1,9 @@
 import { useEffect, useState } from 'react'
+import {
+  AGENT_CONTEXT_CHAR_BUDGET,
+  AGENT_CONTEXT_CHAR_BUDGET_MAX,
+  AGENT_CONTEXT_CHAR_BUDGET_MIN,
+} from '@roost/core'
 import { Button, ErrorNote, Input } from '@/components/ui'
 import { ApiError } from '@/lib/api'
 import { SettingRow } from './SettingRow'
@@ -22,12 +27,14 @@ export function AgentSection() {
   const [banner, setBanner] = useState<string | null>(null)
   const [baseUrlDraft, setBaseUrlDraft] = useState('')
   const [modelDraft, setModelDraft] = useState('')
+  const [contextDraft, setContextDraft] = useState('')
   const [keyDraft, setKeyDraft] = useState('')
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<AgentConnectionTestResult | null>(null)
 
   const savedBaseUrl = settings?.agentBaseUrl ?? ''
   const savedModel = settings?.agentModel ?? ''
+  const savedContext = settings?.agentContextChars ?? AGENT_CONTEXT_CHAR_BUDGET
   const keyConfigured = settings?.agentApiKeyConfigured === true
   const sharePaths = settings?.agentSharePaths ?? true
 
@@ -38,6 +45,9 @@ export function AgentSection() {
   useEffect(() => {
     setModelDraft(savedModel)
   }, [savedModel])
+  useEffect(() => {
+    setContextDraft(String(savedContext))
+  }, [savedContext])
 
   if (error) {
     return (
@@ -70,6 +80,27 @@ export function AgentSection() {
     const next = modelDraft.trim()
     if (next === savedModel) return
     void commit({ agentModel: next })
+  }
+
+  const commitContext = () => {
+    const raw = contextDraft.trim()
+    if (raw === '') {
+      setContextDraft(String(savedContext))
+      return
+    }
+    const next = Number(raw)
+    if (!Number.isInteger(next)) {
+      setBanner('上下文预算需要填写整数（字符）')
+      return
+    }
+    if (next < AGENT_CONTEXT_CHAR_BUDGET_MIN || next > AGENT_CONTEXT_CHAR_BUDGET_MAX) {
+      setBanner(
+        `上下文预算需在 ${AGENT_CONTEXT_CHAR_BUDGET_MIN}–${AGENT_CONTEXT_CHAR_BUDGET_MAX} 字符之间`,
+      )
+      return
+    }
+    if (next === savedContext) return
+    void commit({ agentContextChars: next })
   }
 
   const commitKey = () => {
@@ -185,6 +216,32 @@ export function AgentSection() {
             if (e.key === 'Enter') {
               e.preventDefault()
               commitModel()
+            }
+          }}
+        />
+      </SettingRow>
+
+      <SettingRow
+        name="上下文预算"
+        desc="发给模型的历史消息字符上限；超出时丢弃最旧整轮并在系统提示注明省略"
+        note={`默认 ${AGENT_CONTEXT_CHAR_BUDGET} 字符；32K 模型建议 ≤80000，128K 模型建议 ≤160000–200000，最大 ${AGENT_CONTEXT_CHAR_BUDGET_MAX}`}
+      >
+        <Input
+          aria-label="上下文预算（字符）"
+          type="number"
+          min={AGENT_CONTEXT_CHAR_BUDGET_MIN}
+          max={AGENT_CONTEXT_CHAR_BUDGET_MAX}
+          step={10000}
+          className="w-40"
+          placeholder={String(AGENT_CONTEXT_CHAR_BUDGET)}
+          value={contextDraft}
+          disabled={save.isPending}
+          onChange={(e) => setContextDraft(e.target.value)}
+          onBlur={commitContext}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              commitContext()
             }
           }}
         />

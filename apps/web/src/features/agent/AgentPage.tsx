@@ -49,7 +49,7 @@ export function AgentPage() {
   if (!configured) {
     return <AgentGuide onOpenSettings={openSettings} />
   }
-  return <AgentWorkspace />
+  return <AgentWorkspace contextBudget={settings.agentContextChars} />
 }
 
 function AgentGuide({ onOpenSettings }: { onOpenSettings: () => void }) {
@@ -92,7 +92,7 @@ function AgentGuide({ onOpenSettings }: { onOpenSettings: () => void }) {
   )
 }
 
-function AgentWorkspace() {
+function AgentWorkspace({ contextBudget }: { contextBudget?: number }) {
   const { sessionId: rawSessionId } = useParams<{ sessionId?: string }>()
   const [searchParams] = useSearchParams()
   const isNewDraft = searchParams.get('new') === '1'
@@ -159,7 +159,7 @@ function AgentWorkspace() {
 
   const main =
     validId !== null ? (
-      <Conversation sessionId={validId} />
+      <Conversation sessionId={validId} contextBudget={contextBudget} />
     ) : sessionsStatus === 'error' ? (
       <div className="flex h-full items-center justify-center p-6">
         <div className="flex flex-col items-center gap-2">

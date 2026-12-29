@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
-import type { AgentMessage } from '@roost/core'
+import { AGENT_CONTEXT_CHAR_BUDGET, type AgentMessage } from '@roost/core'
 import { Button, ErrorNote, Textarea } from '@/components/ui'
 import { MarkdownBody } from '@/features/readme/MarkdownBody'
+import { ContextRing } from './ContextRing'
 import { ProposalCard } from './ProposalCard'
 import { getProposal } from './api'
+import { estimateAgentContextUsage, type AgentContextUsage } from './contextUsage'
 import {
   loadAgentSessionDetail,
   sendAgentMessageAction,
@@ -13,7 +15,13 @@ import {
 } from './store'
 
 /** 一段会话：消息区 + 输入区。运行中只留「停止」，停止后已生成的半截回复保留并标「已停止」。 */
-export function Conversation({ sessionId }: { sessionId: number }) {
+export function Conversation({
+  sessionId,
+  contextBudget,
+}: {
+  sessionId: number
+  contextBudget?: number
+}) {
   const session = useAgentStore((s) => s.sessions.find((item) => item.id === sessionId) ?? null)
   const messages = useAgentStore((s) => s.messagesBySession[sessionId] ?? EMPTY_MESSAGES)
   const loaded = useAgentStore((s) => s.loadedSessions[sessionId] === true)
@@ -43,6 +51,10 @@ export function Conversation({ sessionId }: { sessionId: number }) {
   }, [messages])
 
   const turns = useMemo(() => groupTurns(messages), [messages])
+  const contextUsage = useMemo(
+    () => estimateAgentContextUsage(messages, contextBudget ?? AGENT_CONTEXT_CHAR_BUDGET),
+    [messages, contextBudget],
+  )
 
   const resend = async (content: string) => {
     if (running || resending || content.trim() === '') return
@@ -158,9 +170,22 @@ export function Conversation({ sessionId }: { sessionId: number }) {
           {turns.map((entries, turnIndex) => {
             const contentEntries = entries.filter((entry) => !isProposalMessage(entry.message))
             const proposalEntries = entries.filter((entry) => isProposalMessage(entry.message))
+            const units = groupToolUnits(contentEntries)
             return (
               <div key={entries[0]?.message.id ?? `turn-${turnIndex}`} className="agent-turn">
-                {contentEntries.map(renderEntry)}
+                {units.map((unit) =>
+                  unit.kind === 'entry' ? (
+                    renderEntry(unit.entry)
+                  ) : unit.entries.length >= TOOL_GROUP_THRESHOLD ? (
+                    <ToolGroup
+                      key={`tools-${unit.entries[0]!.message.id}`}
+                      entries={unit.entries}
+                      toolArgs={toolArgs}
+                    />
+                  ) : (
+                    unit.entries.map(renderEntry)
+                  ),
+                )}
                 {proposalEntries.map(renderEntry)}
               </div>
             )
@@ -195,6 +220,7 @@ export function Conversation({ sessionId }: { sessionId: number }) {
             running={running}
             onSend={(content) => sendAgentMessageAction(sessionId, content)}
             onStop={() => stopAgentRunAction(sessionId)}
+            contextUsage={contextUsage}
           />
         </div>
       </div>
@@ -228,6 +254,43 @@ function isProposalMessage(message: AgentMessage): boolean {
   return message.role === 'tool' && message.kind === 'proposal' && getProposal(message) !== null
 }
 
+const TOOL_GROUP_THRESHOLD = 3
+
+type TurnUnit =
+  | { kind: 'entry'; entry: TurnEntry }
+  | { kind: 'tools'; entries: TurnEntry[] }
+
+function isToolStepMessage(message: AgentMessage): boolean {
+  return message.role === 'tool' && !isProposalMessage(message)
+}
+
+/** 与 renderEntry 的 assistant 隐藏条件保持一致：空内容的普通助手消息不占位，也不打断工具分组。 */
+function isInvisibleAssistant(message: AgentMessage): boolean {
+  return (
+    message.role === 'assistant' &&
+    message.content === '' &&
+    message.status !== 'streaming' &&
+    message.status !== 'error'
+  )
+}
+
+/** 把同一段连续的工具步骤合并成组；有可见助手正文时打断，保持原有阅读顺序。 */
+function groupToolUnits(entries: TurnEntry[]): TurnUnit[] {
+  const units: TurnUnit[] = []
+  for (const entry of entries) {
+    const message = entry.message
+    if (isInvisibleAssistant(message)) continue
+    if (isToolStepMessage(message)) {
+      const last = units[units.length - 1]
+      if (last?.kind === 'tools') last.entries.push(entry)
+      else units.push({ kind: 'tools', entries: [entry] })
+    } else {
+      units.push({ kind: 'entry', entry })
+    }
+  }
+  return units
+}
+
 function findPreviousUserContent(messages: AgentMessage[], assistantIndex: number): string | null {
   for (let i = assistantIndex - 1; i >= 0; i -= 1) {
     const message = messages[i]
@@ -246,6 +309,43 @@ function prettyContent(text: string): string {
     }
   }
   return text
+}
+
+/** 同一轮工具步骤较多（≥3 个）时，合并成一个默认折叠的区域。 */
+function ToolGroup({
+  entries,
+  toolArgs,
+}: {
+  entries: TurnEntry[]
+  toolArgs: Map<string, string>
+}) {
+  const failedCount = entries.filter(
+    ({ message }) => message.status === 'error' || message.error !== null,
+  ).length
+  const runningCount = entries.filter(({ message }) => message.status === 'streaming').length
+  return (
+    <details className="agent-tool-group">
+      <summary className="agent-tool-summary">
+        <span className="min-w-0 truncate font-medium">工具调用（{entries.length} 次）</span>
+        {failedCount > 0 ? (
+          <span className="shrink-0 text-signal-bad">失败 {failedCount} 个</span>
+        ) : runningCount > 0 ? (
+          <span className="shrink-0 text-ink-3">进行中…</span>
+        ) : (
+          <span className="shrink-0 text-ink-3">详情</span>
+        )}
+      </summary>
+      <div className="agent-tool-group-body">
+        {entries.map(({ message }) => (
+          <ToolStep
+            key={message.id}
+            message={message}
+            args={message.toolCallId ? toolArgs.get(message.toolCallId) : undefined}
+          />
+        ))}
+      </div>
+    </details>
+  )
 }
 
 /** 工具步骤：可折叠一行摘要（工具名 + 关键参数，如「搜索记录：部署」），失败标红。 */
@@ -297,11 +397,13 @@ export function AgentComposer({
   onSend,
   onStop,
   placeholder,
+  contextUsage,
 }: {
   running: boolean
   onSend: (content: string) => Promise<boolean>
   onStop?: () => Promise<void>
   placeholder?: string
+  contextUsage?: AgentContextUsage
 }) {
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
@@ -349,19 +451,22 @@ export function AgentComposer({
         <span className="text-[11.5px] text-ink-3">
           {running ? '正在回答… 停止后已生成的半截回复会保留' : 'Enter 发送，Shift+Enter 换行'}
         </span>
-        {running ? (
-          <Button variant="danger" disabled={stopping} onClick={() => void stop()}>
-            {stopping ? '正在停止…' : '停止'}
-          </Button>
-        ) : (
-          <Button
-            variant="primary"
-            disabled={text.trim() === '' || sending}
-            onClick={() => void send()}
-          >
-            {sending ? '发送中…' : '发送'}
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          {contextUsage ? <ContextRing usage={contextUsage} /> : null}
+          {running ? (
+            <Button variant="danger" disabled={stopping} onClick={() => void stop()}>
+              {stopping ? '正在停止…' : '停止'}
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              disabled={text.trim() === '' || sending}
+              onClick={() => void send()}
+            >
+              {sending ? '发送中…' : '发送'}
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   )

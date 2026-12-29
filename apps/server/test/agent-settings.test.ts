@@ -1,4 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import {
+  AGENT_CONTEXT_CHAR_BUDGET,
+  AGENT_CONTEXT_CHAR_BUDGET_MAX,
+  AGENT_CONTEXT_CHAR_BUDGET_MIN,
+} from '@roost/core'
 import { buildApp } from '../src/app.ts'
 import { openDatabase, type DB } from '../src/db/index.ts'
 import { recentLogEvents, sanitizeValue } from '../src/lib/app-log.ts'
@@ -32,12 +37,14 @@ describe('Agent 设置：默认值与读取兜底', () => {
       agentBaseUrl: '',
       agentApiKey: '',
       agentModel: '',
+      agentContextChars: AGENT_CONTEXT_CHAR_BUDGET,
       agentSharePaths: true,
     })
     expect(readSettings(db)).toMatchObject({
       agentBaseUrl: '',
       agentApiKey: '',
       agentModel: '',
+      agentContextChars: AGENT_CONTEXT_CHAR_BUDGET,
       agentSharePaths: true,
     })
   })
@@ -51,6 +58,14 @@ describe('Agent 设置：默认值与读取兜底', () => {
 
     setRaw('agentBaseUrl', 'https://api.example.invalid/v1/')
     expect(readSettings(db).agentBaseUrl).toBe('https://api.example.invalid/v1/')
+
+    setRaw('agentContextChars', '1')
+    expect(readSettings(db).agentContextChars).toBe(AGENT_CONTEXT_CHAR_BUDGET_MIN)
+    setRaw('agentContextChars', '99999999')
+    expect(readSettings(db).agentContextChars).toBe(AGENT_CONTEXT_CHAR_BUDGET_MAX)
+    setRaw('agentContextChars', 'bad')
+    expect(readSettings(db).agentContextChars).toBe(AGENT_CONTEXT_CHAR_BUDGET)
+    db.prepare("DELETE FROM settings WHERE key = 'agentContextChars'").run()
   })
 
   it('toPublicSettings 去掉明文 Key，只保留已配置标记', () => {
@@ -85,6 +100,7 @@ describe('GET/PATCH /api/settings 的 Key 保护', () => {
         agentBaseUrl: 'https://api.example.invalid/v1',
         agentApiKey: SECRET,
         agentModel: 'test-model',
+        agentContextChars: 320_000,
         agentSharePaths: false,
       },
     })
@@ -93,6 +109,7 @@ describe('GET/PATCH /api/settings 的 Key 保护', () => {
     expect(patch.json().settings).toMatchObject({
       agentBaseUrl: 'https://api.example.invalid/v1',
       agentModel: 'test-model',
+      agentContextChars: 320_000,
       agentSharePaths: false,
       agentApiKeyConfigured: true,
     })
@@ -135,6 +152,18 @@ describe('GET/PATCH /api/settings 的 Key 保护', () => {
       payload: { agentBaseUrl: 'ftp://example.invalid' },
     })
     expect(res.statusCode).toBe(422)
+  })
+
+  it('上下文预算超出范围或非整数 → 422', async () => {
+    for (const value of [1_000, AGENT_CONTEXT_CHAR_BUDGET_MAX + 1, 12_345.5]) {
+      const res = await app.inject({
+        method: 'PATCH',
+        url: '/api/settings',
+        headers: json,
+        payload: { agentContextChars: value },
+      })
+      expect(res.statusCode).toBe(422)
+    }
   })
 })
 

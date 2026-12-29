@@ -116,7 +116,7 @@ export function ProposalCard({ message }: { message: AgentMessage }) {
       {proposal.skipped.length > 0 ? (
         <p className="mt-2 text-[12px] leading-[1.55] text-ink-3">
           未包含 {proposal.skipped.length} 个：
-          {proposal.skipped.map((s) => `${s.name ?? `#${s.projectId}`}（${s.reason}）`).join('；')}
+          {proposal.skipped.map((s) => `${s.name ?? '某个仓库'}（${s.reason}）`).join('；')}
         </p>
       ) : null}
 

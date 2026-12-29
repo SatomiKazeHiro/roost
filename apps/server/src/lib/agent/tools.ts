@@ -350,7 +350,7 @@ const TOOLS: ToolDefinition[] = [
         throw new Error('读不到 README')
       }
       if (readme.file === null || readme.content === null) {
-        return { ok: true, content: `项目 #${project.id}（${project.name}）没有可读的 README。` }
+        return { ok: true, content: `项目「${project.name}」没有可读的 README。` }
       }
       const note = readme.truncated
         ? `（已截断，原文件 ${readme.bytes} 字节）`
@@ -482,7 +482,7 @@ const TOOLS: ToolDefinition[] = [
       if (items.length === 0) {
         return {
           ok: false,
-          content: `没有可提议更新的项目：${skipped.map((s) => `#${s.projectId}${s.name ? ` ${s.name}` : ''}（${s.reason}）`).join('；')}`,
+          content: `没有可提议更新的项目：${skipped.map((s) => `${s.name ?? '某个仓库'}（${s.reason}）`).join('；')}`,
         }
       }
       const proposal: AgentProposalMeta = {
@@ -492,9 +492,9 @@ const TOOLS: ToolDefinition[] = [
         results: null,
       }
       const content =
-        `已生成待用户确认的更新清单：${items.length} 个可更新（${items.map((i) => `#${i.projectId} ${i.name}`).join('、')}）` +
+        `已生成待用户确认的更新清单：${items.length} 个可更新（${items.map((i) => i.name).join('、')}）` +
         (skipped.length > 0
-          ? `；另有 ${skipped.length} 个不可执行：${skipped.map((s) => `#${s.projectId}（${s.reason}）`).join('；')}`
+          ? `；另有 ${skipped.length} 个不可执行：${skipped.map((s) => `${s.name ?? '某个仓库'}（${s.reason}）`).join('；')}`
           : '') +
         '。卡片会展示给用户；只有用户点击「更新这 N 个」后才会执行，现在还没有执行任何更新。'
       return { ok: true, content, meta: { proposal } }
@@ -571,13 +571,13 @@ export function toolCallSummary(name: string, rawArguments: string | Record<stri
       return parts.length > 0 ? `查询项目（${parts.join('，')}）` : '查询项目清单'
     }
     case 'get_project':
-      return `查看项目 #${String(args.id ?? '?')}`
+      return '查看项目详情'
     case 'search_records':
       return `搜索记录：${String(args.query ?? '')}`
     case 'get_commits':
-      return `读取提交 #${String(args.id ?? '?')}`
+      return '读取提交记录'
     case 'read_readme':
-      return `读取 README #${String(args.id ?? '?')}`
+      return '读取 README'
     case 'run_check':
       return Array.isArray(args.ids)
         ? `检查 ${args.ids.length} 个仓库`

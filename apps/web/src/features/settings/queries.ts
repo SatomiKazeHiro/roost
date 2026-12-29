@@ -23,6 +23,8 @@ export interface Settings {
   agentApiKeyConfigured: boolean
   /** Agent 模型名（空串 = 未配置） */
   agentModel: string
+  /** 历史上下文预算（字符）；超出后丢弃最旧轮次 */
+  agentContextChars: number
   /** 工具结果是否把本机绝对路径发给模型（默认开） */
   agentSharePaths: boolean
 }
